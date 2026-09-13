@@ -1,0 +1,1163 @@
+"""
+structure_preserving_hydro_fv.py  (rebuild, 2026-09)
+
+Conservative finite-volume solver for 3+1D relativistic hydrodynamics in Milne
+coordinates, written in PyTorch so it runs batched on the training GPU and is
+differentiable end to end.  Its job in the fno4hic project is to be a *fast,
+low-fidelity 3D training-data generator* — including jet energy–momentum
+deposition as a hydro source term — for the FNO surrogate; MUSIC remains the
+high-fidelity anchor.
+
+Conventions (fixed; every function below assumes them)
+-------------------------------------------------------
+coordinates  x^mu = (tau, x, y, eta),  metric g = diag(-1, +1, +1, tau^2)   [mostly plus]
+             sqrt(-g) = tau ; nonzero Christoffels: G^tau_{eta eta} = tau,
+             G^eta_{tau eta} = G^eta_{eta tau} = 1/tau
+units        GeV and fm, hbar c = 0.19733 GeV fm ; e, p in GeV/fm^3 ; T in GeV
+tensors      channel-second:  (B, C, X, Y, Z)   with Z = eta ;  axes: x=2, y=3, eta=4
+state        q  = tau * T^{tau nu}, nu in (tau, x, y, eta)         (B, 4, X, Y, Z)
+             pi = pi^{mu nu} contravariant, 10 independent comps   (B, 10, X, Y, Z)
+                  order: tt tx ty te xx xy xe yy ye ee
+             Pi = bulk pressure                                    (B, 1, X, Y, Z)
+T^{mu nu}    = (e + p + Pi) u^mu u^nu + (p + Pi) g^{mu nu} + pi^{mu nu}
+equations    d_tau q^nu + d_i (tau T^{i nu}) = S^nu + tau J^nu
+             S = (-tau^2 T^{eta eta}, 0, 0, -2 T^{tau eta})      [exact, cell-local]
+             J^nu = jet energy–momentum deposition rate, Milne components.
+             The same tau-weight multiplies q and the source, so an instantaneous
+             deposit of DeltaP^nu (Milne components) into a cell is
+             Delta q^nu = DeltaP^nu / (dx dy deta).
+Cartesian    P^t = sum dV (cosh eta q^tau + tau sinh eta q^eta),  P^z = sum dV (sinh eta q^tau + tau cosh eta q^eta)
+bookkeeping  P^{x,y} = sum dV q^{x,y}.   Vector components convert as
+             J^tau = cosh eta J^t - sinh eta J^z,  J^eta = (cosh eta J^z - sinh eta J^t)/tau.
+
+Scheme
+------
+* KT/Rusanov central flux on conserved variables with limited (undivided) slopes;
+  interface primitives recovered by the same Landau-matching Newton iteration as
+  the cell centres.  Conservation of the Milne components is exact (telescoping)
+  *independently of the slopes* — which is what lets an FNO supply the slopes
+  (see fno_slope_head.py).
+* Heun (SSP-RK2) in tau for the ideal part; Strang split V/2 – I – V/2 with the
+  Israel–Stewart relaxation integrated by exponential Euler (stiff-safe).
+* Jet sources: continuous deposition along straight massless-parton trajectories
+  (in Milne coordinates: fixed eta_s = y, transverse speed 1) and/or instantaneous
+  four-momentum kicks at chosen tau; both exact in Cartesian four-momentum.
+
+Validation status (run `python structure_preserving_hydro_fv.py --selftest`, all pass, float64, CPU)
+--------------------------------------------------------------------------------------------
+validated   Landau matching round trip  — 2e-15 (with u^eta != 0, projected pi, Pi)
+            telescoping conservation    — 3e-16, verified with random (FNO-like) slopes
+            Bjorken (ideal, conformal)  — 4e-7 at dtau = 0.002 (Heun, O(dtau^2))
+            Gubser (ideal, conformal)   — transverse sector; L1 error 2% at dx = 0.25 fm, order ~1 (minmod)
+            uniform Cartesian flow      — eta-sector with u^eta != 0 (both geometric sources, eta fluxes,
+                                          Landau matching at gamma ~ 8); converges, order 1.6 (e) / 3.8 (u^eta)
+            IS kinematics algebra       — theta = sigma = Du = 0 on uniform flow, Bjorken sigma/theta exact (1e-14)
+            Bjorken Israel–Stewart      — e to 8e-5, phi = pi^xx + pi^yy to 8e-4 vs the reference ODE
+            jet sources                 — Cartesian four-momentum bookkeeping 1e-13 (kick) / 3e-16 (continuous)
+            wake linearity              — |wake(2E)| / |wake(E)| = 1.997 in paired rollouts
+NOT yet     transverse-gradient viscous terms (needs viscous Gubser, arXiv:1307.6130)
+            omitted second-order couplings: tau_pipi, phi_7, lambda_piPi, lambda_Pipi
+            viscous advection of pi beyond uniform flow
+Note        Cartesian energy is conserved only to truncation order (2.5% at deta = 0.3, ~10x smaller at
+            deta = 0.15): the scheme telescopes the Milne per-component sums exactly, not cosh(eta)-weighted ones.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Callable, Dict, Optional, Tuple
+
+import torch
+import torch.nn.functional as F
+
+HBARC = 0.19733  # GeV fm
+
+# ----------------------------------------------------------------------------- grid
+
+
+@dataclass
+class Grid:
+    """Cell-centred uniform grid.  Coordinates are cell centres, symmetric about 0."""
+    nx: int
+    ny: int
+    neta: int
+    dx: float
+    dy: float
+    deta: float
+    device: torch.device = torch.device("cpu")
+    dtype: torch.dtype = torch.float64
+
+    def __post_init__(self):
+        def centres(n, d):
+            return (torch.arange(n, dtype=self.dtype, device=self.device) - 0.5 * (n - 1)) * d
+        self.x = centres(self.nx, self.dx)
+        self.y = centres(self.ny, self.dy)
+        self.eta = centres(self.neta, self.deta)
+
+    @property
+    def dV(self) -> float:            # coordinate volume dx dy deta (times tau for proper volume)
+        return self.dx * self.dy * self.deta
+
+    def mesh(self):
+        """Broadcastable coordinate fields: X (1,1,X,1,1), Y (1,1,1,Y,1), ETA (1,1,1,1,Z)."""
+        return (self.x.view(1, 1, -1, 1, 1), self.y.view(1, 1, 1, -1, 1),
+                self.eta.view(1, 1, 1, 1, -1))
+
+    def max_dtau(self, tau: float, cfl: float = 0.4) -> float:
+        """CFL bound with the coordinate light speed (1 in x,y ; 1/tau in eta)."""
+        return cfl * min(self.dx, self.dy, tau * self.deta)
+
+    def zeros(self, B: int, C: int) -> torch.Tensor:
+        return torch.zeros(B, C, self.nx, self.ny, self.neta, dtype=self.dtype, device=self.device)
+
+
+# ----------------------------------------------------------------------------- EoS
+
+
+class ConformalEoS:
+    """p = e/3 ; T from e = (pi^2/30) dof T^4 / (hbar c)^3."""
+
+    def __init__(self, dof: float = 47.5):
+        self.dof = dof
+        self.c = (math.pi ** 2 / 30.0) * dof / HBARC ** 3   # e = c T^4
+
+    def p(self, e):
+        return e / 3.0
+
+    def cs2(self, e):
+        return torch.full_like(e, 1.0 / 3.0)
+
+    def T(self, e):
+        return (e.clamp_min(0.0) / self.c) ** 0.25
+
+
+class TabulatedEoS:
+    """Linear interpolation in log(e) of a monotone table; mu_B = 0 so s = (e + p)/T."""
+
+    def __init__(self, e_tab, p_tab, T_tab):
+        e_tab = torch.as_tensor(e_tab, dtype=torch.float64)
+        self.loge = torch.log(e_tab)
+        self.p_tab = torch.as_tensor(p_tab, dtype=torch.float64)
+        self.T_tab = torch.as_tensor(T_tab, dtype=torch.float64)
+        # cs2 = dp/de from the table (centred), clipped to (0, 1)
+        dp = torch.gradient(self.p_tab, spacing=(e_tab,))[0]
+        self.cs2_tab = dp.clamp(1e-4, 0.999)
+
+    def _interp(self, e, tab):
+        loge = torch.log(e.clamp_min(1e-30)).to(torch.float64)
+        i = torch.searchsorted(self.loge.to(e.device), loge).clamp(1, len(self.loge) - 1)
+        x0, x1 = self.loge.to(e.device)[i - 1], self.loge.to(e.device)[i]
+        y0, y1 = tab.to(e.device)[i - 1], tab.to(e.device)[i]
+        w = ((loge - x0) / (x1 - x0)).clamp(0.0, 1.0)
+        return (y0 + w * (y1 - y0)).to(e.dtype)
+
+    def p(self, e):
+        return self._interp(e, self.p_tab)
+
+    def T(self, e):
+        return self._interp(e, self.T_tab)
+
+    def cs2(self, e):
+        return self._interp(e, self.cs2_tab)
+
+
+# ----------------------------------------------------------------------------- small tensor helpers
+
+
+def _pad_axis(t: torch.Tensor, axis: int) -> torch.Tensor:
+    """Replicate-pad one of the last three axes (x=2, y=3, eta=4 counted on a 5D tensor)
+    by one cell on each side.  Works for tensors with extra leading dims (e.g. (B,4,4,X,Y,Z))."""
+    lead = t.shape[:-3]
+    flat = t.reshape(-1, 1, *t.shape[-3:])              # (N, 1, X, Y, Z)
+    pads = [0] * 6
+    k = 2 * (4 - axis)                                   # F.pad orders from the last dim
+    pads[k] = pads[k + 1] = 1
+    out = F.pad(flat, pads, mode="replicate")
+    return out.reshape(*lead, *out.shape[-3:])
+
+
+def _slice(t: torch.Tensor, axis: int, start, stop) -> torch.Tensor:
+    idx = [slice(None)] * t.dim()
+    idx[axis] = slice(start, stop)
+    return t[tuple(idx)]
+
+
+def _shift(t: torch.Tensor, axis: int, k: int) -> torch.Tensor:
+    """t[i+k] with replicate boundary (no periodic wrap).  `axis` is the 5D convention
+    (x=2, y=3, eta=4); tensors with extra leading dims (B,4,4,X,Y,Z) are handled by
+    counting from the end."""
+    p = _pad_axis(t, axis)
+    ax = axis - 5                                   # -3, -2, -1
+    n = t.shape[ax]
+    return _slice(p, ax, 1 + k, 1 + k + n)
+
+
+def minmod_slope(q: torch.Tensor, axis: int) -> torch.Tensor:
+    """Minmod-limited undivided slope (q-units per cell); boundary slabs zero.
+    Identical contract to fno_slope_head.minmod_slope."""
+    qm = _shift(q, axis, -1)
+    qp = _shift(q, axis, +1)
+    dl = q - qm
+    dr = qp - q
+    s = torch.where(dl * dr > 0, torch.sign(dl) * torch.minimum(dl.abs(), dr.abs()),
+                    torch.zeros_like(q))
+    n = q.shape[axis]
+    mask = torch.ones(n, dtype=q.dtype, device=q.device)
+    mask[0] = 0.0
+    mask[-1] = 0.0
+    shape = [1] * q.dim()
+    shape[axis] = n
+    return s * mask.view(shape)
+
+
+def zero_slope(q: torch.Tensor, axis: int) -> torch.Tensor:
+    """First-order (piecewise-constant) reconstruction."""
+    return torch.zeros_like(q)
+
+
+# pi^{mu nu}: 10-vector <-> full symmetric 4x4
+_PI_IDX = {"tt": 0, "tx": 1, "ty": 2, "te": 3, "xx": 4, "xy": 5, "xe": 6, "yy": 7, "ye": 8, "ee": 9}
+
+
+def pi_full(pi10: Optional[torch.Tensor]) -> Optional[torch.Tensor]:
+    """(B,10,...) -> (B,4,4,...) symmetric contravariant pi^{mu nu}."""
+    if pi10 is None:
+        return None
+    c = lambda k: pi10[:, _PI_IDX[k]]
+    rows = [torch.stack([c("tt"), c("tx"), c("ty"), c("te")], 1),
+            torch.stack([c("tx"), c("xx"), c("xy"), c("xe")], 1),
+            torch.stack([c("ty"), c("xy"), c("yy"), c("ye")], 1),
+            torch.stack([c("te"), c("xe"), c("ye"), c("ee")], 1)]
+    return torch.stack(rows, 1)
+
+
+def pi_10(full: torch.Tensor) -> torch.Tensor:
+    f = full
+    return torch.stack([f[:, 0, 0], f[:, 0, 1], f[:, 0, 2], f[:, 0, 3], f[:, 1, 1], f[:, 1, 2],
+                        f[:, 1, 3], f[:, 2, 2], f[:, 2, 3], f[:, 3, 3]], 1)
+
+
+def metric_up(tau: float, like: torch.Tensor):
+    """g^{mu mu} as a (1,4,1,1,1) tensor."""
+    return torch.tensor([-1.0, 1.0, 1.0, 1.0 / tau ** 2], dtype=like.dtype, device=like.device).view(1, 4, 1, 1, 1)
+
+
+def metric_low(tau: float, like: torch.Tensor):
+    return torch.tensor([-1.0, 1.0, 1.0, tau ** 2], dtype=like.dtype, device=like.device).view(1, 4, 1, 1, 1)
+
+
+# ----------------------------------------------------------------------------- primitive recovery
+
+
+V_CAP = 0.9999      # |v| cap in primitive recovery (gamma ~ 70); only unphysical states hit it
+
+
+def primitive_recovery(q: torch.Tensor, pi: Optional[torch.Tensor], Pi: Optional[torch.Tensor],
+                       tau: float, eos, n_iter: int = 20, e_floor: float = 1e-12,
+                       v_cap: float = V_CAP) -> Dict[str, torch.Tensor]:
+    """Landau matching: (q, pi, Pi) -> (e, p, T, u^mu, ...).
+
+    With K^nu = T^{tau nu} - pi^{tau nu} and P = p + Pi:
+        K^tau + P = w (u^tau)^2,  K^i = w u^tau u^i,  w = e + P,
+        M^2 = K_x^2 + K_y^2 + tau^2 (K^eta)^2 = (K^tau + P)^2 v^2,
+        e   = K^tau - M^2 / (K^tau + P(e)).
+    Newton on the last line (unrolled, differentiable).  f'(e) = 1 - v^2 cs^2 > 0.
+    Vacuum is regularised by e_floor.  A solution with |v| < 1 exists iff M <= K^tau (+Pi terms);
+    states violating this (they can only arise from reconstruction, never from a physical q)
+    are capped at |v| = v_cap so that fluxes stay finite — the reconstruction fallback in
+    flux_divergence_along makes this a last line of defence, not a regular occurrence.
+    """
+    Tt = q / tau
+    if pi is not None:
+        Kt = Tt[:, 0] - pi[:, 0]
+        Kx = Tt[:, 1] - pi[:, 1]
+        Ky = Tt[:, 2] - pi[:, 2]
+        Ke = Tt[:, 3] - pi[:, 3]
+    else:
+        Kt, Kx, Ky, Ke = Tt[:, 0], Tt[:, 1], Tt[:, 2], Tt[:, 3]
+    Pi_ = Pi[:, 0] if Pi is not None else torch.zeros_like(Kt)
+    M2 = Kx ** 2 + Ky ** 2 + tau ** 2 * Ke ** 2
+    tiny = torch.finfo(q.dtype).tiny * 1e10
+
+    e = (Kt - torch.sqrt(M2 + tiny)).clamp_min(e_floor)      # v -> 1 guess; f(e) < 0 there
+    for _ in range(n_iter):
+        P = eos.p(e) + Pi_
+        den = Kt + P
+        f = e - Kt + M2 / (den + tiny)
+        fp = 1.0 - M2 * eos.cs2(e) / (den ** 2 + tiny)
+        e = (e - f / fp.clamp_min(1e-3)).clamp_min(e_floor)
+
+    p = eos.p(e)
+    P = p + Pi_
+    w = e + P
+    v2 = (M2 / ((Kt + P) ** 2 + tiny)).clamp(0.0, v_cap ** 2)
+    u_tau = 1.0 / torch.sqrt(1.0 - v2)
+    wut = (w * u_tau).clamp_min(tiny)
+    u_x = Kx / wut
+    u_y = Ky / wut
+    u_eta = Ke / wut
+    u = torch.stack([u_tau, u_x, u_y, u_eta], 1)             # (B,4,X,Y,Z)
+    return {"e": e, "p": p, "P": P, "w": w, "T": eos.T(e), "cs2": eos.cs2(e), "Pi": Pi_,
+            "u": u, "u_tau": u_tau, "u_x": u_x, "u_y": u_y, "u_eta": u_eta}
+
+
+def conserved_from_primitives(e, u, tau: float, eos, pi=None, Pi=None) -> torch.Tensor:
+    """q = tau T^{tau nu} from e (B,X,Y,Z) and u (B,4,X,Y,Z) (+ optional pi, Pi)."""
+    Pi_ = Pi[:, 0] if Pi is not None else torch.zeros_like(e)
+    P = eos.p(e) + Pi_
+    w = e + P
+    T = w.unsqueeze(1) * u[:, 0:1] * u        # w u^tau u^nu
+    g = metric_up(tau, e)
+    T = T + P.unsqueeze(1) * g * torch.tensor([1.0, 0, 0, 0], dtype=e.dtype, device=e.device).view(1, 4, 1, 1, 1)
+    if pi is not None:
+        T = T + pi[:, 0:4]                    # pi^{tau nu}
+    return tau * T
+
+
+# ----------------------------------------------------------------------------- fluxes and sources
+
+
+def milne_flux(prim: Dict[str, torch.Tensor], pi4: Optional[torch.Tensor], tau: float, axis: int) -> torch.Tensor:
+    """tau * T^{i nu} for i = x (axis 2), y (3), eta (4).  (B,4,X,Y,Z)."""
+    i = axis - 1                              # 4-vector component index
+    u = prim["u"]
+    ui = u[:, i:i + 1]
+    Fl = prim["w"].unsqueeze(1) * ui * u      # w u^i u^nu
+    g_ii = 1.0 if i < 3 else 1.0 / tau ** 2
+    onehot = torch.zeros(1, 4, 1, 1, 1, dtype=u.dtype, device=u.device)
+    onehot[0, i] = g_ii
+    Fl = Fl + prim["P"].unsqueeze(1) * onehot
+    if pi4 is not None:
+        Fl = Fl + pi4[:, i]                   # pi^{i nu}
+    return tau * Fl
+
+
+def geometric_source(prim: Dict[str, torch.Tensor], tau: float, pi4: Optional[torch.Tensor] = None,
+                     Pi: Optional[torch.Tensor] = None) -> torch.Tensor:
+    """Exact Milne geometric source for q = tau T^{tau nu}:
+        S = (-tau^2 T^{eta eta}, 0, 0, -2 T^{tau eta}).
+    Bjorken pins the first (d_tau(tau e) = -p); the 2 in the last comes from
+    Gamma^eta_{tau eta} and Gamma^eta_{eta tau} both contributing.  (Pi already in prim["P"].)"""
+    w, P, u = prim["w"], prim["P"], prim["u"]
+    T_ee = w * u[:, 3] * u[:, 3] + P / tau ** 2
+    T_te = w * u[:, 0] * u[:, 3]
+    if pi4 is not None:
+        T_ee = T_ee + pi4[:, 3, 3]
+        T_te = T_te + pi4[:, 0, 3]
+    zero = torch.zeros_like(T_ee)
+    return torch.stack([-tau ** 2 * T_ee, zero, zero, -2.0 * T_te], 1)
+
+
+def max_signal_speed(prim: Dict[str, torch.Tensor], tau: float, axis: int, speed: str = "local") -> torch.Tensor:
+    """Largest |characteristic speed| in coordinate units along `axis`, shape (B,1,X,Y,Z).
+    'light': 1 (x,y) or 1/tau (eta) — always safe.
+    'local': relativistic sound characteristics
+        lam+- = [v_i (1-cs2) +- cs sqrt((1-v^2)(1 - v^2 cs2 - v_i^2 (1-cs2)))] / (1 - v^2 cs2),
+    with v_i the physical velocity along the axis (v_eta_phys = tau u^eta/u^tau); divided by tau for eta."""
+    u = prim["u"]
+    if speed == "light":
+        a = torch.ones_like(u[:, 0:1])
+        return a if axis < 4 else a / tau
+    ut = u[:, 0]
+    vx, vy, ve = u[:, 1] / ut, u[:, 2] / ut, tau * u[:, 3] / ut
+    v2 = (vx ** 2 + vy ** 2 + ve ** 2).clamp(0.0, 1.0 - 1e-12)
+    vi = {2: vx, 3: vy, 4: ve}[axis]
+    cs2 = prim["cs2"]
+    cs = torch.sqrt(cs2)
+    root = torch.sqrt(((1.0 - v2) * (1.0 - v2 * cs2 - vi ** 2 * (1.0 - cs2))).clamp_min(0.0))
+    den = 1.0 - v2 * cs2
+    lp = (vi * (1.0 - cs2) + cs * root) / den
+    lm = (vi * (1.0 - cs2) - cs * root) / den
+    a = torch.maximum(lp.abs(), lm.abs()).clamp(max=1.0).unsqueeze(1)
+    return a if axis < 4 else a / tau
+
+
+def _is_physical(q: torch.Tensor, pi: Optional[torch.Tensor], tau: float, margin: float = 0.999) -> torch.Tensor:
+    """M <= margin * K^tau (necessary and sufficient for a |v| < 1 Landau-matching solution at Pi = 0)."""
+    Tt = q / tau
+    if pi is not None:
+        K = Tt - pi[:, 0:4]
+    else:
+        K = Tt
+    M = torch.sqrt(K[:, 1] ** 2 + K[:, 2] ** 2 + tau ** 2 * K[:, 3] ** 2)
+    return (K[:, 0] > 0) & (M <= margin * K[:, 0])
+
+
+def flux_divergence_along(q: torch.Tensor, prim: Dict[str, torch.Tensor], slope: torch.Tensor, axis: int,
+                          dx: float, tau: float, eos, pi: Optional[torch.Tensor] = None,
+                          Pi: Optional[torch.Tensor] = None, speed: str = "local",
+                          return_boundary: bool = False):
+    """-(F_{i+1/2} - F_{i-1/2})/dx with KT/Rusanov interface fluxes.
+
+    Interface states from the (undivided) slopes: q_L = q_i + s_i/2, q_R = q_{i+1} - s_{i+1}/2;
+    pi and Pi at the interface by averaging.  Primitives at both interface states are
+    recovered with the same Newton iteration as the cell centres.  Conservation is the
+    telescoping of F over interior faces — independent of the slopes.  Compatible with the
+    call in fno_slope_head.py (pi/Pi omitted -> ideal)."""
+    qp = _pad_axis(q, axis)
+    sp = _pad_axis(slope, axis)
+    qLc, qRc = _slice(qp, axis, 0, -1), _slice(qp, axis, 1, None)          # first-order states
+    qL = qLc + 0.5 * _slice(sp, axis, 0, -1)
+    qR = qRc - 0.5 * _slice(sp, axis, 1, None)
+    if pi is not None:
+        pp = _pad_axis(pi, axis)
+        pi_f = 0.5 * (_slice(pp, axis, 0, -1) + _slice(pp, axis, 1, None))
+    else:
+        pi_f = None
+    # Fallback: a reconstructed state with M > K^tau has no |v| < 1 solution.  Drop that face
+    # to first order (both sides) — conservation is untouched, only the interface states change.
+    ok = (_is_physical(qL, pi_f, tau) & _is_physical(qR, pi_f, tau)).unsqueeze(1)
+    qL = torch.where(ok, qL, qLc)
+    qR = torch.where(ok, qR, qRc)
+    if Pi is not None:
+        Pp = _pad_axis(Pi, axis)
+        Pi_f = 0.5 * (_slice(Pp, axis, 0, -1) + _slice(Pp, axis, 1, None))
+    else:
+        Pi_f = None
+    pi4_f = pi_full(pi_f)
+    primL = primitive_recovery(qL, pi_f, Pi_f, tau, eos)
+    primR = primitive_recovery(qR, pi_f, Pi_f, tau, eos)
+    FL = milne_flux(primL, pi4_f, tau, axis)
+    FR = milne_flux(primR, pi4_f, tau, axis)
+    a = torch.maximum(max_signal_speed(primL, tau, axis, speed), max_signal_speed(primR, tau, axis, speed))
+    Fface = 0.5 * (FL + FR) - 0.5 * a * (qR - qL)                  # (B,4,...,N+1,...)
+    div = -(_slice(Fface, axis, 1, None) - _slice(Fface, axis, 0, -1)) / dx
+    if return_boundary:
+        return div, _slice(Fface, axis, 0, 1), _slice(Fface, axis, -1, None)
+    return div
+
+
+def ideal_rhs(q, pi, Pi, tau: float, grid: Grid, eos, slope_fn: Callable = minmod_slope,
+              speed: str = "local", extra_rate: Optional[Callable] = None):
+    """d q / d tau from fluxes + geometric source (+ optional extra rate field, e.g. tau J^nu).
+    Returns (rhs, prim)."""
+    prim = primitive_recovery(q, pi, Pi, tau, eos)
+    pi4 = pi_full(pi)
+    rhs = geometric_source(prim, tau, pi4, Pi)
+    for axis, dx in ((2, grid.dx), (3, grid.dy), (4, grid.deta)):
+        rhs = rhs + flux_divergence_along(q, prim, slope_fn(q, axis), axis, dx, tau, eos, pi, Pi, speed)
+    if extra_rate is not None:
+        rhs = rhs + extra_rate(tau, prim)
+    return rhs, prim
+
+
+def ideal_step(q, pi, Pi, tau: float, dtau: float, grid: Grid, eos, slope_fn=minmod_slope,
+               speed: str = "local", extra_rate=None):
+    """Heun / SSP-RK2 for the ideal (flux + geometric source) part; pi, Pi frozen."""
+    k1, prim0 = ideal_rhs(q, pi, Pi, tau, grid, eos, slope_fn, speed, extra_rate)
+    q1 = q + dtau * k1
+    k2, _ = ideal_rhs(q1, pi, Pi, tau + dtau, grid, eos, slope_fn, speed, extra_rate)
+    return 0.5 * (q + q1 + dtau * k2), prim0
+
+
+# ----------------------------------------------------------------------------- viscous sector (Israel–Stewart)
+
+
+@dataclass
+class Transport:
+    """Transport coefficients.  eta_over_s / zeta_over_s: float or callable of T [GeV].
+    DNMR/MUSIC relaxation times: tau_pi = tau_pi_coeff * eta/(e+p),
+    tau_Pi = zeta / (15 (1/3 - cs2)^2 (e+p)); second-order: delta_pipi = 4/3 tau_pi,
+    delta_PiPi = 2/3 tau_Pi.  (tau_pipi, phi_7, lambda_piPi, lambda_Pipi omitted.)"""
+    eta_over_s: object = 0.08
+    zeta_over_s: object = 0.0
+    tau_pi_coeff: float = 5.0
+    delta_pipi: float = 4.0 / 3.0
+    delta_PiPi: float = 2.0 / 3.0
+    tau_min: float = 0.02      # fm; floor on relaxation times (avoids 1/0 in the vacuum)
+
+    def _eval(self, f, T):
+        return f(T) if callable(f) else torch.full_like(T, float(f))
+
+    def eta(self, prim):
+        """Shear viscosity in GeV/fm^2:  eta = (eta/s) * s * hbar c,  s = (e+p)/T in fm^-3.
+        Then pi_NS = 2 eta sigma is in GeV/fm^3 and tau_pi = 5 eta/(e+p) = 5 (eta/s) hbar c / T in fm."""
+        s = (prim["e"] + prim["p"]) / prim["T"].clamp_min(1e-6)
+        return self._eval(self.eta_over_s, prim["T"]) * s * HBARC
+
+    def zeta(self, prim):
+        s = (prim["e"] + prim["p"]) / prim["T"].clamp_min(1e-6)
+        return self._eval(self.zeta_over_s, prim["T"]) * s * HBARC
+
+
+def finite_difference_dU(u: torch.Tensor, dudtau: Optional[torch.Tensor], grid: Grid) -> torch.Tensor:
+    """dU[:, mu, nu] = d_mu u^nu.  Spatial: centred differences with replicate boundary;
+    tau: supplied (estimate from the last ideal step) or zero."""
+    B = u.shape[0]
+    dt = dudtau if dudtau is not None else torch.zeros_like(u)
+    dxs = [(2, grid.dx), (3, grid.dy), (4, grid.deta)]
+    spatial = [(_shift(u, ax, +1) - _shift(u, ax, -1)) / (2.0 * d) for ax, d in dxs]
+    return torch.stack([dt] + spatial, 1)                     # (B,4,4,X,Y,Z)
+
+
+def shear_and_expansion(u: torch.Tensor, dU: torch.Tensor, tau: float):
+    """Milne-covariant kinematics from u^mu (B,4,...) and dU[mu,nu] = d_mu u^nu.
+
+    nabla_mu u_nu = d_mu u_nu - Gamma^lam_{mu nu} u_lam, with u_nu = g_{nu nu} u^nu and the
+    explicit tau-dependence of g_{eta eta} = tau^2 included in d_tau u_eta.
+    theta = g^{mu nu} nabla_mu u_nu
+    sigma_{mu nu} = -[ Delta^a_mu Delta^b_nu (nabla_(a u_b)) - Delta_{mu nu} theta/3 ]
+        — the overall minus sign is the mostly-plus convention that makes
+          pi^{mu nu}_NS = +2 eta sigma^{mu nu} physical (Bjorken: sigma^{eta eta} = -2/(3 tau^3)).
+    Returns theta (B,...), sigma^{mu nu} (B,4,4,...), Du_nu = u^mu nabla_mu u_nu (B,4,...)."""
+    dtype, dev = u.dtype, u.device
+    gl = torch.tensor([-1.0, 1.0, 1.0, tau ** 2], dtype=dtype, device=dev)
+    gu = torch.tensor([-1.0, 1.0, 1.0, 1.0 / tau ** 2], dtype=dtype, device=dev)
+    ul = [gl[n] * u[:, n] for n in range(4)]                    # u_nu
+    # d_mu u_nu
+    A = [[gl[n] * dU[:, m, n] for n in range(4)] for m in range(4)]
+    A[0][3] = A[0][3] + 2.0 * tau * u[:, 3]                     # d_tau (tau^2 u^eta)
+    # - Gamma^lam_{mu nu} u_lam
+    A[3][3] = A[3][3] - tau * ul[0]                             # Gamma^tau_{eta eta} = tau
+    A[0][3] = A[0][3] - ul[3] / tau                             # Gamma^eta_{tau eta}
+    A[3][0] = A[3][0] - ul[3] / tau                             # Gamma^eta_{eta tau}
+    A = torch.stack([torch.stack(row, 1) for row in A], 1)      # (B,4,4,...) [mu][nu]
+    theta = sum(gu[m] * A[:, m, m] for m in range(4))
+    S = 0.5 * (A + A.transpose(1, 2))
+    ulow = torch.stack(ul, 1)                                   # (B,4,...)
+    eye = torch.eye(4, dtype=dtype, device=dev).view(1, 4, 4, *([1] * (u.dim() - 2)))
+    Dmix = eye + u.unsqueeze(2) * ulow.unsqueeze(1)             # Delta^a_mu  [a][mu]
+    Dlow = torch.diag(gl).view(1, 4, 4, *([1] * (u.dim() - 2))) + ulow.unsqueeze(2) * ulow.unsqueeze(1)
+    proj = torch.einsum("bam...,bcn...,bac...->bmn...", Dmix, Dmix, S)
+    sig_low = -(proj - Dlow * theta.unsqueeze(1).unsqueeze(1) / 3.0)
+    sig_up = sig_low * gu.view(1, 4, 1, *([1] * (u.dim() - 2))) * gu.view(1, 1, 4, *([1] * (u.dim() - 2)))
+    Du = torch.einsum("bm...,bmn...->bn...", u, A)
+    return theta, sig_up, Du
+
+
+def project_transverse_traceless(pi4: torch.Tensor, u: torch.Tensor, tau: float) -> torch.Tensor:
+    """Delta^{mu nu}_{ab} pi^{ab}: enforce u_mu pi^{mu nu} = 0 and pi^mu_mu = 0."""
+    dtype, dev = u.dtype, u.device
+    gl = torch.tensor([-1.0, 1.0, 1.0, tau ** 2], dtype=dtype, device=dev)
+    gu = torch.tensor([-1.0, 1.0, 1.0, 1.0 / tau ** 2], dtype=dtype, device=dev)
+    sh = [1] * (u.dim() - 2)
+    ulow = u * gl.view(1, 4, *sh)
+    eye = torch.eye(4, dtype=dtype, device=dev).view(1, 4, 4, *sh)
+    Dmix = eye + u.unsqueeze(2) * ulow.unsqueeze(1)                       # Delta^m_a
+    Dup = torch.diag(gu).view(1, 4, 4, *sh) + u.unsqueeze(2) * u.unsqueeze(1)
+    Dlow = torch.diag(gl).view(1, 4, 4, *sh) + ulow.unsqueeze(2) * ulow.unsqueeze(1)
+    p = torch.einsum("bma...,bnc...,bac...->bmn...", Dmix, Dmix, pi4)
+    tr = torch.einsum("bac...,bac...->b...", Dlow, pi4)
+    return p - Dup * tr.unsqueeze(1).unsqueeze(1) / 3.0
+
+
+def _upwind_advect(f: torch.Tensor, u: torch.Tensor, grid: Grid) -> torch.Tensor:
+    """-(u^i/u^tau) d_i f, first-order upwind.  f: (B, ..., X, Y, Z) with u (B,4,X,Y,Z)."""
+    out = torch.zeros_like(f)
+    ut = u[:, 0]
+    for k, (ax, d) in enumerate([(2, grid.dx), (3, grid.dy), (4, grid.deta)]):
+        v = u[:, k + 1] / ut                                              # (B,X,Y,Z)
+        back = (f - _shift(f, ax, -1)) / d
+        fwd = (_shift(f, ax, +1) - f) / d
+        vb = v.view(v.shape[0], *([1] * (f.dim() - 4)), *v.shape[1:])
+        out = out - vb * torch.where(vb > 0, back, fwd)
+    return out
+
+
+def viscous_step(pi10: torch.Tensor, Pi: torch.Tensor, prim: Dict[str, torch.Tensor],
+                 dudtau: Optional[torch.Tensor], tau: float, dtau: float, grid: Grid, eos, tr: Transport):
+    """Israel–Stewart relaxation over dtau (exponential Euler), holding q fixed.
+
+    D pi^{mu nu} = (u^mu pi^{a nu} + u^nu pi^{mu a}) Du_a
+                   - [pi - 2 eta sigma + delta_pipi tau_pi pi theta] / tau_pi
+    with D = u^lam nabla_lam expanded as u^tau d_tau + u^i d_i + Christoffel terms.
+    The stiff relaxation is integrated exactly; the second-order theta term is explicit.
+    Bulk: D Pi = -[Pi + zeta theta + delta_PiPi tau_Pi Pi theta]/tau_Pi.
+    Afterwards pi is projected transverse-traceless w.r.t. the current u."""
+    u = prim["u"]
+    ut = u[:, 0]
+    e, p = prim["e"], prim["p"]
+    eta = tr.eta(prim)
+    zeta = tr.zeta(prim)
+    tau_pi = (tr.tau_pi_coeff * eta / (e + p).clamp_min(1e-30)).clamp_min(tr.tau_min)
+    tau_Pi = (zeta / (15.0 * (1.0 / 3.0 - prim["cs2"]) ** 2 * (e + p)).clamp_min(1e-30)).clamp_min(tr.tau_min)
+
+    dU = finite_difference_dU(u, dudtau, grid)
+    theta, sig, Du = shear_and_expansion(u, dU, tau)
+    pi4 = pi_full(pi10)
+
+    # Christoffel part of u^lam nabla_lam pi^{mu nu}:  X^m_a pi^{a n} + (m<->n), X^m_a = u^lam Gamma^m_{lam a}
+    sh = pi4.shape
+    X = torch.zeros(sh[0], 4, 4, *sh[3:], dtype=pi4.dtype, device=pi4.device)
+    X[:, 0, 3] = tau * u[:, 3]
+    X[:, 3, 3] = u[:, 0] / tau
+    X[:, 3, 0] = u[:, 3] / tau
+    C = torch.einsum("bma...,ban...->bmn...", X, pi4)
+    C = C + C.transpose(1, 2)
+    piDu = torch.einsum("ban...,ba...->bn...", pi4, Du)                      # pi^{a nu} Du_a
+    I = u.unsqueeze(2) * piDu.unsqueeze(1) + u.unsqueeze(1) * piDu.unsqueeze(2)
+    adv = _upwind_advect(pi4, u, grid)                                       # -(u^i/u^tau) d_i pi
+    ut4 = ut.unsqueeze(1).unsqueeze(1)
+    A = adv + (I - C) / ut4                                                  # non-relaxation part of d_tau pi
+    th4 = theta.unsqueeze(1).unsqueeze(1)
+    target = 2.0 * eta.unsqueeze(1).unsqueeze(1) * sig - tr.delta_pipi * (tau_pi * theta).unsqueeze(1).unsqueeze(1) * pi4
+    r = 1.0 / (tau_pi * ut)
+    E = torch.exp(-r * dtau)
+    phi = (1.0 - E) / r
+    E4, phi4 = E.unsqueeze(1).unsqueeze(1), phi.unsqueeze(1).unsqueeze(1)
+    pi_new = pi4 * E4 + target * (1.0 - E4) + A * phi4
+    pi_new = project_transverse_traceless(pi_new, u, tau)
+
+    # bulk
+    Pi0 = Pi[:, 0]
+    advP = _upwind_advect(Pi0, u, grid)
+    targetP = -zeta * theta - tr.delta_PiPi * tau_Pi * theta * Pi0
+    rP = 1.0 / (tau_Pi * ut)
+    EP = torch.exp(-rP * dtau)
+    Pi_new = Pi0 * EP + targetP * (1.0 - EP) + advP * (1.0 - EP) / rP
+    return pi_10(pi_new), Pi_new.unsqueeze(1)
+
+
+# ----------------------------------------------------------------------------- Strang step and rollout
+
+
+def strang_step(q, pi, Pi, tau: float, dtau: float, grid: Grid, eos, transport: Optional[Transport] = None,
+                slope_fn=minmod_slope, source=None, dudtau=None, speed: str = "local"):
+    """One tau step:  V(dtau/2) -> ideal Heun(dtau) [+ jet deposit] -> V(dtau/2).
+    Returns (q, pi, Pi, dudtau_estimate).  transport=None (or pi=None) -> ideal."""
+    viscous = transport is not None and pi is not None
+    if viscous:
+        prim = primitive_recovery(q, pi, Pi, tau, eos)
+        pi, Pi = viscous_step(pi, Pi, prim, dudtau, tau, 0.5 * dtau, grid, eos, transport)
+    q_new, prim_old = ideal_step(q, pi, Pi, tau, dtau, grid, eos, slope_fn, speed)
+    if source is not None:
+        q_new = q_new + source.step(tau, dtau, grid, prim_old)
+    tau_new = tau + dtau
+    prim_new = primitive_recovery(q_new, pi, Pi, tau_new, eos)
+    dudtau = (prim_new["u"] - prim_old["u"]) / dtau
+    if viscous:
+        pi, Pi = viscous_step(pi, Pi, prim_new, dudtau, tau_new, 0.5 * dtau, grid, eos, transport)
+    return q_new, pi, Pi, dudtau
+
+
+def rollout(q, pi, Pi, tau0: float, tau_end: float, grid: Grid, eos, transport=None, source=None,
+            cfl: float = 0.4, dtau_max: Optional[float] = None, record_dtau: Optional[float] = None,
+            slope_fn=minmod_slope, speed: str = "local", callback: Optional[Callable] = None):
+    """Advance from tau0 to tau_end, recording every `record_dtau` (default: only the end).
+    Returns dict: tau (list), q (stack over records), pi, Pi (or None), src (deposit summed
+    since previous record; the FNO source channel), plus the final dudtau."""
+    tau = float(tau0)
+    taus, qs, pis, Pis, srcs = [tau], [q], [pi], [Pi], []
+    src_acc = torch.zeros_like(q)
+    next_rec = tau + (record_dtau if record_dtau else float("inf"))
+    dudtau = None
+    while tau < tau_end - 1e-12:
+        dtau = grid.max_dtau(tau, cfl)
+        if dtau_max is not None:
+            dtau = min(dtau, dtau_max)
+        dtau = min(dtau, tau_end - tau, next_rec - tau)
+        q, pi, Pi, dudtau = strang_step(q, pi, Pi, tau, dtau, grid, eos, transport, slope_fn, source, dudtau, speed)
+        if source is not None and source.last_dq is not None:
+            src_acc = src_acc + source.last_dq
+        tau += dtau
+        if callback is not None:
+            callback(tau, q, pi, Pi)
+        if tau >= next_rec - 1e-12 or tau >= tau_end - 1e-12:
+            taus.append(tau); qs.append(q); pis.append(pi); Pis.append(Pi); srcs.append(src_acc)
+            src_acc = torch.zeros_like(q)
+            next_rec = tau + (record_dtau if record_dtau else float("inf"))
+    out = {"tau": taus, "q": torch.stack(qs), "src": torch.stack(srcs) if srcs else None, "dudtau": dudtau}
+    out["pi"] = torch.stack(pis) if pis[0] is not None else None
+    out["Pi"] = torch.stack(Pis) if Pis[0] is not None else None
+    return out
+
+
+# ----------------------------------------------------------------------------- Cartesian bookkeeping
+
+
+def cartesian_four_momentum(q: torch.Tensor, tau: float, grid: Grid) -> torch.Tensor:
+    """Total Cartesian (P^t, P^x, P^y, P^z) of the slice, shape (B,4).  Exactly conserved by the
+    continuum equations; discretely to truncation order (the Milne per-component sums, not these,
+    are what the scheme telescopes exactly)."""
+    _, _, ETA = grid.mesh()
+    ch, sh = torch.cosh(ETA), torch.sinh(ETA)
+    Pt = (ch * q[:, 0:1] + tau * sh * q[:, 3:4]).sum(dim=(1, 2, 3, 4))
+    Pz = (sh * q[:, 0:1] + tau * ch * q[:, 3:4]).sum(dim=(1, 2, 3, 4))
+    Px = q[:, 1].sum(dim=(1, 2, 3))
+    Py = q[:, 2].sum(dim=(1, 2, 3))
+    return torch.stack([Pt, Px, Py, Pz], 1) * grid.dV
+
+
+def cartesian_vector_to_milne_q(dP: torch.Tensor, K: torch.Tensor, tau: float, grid: Grid) -> torch.Tensor:
+    """Distribute Cartesian four-momenta dP (B,N,4) with normalised kernels K (B,N,X,Y,Z),
+    sum K dV = 1, onto q: returns Delta q (B,4,X,Y,Z) with the per-cell vector conversion
+    (J^tau = cosh eta J^t - sinh eta J^z, J^eta = (cosh eta J^z - sinh eta J^t)/tau)."""
+    _, _, ETA = grid.mesh()
+    ch, sh = torch.cosh(ETA), torch.sinh(ETA)                    # (1,1,1,1,Z)
+    Pt, Px, Py, Pz = [dP[:, :, k].view(*dP.shape[:2], 1, 1, 1) for k in range(4)]
+    dq_t = (K * (ch * Pt - sh * Pz)).sum(1)
+    dq_x = (K * Px).sum(1)
+    dq_y = (K * Py).sum(1)
+    dq_e = (K * (ch * Pz - sh * Pt)).sum(1) / tau
+    return torch.stack([dq_t, dq_x, dq_y, dq_e], 1)
+
+
+def gaussian_kernel(grid: Grid, xp, yp, etap, sigma_perp: float, sigma_eta: float) -> torch.Tensor:
+    """Discretely normalised Gaussian around (xp, yp, etap) [each (B,N)]: sum_cells K dV = 1.
+    Kernels centred outside the grid get whatever mass falls inside (renormalised), so the
+    caller must mask partons that left the box."""
+    X, Y, ETA = grid.mesh()
+    xp = xp.view(*xp.shape, 1, 1, 1)
+    yp = yp.view(*yp.shape, 1, 1, 1)
+    ep = etap.view(*etap.shape, 1, 1, 1)
+    K = torch.exp(-((X - xp) ** 2 + (Y - yp) ** 2) / (2.0 * sigma_perp ** 2) - (ETA - ep) ** 2 / (2.0 * sigma_eta ** 2))
+    norm = K.sum(dim=(2, 3, 4), keepdim=True) * grid.dV
+    return K / norm.clamp_min(1e-300)
+
+
+# ----------------------------------------------------------------------------- jet sources
+
+
+def constant_loss(dEdtau: float):
+    """dE/dtau = const [GeV/fm]."""
+    return lambda E, T, tau: torch.full_like(E, dEdtau)
+
+
+def power_loss(kappa: float, n: float = 3.0, T_min: float = 0.0):
+    """dE/dtau = kappa T^n  (T in GeV, kappa in GeV^{1-n}/fm); switched off below T_min."""
+    return lambda E, T, tau: kappa * T.clamp_min(0.0) ** n * (T > T_min)
+
+
+class JetSource:
+    """Continuous energy–momentum deposition by massless partons, batched (B, Nj).
+
+    Kinematics.  A massless parton produced at tau_prod at transverse point (x0, y0) with
+    rapidity y and azimuth phi has, in Milne coordinates,
+        eta_s(tau) = y   (constant),   x_perp(tau) = x0 + n_phi (tau - tau_prod),
+    i.e. it moves purely transversely at unit speed and its own p^eta vanishes.
+    (t = tau cosh y  ->  x_perp = x0 + (t/cosh y) n_phi = x0 + tau n_phi.)
+
+    Deposition.  Energy lost over a step, dE = min(E, rate*dtau), is deposited collinearly:
+    Cartesian dP^mu = dE (1, cos phi / cosh y, sin phi / cosh y, tanh y), smeared with a
+    normalised Gaussian and converted cell by cell to Milne components, so the Cartesian
+    four-momentum of medium + parton is conserved to machine precision.
+
+    rate = loss_rate(E, T_local, tau) [GeV/fm]; T_local sampled at the nearest cell.
+    Set `active_from` to delay the deposition (e.g. formation time) independently of tau_prod.
+    """
+
+    def __init__(self, x0, y0, rapidity, phi, energy, loss_rate: Callable, sigma_perp: float = 0.5,
+                 sigma_eta: float = 0.3, tau_prod=0.0, active_from=None):
+        t = lambda a: torch.as_tensor(a, dtype=x0.dtype, device=x0.device).expand_as(x0).clone()
+        self.x0, self.y0, self.y, self.phi = x0, y0, rapidity, phi
+        self.E = t(energy)
+        self.E0 = self.E.clone()
+        self.tau_prod = t(tau_prod)
+        self.active_from = t(active_from) if active_from is not None else self.tau_prod.clone()
+        self.loss_rate = loss_rate
+        self.sigma_perp, self.sigma_eta = sigma_perp, sigma_eta
+        self.deposited = torch.zeros_like(self.E)
+        self.last_dq = None
+
+    def positions(self, tau: float):
+        s = (tau - self.tau_prod).clamp_min(0.0)
+        return self.x0 + torch.cos(self.phi) * s, self.y0 + torch.sin(self.phi) * s
+
+    def _inside(self, grid: Grid, xp, yp):
+        return ((xp.abs() <= grid.x.abs().max()) & (yp.abs() <= grid.y.abs().max()) &
+                (self.y.abs() <= grid.eta.abs().max()))
+
+    def _local_T(self, grid: Grid, prim, xp, yp):
+        if prim is None:
+            return torch.ones_like(xp)
+        T = prim["T"]                                          # (B,X,Y,Z)
+        ix = ((xp - grid.x[0]) / grid.dx).round().long().clamp(0, grid.nx - 1)
+        iy = ((yp - grid.y[0]) / grid.dy).round().long().clamp(0, grid.ny - 1)
+        ie = ((self.y - grid.eta[0]) / grid.deta).round().long().clamp(0, grid.neta - 1)
+        b = torch.arange(T.shape[0], device=T.device).view(-1, 1).expand_as(ix)
+        return T[b, ix, iy, ie]
+
+    def step(self, tau: float, dtau: float, grid: Grid, prim=None) -> torch.Tensor:
+        """Deposit over [tau, tau+dtau] (midpoint rule); returns Delta q (B,4,X,Y,Z) and updates E."""
+        tmid = tau + 0.5 * dtau
+        xp, yp = self.positions(tmid)
+        active = (self.E > 0) & (tmid >= self.active_from) & self._inside(grid, xp, yp)
+        rate = self.loss_rate(self.E, self._local_T(grid, prim, xp, yp), tmid)
+        dE = torch.minimum(rate * dtau, self.E) * active
+        self.E = self.E - dE
+        self.deposited = self.deposited + dE
+        chy, thy = torch.cosh(self.y), torch.tanh(self.y)
+        dP = torch.stack([dE, dE * torch.cos(self.phi) / chy, dE * torch.sin(self.phi) / chy, dE * thy], -1)
+        K = gaussian_kernel(grid, xp, yp, self.y, self.sigma_perp, self.sigma_eta) * active.view(*active.shape, 1, 1, 1)
+        self.last_dq = cartesian_vector_to_milne_q(dP, K, tau + dtau, grid)
+        return self.last_dq
+
+    def clone(self):
+        c = JetSource.__new__(JetSource)
+        c.__dict__.update({k: (v.clone() if torch.is_tensor(v) else v) for k, v in self.__dict__.items()})
+        return c
+
+
+def kick_deposit(grid: Grid, tau: float, xp, yp, etap, dP_cart, sigma_perp: float, sigma_eta: float) -> torch.Tensor:
+    """Instantaneous deposition of Cartesian four-momenta dP_cart (B,N,4) at (xp, yp, etap) [(B,N)]
+    as a smeared Delta q to be *added to the conserved state* at tau:  q <- q + kick.
+    This is the 'new initial condition' operation: exactly conservative, Landau-matched by the
+    next primitive recovery."""
+    K = gaussian_kernel(grid, xp, yp, etap, sigma_perp, sigma_eta)
+    return cartesian_vector_to_milne_q(dP_cart, K, tau, grid)
+
+
+# ----------------------------------------------------------------------------- background initial conditions
+
+
+def smooth_initial_energy(grid: Grid, e0, R, a2=0.0, psi2=0.0, a3=0.0, psi3=0.0, eta_flat=2.0,
+                          sigma_eta=1.0, x_shift=0.0, y_shift=0.0, e_floor: float = 1e-10) -> torch.Tensor:
+    """Analytic parametric energy density (B,X,Y,Z) at tau0:
+        transverse  e0 exp(-r^2 / (2 R(phi)^2)),  R(phi) = R [1 + a2 cos 2(phi-psi2) + a3 cos 3(phi-psi3)]
+        longitudinal plateau |eta| < eta_flat with Gaussian tails of width sigma_eta.
+    All parameters may be floats or (B,) tensors.  Use `eccentricity` to calibrate a_n -> eps_n."""
+    X, Y, ETA = grid.mesh()
+    bt = lambda a: torch.as_tensor(a, dtype=grid.dtype, device=grid.device).reshape(-1, 1, 1, 1)
+    x = X[:, 0] - bt(x_shift)
+    y = Y[:, 0] - bt(y_shift)
+    r = torch.sqrt(x ** 2 + y ** 2)
+    phi = torch.atan2(y, x)
+    Rphi = bt(R) * (1.0 + bt(a2) * torch.cos(2.0 * (phi - bt(psi2))) + bt(a3) * torch.cos(3.0 * (phi - bt(psi3))))
+    perp = torch.exp(-r ** 2 / (2.0 * Rphi ** 2))
+    ae = ETA[:, 0].abs()
+    longi = torch.exp(-((ae - bt(eta_flat)).clamp_min(0.0)) ** 2 / (2.0 * bt(sigma_eta) ** 2))
+    return bt(e0) * perp * longi + e_floor
+
+
+def initial_state_from_energy(e: torch.Tensor, tau0: float, eos, u=None) -> torch.Tensor:
+    """q at tau0 from e (B,X,Y,Z); default flow u = (1,0,0,0) (Bjorken, u^eta = 0)."""
+    if u is None:
+        u = torch.zeros(e.shape[0], 4, *e.shape[1:], dtype=e.dtype, device=e.device)
+        u[:, 0] = 1.0
+    return conserved_from_primitives(e, u, tau0, eos)
+
+
+def eccentricity(e: torch.Tensor, grid: Grid, n: int) -> torch.Tensor:
+    """eps_n = |sum e r^n e^{i n phi}| / sum e r^n  (transverse, eta-integrated), per batch."""
+    X, Y, _ = grid.mesh()
+    r = torch.sqrt(X ** 2 + Y ** 2)[:, 0]
+    phi = torch.atan2(Y, X)[:, 0]
+    w = e * r ** n
+    num = torch.sqrt((w * torch.cos(n * phi)).sum(dim=(1, 2, 3)) ** 2 + (w * torch.sin(n * phi)).sum(dim=(1, 2, 3)) ** 2)
+    return num / w.sum(dim=(1, 2, 3)).clamp_min(1e-300)
+
+
+def paired_rollout(q0, pi0, Pi0, tau0, tau_end, grid, eos, source: JetSource, transport=None, **kw):
+    """Run the same background with and without the jet from identical initial data.
+    Returns (run_nojet, run_jet); the wake is run_jet['q'] - run_nojet['q'] at each record."""
+    base = rollout(q0.clone(), None if pi0 is None else pi0.clone(), None if Pi0 is None else Pi0.clone(),
+                   tau0, tau_end, grid, eos, transport, None, **kw)
+    jet = rollout(q0.clone(), None if pi0 is None else pi0.clone(), None if Pi0 is None else Pi0.clone(),
+                  tau0, tau_end, grid, eos, transport, source, **kw)
+    return base, jet
+
+
+# ----------------------------------------------------------------------------- example generator
+
+
+def example_generator(B: int = 2, n: int = 48, neta: int = 24, device: str = "cpu", dtype=torch.float32,
+                      tau0: float = 0.6, tau_end: float = 6.0, record_dtau: float = 0.4, seed: int = 0):
+    """Minimal end-to-end sample of the training generator: a batch of parametric backgrounds,
+    one dijet per event with a temperature-dependent loss rate, paired (jet / no-jet) rollouts,
+    and the per-record source channel.  Returns (base, jet, source, grid, eos)."""
+    torch.manual_seed(seed)
+    dev = torch.device(device)
+    g = Grid(n, n, neta, 20.0 / n, 20.0 / n, 8.0 / neta, dev, dtype)
+    eos = ConformalEoS()
+    e0 = 15.0 + 10.0 * torch.rand(B, dtype=dtype, device=dev)
+    a2 = 0.10 * torch.rand(B, dtype=dtype, device=dev)
+    psi2 = math.pi * torch.rand(B, dtype=dtype, device=dev)
+    e = smooth_initial_energy(g, e0=e0, R=3.0, a2=a2, psi2=psi2, eta_flat=1.5, sigma_eta=0.8)
+    q0 = initial_state_from_energy(e, tau0, eos)
+    # dijet: back-to-back, produced near the centre (in a real sampler: from T_A T_B of the event)
+    x0 = 1.5 * torch.randn(B, 1, dtype=dtype, device=dev).repeat(1, 2)
+    y0 = 1.5 * torch.randn(B, 1, dtype=dtype, device=dev).repeat(1, 2)
+    phi1 = 2 * math.pi * torch.rand(B, 1, dtype=dtype, device=dev)
+    phi = torch.cat([phi1, phi1 + math.pi], 1)
+    rap = 0.5 * torch.randn(B, 1, dtype=dtype, device=dev).repeat(1, 2)
+    src = JetSource(x0, y0, rap, phi, energy=30.0, loss_rate=power_loss(kappa=30.0, n=3.0, T_min=0.16),
+                    sigma_perp=0.6, sigma_eta=0.4, tau_prod=0.0, active_from=tau0)
+    base, jet = paired_rollout(q0, None, None, tau0, tau_end, g, eos, src, record_dtau=record_dtau)
+    return base, jet, src, g, eos
+
+
+# ============================================================================= self-tests
+# Every test uses analytically derivable ground truth.  Run: python structure_preserving_hydro_fv.py --selftest
+
+
+def gubser_ideal(tau, X, Y, q: float, e_hat: float):
+    """Ideal conformal Gubser flow (Gubser 2010):
+        e = e_hat (2q)^{8/3} / ( tau^{4/3} [1 + 2 q^2 (tau^2 + r^2) + q^4 (tau^2 - r^2)^2]^{4/3} ),
+        v_perp = 2 q^2 tau r / (1 + q^2 tau^2 + q^2 r^2),  u^eta = 0."""
+    r2 = X ** 2 + Y ** 2
+    r = torch.sqrt(r2)
+    e = e_hat * (2 * q) ** (8.0 / 3.0) / (tau ** (4.0 / 3.0) * (1 + 2 * q ** 2 * (tau ** 2 + r2) + q ** 4 * (tau ** 2 - r2) ** 2) ** (4.0 / 3.0))
+    v = 2 * q ** 2 * tau * r / (1 + q ** 2 * tau ** 2 + q ** 2 * r2)
+    ut = 1.0 / torch.sqrt(1.0 - v ** 2)
+    ux = ut * v * X / r.clamp_min(1e-300)
+    uy = ut * v * Y / r.clamp_min(1e-300)
+    return e, ut, ux, uy
+
+
+def uniform_cartesian_flow(tau, ETA, e0: float, u_cart):
+    """Constant Cartesian u^mu = (u^t, u^x, u^y, u^z) with e = e0: an exact solution with u^eta != 0.
+    u^tau = cosh eta u^t - sinh eta u^z,  u^eta = (cosh eta u^z - sinh eta u^t)/tau."""
+    ut_c, ux_c, uy_c, uz_c = u_cart
+    ch, sh = torch.cosh(ETA), torch.sinh(ETA)
+    u_tau = ch * ut_c - sh * uz_c
+    u_eta = (ch * uz_c - sh * ut_c) / tau
+    return u_tau, torch.full_like(u_tau, ux_c), torch.full_like(u_tau, uy_c), u_eta
+
+
+def _rel(a, b):
+    return ((a - b).abs().max() / b.abs().max().clamp_min(1e-300)).item()
+
+
+def _full(g: Grid, a: torch.Tensor, B: int = 1) -> torch.Tensor:
+    """Broadcast a (1,1,·,·,·) mesh-shaped field to (B, X, Y, Z)."""
+    return a.expand(B, 1, g.nx, g.ny, g.neta)[:, 0].clone()
+
+
+def test_recovery_roundtrip(dev, dt):
+    torch.manual_seed(0)
+    g = Grid(6, 5, 7, 0.3, 0.3, 0.2, dev, dt)
+    eos = ConformalEoS()
+    X, Y, ETA = g.mesh()
+    e = _full(g, 5.0 * torch.exp(-(X ** 2 + Y ** 2) / 2.0 - ETA ** 2 / 3.0), 2) + 0.1
+    tau = 1.3
+    u_tau, ux, uy, ue = uniform_cartesian_flow(tau, ETA, 1.0, (math.sqrt(1 + 0.3 ** 2 + 0.2 ** 2 + 0.5 ** 2), 0.3, 0.2, 0.5))
+    u = torch.stack([_full(g, a, 2) for a in (u_tau, ux, uy, ue)], 1)
+    pi4 = 0.05 * torch.randn(2, 4, 4, *e.shape[1:], dtype=dt, device=dev)
+    pi4 = project_transverse_traceless(0.5 * (pi4 + pi4.transpose(1, 2)), u, tau) * e.unsqueeze(1).unsqueeze(1)
+    pi = pi_10(pi4)
+    Pi = -0.02 * e.unsqueeze(1)
+    q = conserved_from_primitives(e, u, tau, eos, pi, Pi)
+    prim = primitive_recovery(q, pi, Pi, tau, eos)
+    err = max(_rel(prim["e"], e), _rel(prim["u"], u))
+    # constraints on the projected pi
+    gl = torch.tensor([-1, 1, 1, tau ** 2], dtype=dt, device=dev).view(1, 4, 1, 1, 1)
+    ortho = torch.einsum("bm...,bmn...->bn...", u * gl, pi4).abs().max().item()
+    trace = (pi4[:, 0, 0] * -1 + pi4[:, 1, 1] + pi4[:, 2, 2] + pi4[:, 3, 3] * tau ** 2).abs().max().item()
+    print(f"[recovery]   round-trip rel err {err:.2e}   |u.pi| {ortho:.1e}   |trace| {trace:.1e}")
+    return err < 1e-11 and ortho < 1e-12 and trace < 1e-12
+
+
+def test_telescoping(dev, dt):
+    torch.manual_seed(1)
+    g = Grid(9, 7, 8, 0.25, 0.3, 0.2, dev, dt)
+    eos = ConformalEoS()
+    X, Y, ETA = g.mesh()
+    e = _full(g, 3.0 * torch.exp(-(X ** 2 + Y ** 2) / 2.0 - ETA ** 2), 2) + 0.05
+    tau = 0.9
+    u = torch.zeros(2, 4, *e.shape[1:], dtype=dt, device=dev)
+    u[:, 1] = _full(g, 0.3 * torch.sin(X), 2); u[:, 3] = _full(g, 0.2 * torch.sin(ETA), 2) / tau
+    u[:, 0] = torch.sqrt(1 + u[:, 1] ** 2 + u[:, 2] ** 2 + tau ** 2 * u[:, 3] ** 2)
+    q = conserved_from_primitives(e, u, tau, eos)
+    prim = primitive_recovery(q, None, None, tau, eos)
+    worst = 0.0
+    for axis, dx in ((2, g.dx), (3, g.dy), (4, g.deta)):
+        for sl in (minmod_slope(q, axis), 0.3 * torch.randn_like(q) * q.abs()):    # random slopes too
+            div, Flo, Fhi = flux_divergence_along(q, prim, sl, axis, dx, tau, eos, return_boundary=True)
+            resid = (div.sum(dim=axis, keepdim=True) * dx + Fhi - Flo).abs().max() / Fhi.abs().max()
+            worst = max(worst, resid.item())
+    print(f"[telescoping] worst |sum div dx + F_hi - F_lo| / |F| = {worst:.1e}  (slope-independent)")
+    return worst < 1e-12
+
+
+def test_bjorken_ideal(dev, dt):
+    g = Grid(4, 4, 4, 1.0, 1.0, 0.5, dev, dt)
+    eos = ConformalEoS()
+    e0, tau0, tau1 = 20.0, 0.5, 3.0
+    e = torch.full((1, 4, 4, 4), e0, dtype=dt, device=dev)
+    q = initial_state_from_energy(e, tau0, eos)
+    out = rollout(q, None, None, tau0, tau1, g, eos, dtau_max=0.002)
+    e_num = primitive_recovery(out["q"][-1], None, None, tau1, eos)["e"]
+    exact = e0 * (tau0 / tau1) ** (4.0 / 3.0)
+    err = _rel(e_num, torch.full_like(e_num, exact))
+    print(f"[Bjorken]    e(tau=3)/exact - 1 = {err:.2e}   (dtau = 0.002, Heun)")
+    return err < 1e-6
+
+
+def test_gubser_ideal(dev, dt, speed="local"):
+    eos = ConformalEoS()
+    qg, e_hat, tau0, tau1, L = 0.5, 30.0, 1.0, 2.0, 16.0
+    errs = []
+    for n in (32, 64):
+        g = Grid(n, n, 3, L / n, L / n, 0.5, dev, dt)
+        X, Y, _ = g.mesh()
+        e, ut, ux, uy = [_full(g, a) for a in gubser_ideal(tau0, X, Y, qg, e_hat)]
+        u = torch.stack([ut, ux, uy, torch.zeros_like(ut)], 1)
+        q = conserved_from_primitives(e, u, tau0, eos)
+        out = rollout(q, None, None, tau0, tau1, g, eos, speed=speed)
+        prim = primitive_recovery(out["q"][-1], None, None, tau1, eos)
+        e_ex, _, ux_ex, _ = [_full(g, a) for a in gubser_ideal(tau1, X, Y, qg, e_hat)]
+        m = _full(g, (torch.sqrt(X ** 2 + Y ** 2) < 5.0).to(dt))
+        err_e = ((prim["e"] - e_ex).abs() * m).sum() / (e_ex.abs() * m).sum()
+        err_u = ((prim["u_x"] - ux_ex).abs() * m).sum() / (ux_ex.abs() * m).sum()
+        errs.append((err_e.item(), err_u.item()))
+    rate_e = math.log2(errs[0][0] / errs[1][0]); rate_u = math.log2(errs[0][1] / errs[1][1])
+    print(f"[Gubser {speed:5s}] L1 rel err e: {errs[0][0]:.2e} -> {errs[1][0]:.2e} (order {rate_e:.2f});"
+          f"  u^x: {errs[0][1]:.2e} -> {errs[1][1]:.2e} (order {rate_u:.2f})")
+    return rate_e > 0.8 and rate_u > 0.8 and errs[1][0] < 3e-2
+
+
+def test_uniform_cartesian_flow(dev, dt):
+    eos = ConformalEoS()
+    e0, tau0, tau1 = 4.0, 1.0, 1.4
+    u_c = (math.sqrt(1 + 0.2 ** 2 + math.sinh(0.3) ** 2), 0.2, 0.0, math.sinh(0.3))
+    errs = []
+    for n in (32, 64):
+        g = Grid(3, 3, n, 0.5, 0.5, 5.0 / n, dev, dt)
+        _, _, ETA = g.mesh()
+        ut, ux, uy, ue = [_full(g, a) for a in uniform_cartesian_flow(tau0, ETA, e0, u_c)]
+        u = torch.stack([ut, ux, uy, ue], 1)
+        e = torch.full_like(ut, e0)
+        q = conserved_from_primitives(e, u, tau0, eos)
+        out = rollout(q, None, None, tau0, tau1, g, eos)
+        prim = primitive_recovery(out["q"][-1], None, None, tau1, eos)
+        ut1, _, _, ue1 = [_full(g, a) for a in uniform_cartesian_flow(tau1, ETA, e0, u_c)]
+        m = _full(g, (ETA.abs() < 1.5).to(dt))            # causally disconnected from the eta boundaries
+        err_e = ((prim["e"] - e0).abs() * m).max() / e0
+        err_ue = ((prim["u_eta"] - ue1).abs() * m).max() / ue1.abs().max()
+        errs.append((err_e.item(), err_ue.item()))
+    rate_e = math.log2(errs[0][0] / errs[1][0]); rate_u = math.log2(errs[0][1] / errs[1][1])
+    print(f"[eta-sector] uniform Cartesian flow (u^eta != 0): max rel err e {errs[0][0]:.2e} -> {errs[1][0]:.2e} "
+          f"(order {rate_e:.2f}); u^eta {errs[0][1]:.2e} -> {errs[1][1]:.2e} (order {rate_u:.2f})")
+    return rate_e > 1.5 and rate_u > 1.5
+
+
+def test_kinematics_uniform_flow(dev, dt):
+    """sigma = theta = 0 for constant Cartesian u, with *analytic* derivatives fed in — checks the
+    Christoffel bookkeeping in shear_and_expansion to machine precision (Bjorken values too)."""
+    g = Grid(3, 3, 9, 0.5, 0.5, 0.3, dev, dt)
+    _, _, ETA = g.mesh()
+    tau = 1.7
+    u_c = (math.sqrt(1 + 0.25 ** 2 + math.sinh(0.4) ** 2), 0.25, 0.0, math.sinh(0.4))
+    ut, ux, uy, ue = [_full(g, a) for a in uniform_cartesian_flow(tau, ETA, 1.0, u_c)]
+    u = torch.stack([ut, ux, uy, ue], 1)
+    ch, sh = _full(g, torch.cosh(ETA)), _full(g, torch.sinh(ETA))
+    d_tau = torch.stack([torch.zeros_like(ut), torch.zeros_like(ut), torch.zeros_like(ut), -ue / tau], 1)
+    d_eta = torch.stack([sh * u_c[0] - ch * u_c[3], torch.zeros_like(ut), torch.zeros_like(ut), (sh * u_c[3] - ch * u_c[0]) / tau], 1)
+    dU = torch.stack([d_tau, torch.zeros_like(d_tau), torch.zeros_like(d_tau), d_eta], 1)
+    theta, sig, Du = shear_and_expansion(u, dU, tau)
+    err1 = max(theta.abs().max().item(), sig.abs().max().item(), Du.abs().max().item())
+    # Bjorken: theta = 1/tau, sigma^{xx} = 1/(3 tau), sigma^{eta eta} = -2/(3 tau^3)
+    ub = torch.zeros_like(u); ub[:, 0] = 1.0
+    th_b, sig_b, _ = shear_and_expansion(ub, torch.zeros_like(dU), tau)
+    err2 = max(abs(th_b.max().item() - 1 / tau), abs(sig_b[:, 1, 1].max().item() - 1 / (3 * tau)),
+               abs(sig_b[:, 3, 3].max().item() + 2 / (3 * tau ** 3)), sig_b[:, 0].abs().max().item())
+    print(f"[IS algebra] uniform flow: max|theta|,|sigma|,|Du| = {err1:.1e};  Bjorken sigma/theta err = {err2:.1e}")
+    return err1 < 1e-12 and err2 < 1e-12
+
+
+def test_bjorken_is(dev, dt):
+    """Bjorken Israel–Stewart vs the reference ODE (phi = pi^xx + pi^yy = -tau^2 pi^{eta eta}):
+        de/dtau = -(e+p)/tau + phi/tau,   dphi/dtau = -phi/tau_pi + (4/3)(eta/tau)/tau_pi - (4/3) phi/tau."""
+    eos = ConformalEoS()
+    tr = Transport(eta_over_s=0.16)
+    e0, tau0, tau1 = 30.0, 0.5, 4.0
+    g = Grid(3, 3, 3, 1.0, 1.0, 0.5, dev, dt)
+    e = torch.full((1, 3, 3, 3), e0, dtype=dt, device=dev)
+    q = initial_state_from_energy(e, tau0, eos)
+    pi = g.zeros(1, 10); Pi = g.zeros(1, 1)
+    out = rollout(q, pi, Pi, tau0, tau1, g, eos, transport=tr, dtau_max=0.004)
+    prim = primitive_recovery(out["q"][-1], out["pi"][-1], out["Pi"][-1], tau1, eos)
+    phi_num = (out["pi"][-1][0, 4] + out["pi"][-1][0, 7]).mean().item()
+    e_num = prim["e"].mean().item()
+
+    def rhs(tau, y):                                   # reference ODE, same coefficient conventions
+        e_, phi_ = y
+        p_ = e_ / 3
+        T_ = (e_ / eos.c) ** 0.25
+        s_ = (e_ + p_) / T_
+        eta_ = 0.16 * s_ * HBARC
+        taupi = max(5 * eta_ / (e_ + p_), tr.tau_min)
+        return (-(e_ + p_) / tau + phi_ / tau, -phi_ / taupi + (4 / 3) * (eta_ / tau) / taupi - (4 / 3) * phi_ / tau)
+
+    y, t, h = (e0, 0.0), tau0, 1e-4
+    while t < tau1 - 1e-12:
+        h = min(h, tau1 - t)
+        k1 = rhs(t, y); k2 = rhs(t + h / 2, tuple(a + h / 2 * b for a, b in zip(y, k1)))
+        k3 = rhs(t + h / 2, tuple(a + h / 2 * b for a, b in zip(y, k2))); k4 = rhs(t + h, tuple(a + h * b for a, b in zip(y, k3)))
+        y = tuple(a + h / 6 * (b1 + 2 * b2 + 2 * b3 + b4) for a, b1, b2, b3, b4 in zip(y, k1, k2, k3, k4)); t += h
+    err_e, err_phi = abs(e_num / y[0] - 1), abs(phi_num / y[1] - 1)
+    print(f"[Bjorken IS] e rel err {err_e:.2e}, phi rel err {err_phi:.2e}  (e={e_num:.4f} vs {y[0]:.4f}; phi={phi_num:.4e} vs {y[1]:.4e})")
+    return err_e < 1e-3 and err_phi < 1e-2
+
+
+def test_jet_bookkeeping(dev, dt):
+    eos = ConformalEoS()
+    g = Grid(24, 24, 16, 0.5, 0.5, 0.25, dev, dt)
+    tau0 = 1.0
+    X, Y, ETA = g.mesh()
+    e = smooth_initial_energy(g, e0=[10.0, 12.0], R=3.0, a2=0.1, eta_flat=1.0, sigma_eta=0.7)
+    q = initial_state_from_energy(e, tau0, eos)
+    # (a) instantaneous kick: Cartesian four-momentum bookkeeping to machine precision
+    dP = torch.tensor([[[6.0, 3.0, 1.0, 2.0]], [[4.0, -1.0, 2.0, -1.5]]], dtype=dt, device=dev)
+    kick = kick_deposit(g, tau0, torch.tensor([[0.5], [-1.0]], dtype=dt, device=dev),
+                        torch.tensor([[0.2], [0.4]], dtype=dt, device=dev), torch.tensor([[0.3], [-0.5]], dtype=dt, device=dev),
+                        dP, 0.6, 0.4)
+    dPm = cartesian_four_momentum(q + kick, tau0, g) - cartesian_four_momentum(q, tau0, g)
+    err_kick = (dPm - dP[:, 0]).abs().max().item() / dP.abs().max().item()
+    # (b) continuous source: deposited Cartesian energy/momentum equals the parton's loss
+    src = JetSource(x0=torch.tensor([[0.0, -1.0], [1.0, 0.0]], dtype=dt, device=dev),
+                    y0=torch.tensor([[0.0, 0.5], [0.0, -0.5]], dtype=dt, device=dev),
+                    rapidity=torch.tensor([[0.4, -0.3], [0.0, 0.8]], dtype=dt, device=dev),
+                    phi=torch.tensor([[0.3, 2.0], [1.0, -2.5]], dtype=dt, device=dev),
+                    energy=20.0, loss_rate=constant_loss(3.0), sigma_perp=0.6, sigma_eta=0.4)
+    got = 0.0; tau = tau0
+    for _ in range(12):
+        dq = src.step(tau, 0.1, g); tau += 0.1
+        got = got + cartesian_four_momentum(dq, tau, g)        # each deposit at its own tau
+    dE = src.deposited
+    chy, thy = torch.cosh(src.y), torch.tanh(src.y)
+    want = torch.stack([dE.sum(1), (dE * torch.cos(src.phi) / chy).sum(1), (dE * torch.sin(src.phi) / chy).sum(1), (dE * thy).sum(1)], 1)
+    err_cont = (got - want).abs().max().item() / want.abs().max().item()
+    print(f"[jet source] kick bookkeeping err {err_kick:.1e};  continuous-source bookkeeping err {err_cont:.1e}  (deposited {dE.sum().item():.1f} GeV)")
+    return err_kick < 1e-12 and err_cont < 1e-12
+
+
+def test_wake_linearity(dev, dt):
+    """Paired rollouts: wake(2E) ~ 2 wake(E) in the linear-response regime; Cartesian energy drift small."""
+    eos = ConformalEoS()
+    g = Grid(28, 28, 24, 0.45, 0.45, 0.3, dev, dt)          # eta box +-3.6: no outflow, drift = truncation
+    tau0, tau1 = 1.0, 2.2
+    e = smooth_initial_energy(g, e0=15.0, R=3.0, eta_flat=0.5, sigma_eta=0.4)
+    q0 = initial_state_from_energy(e, tau0, eos)
+    resp = []
+    for E in (1.0, 2.0):
+        src = JetSource(x0=torch.tensor([[-1.0]], dtype=dt, device=dev), y0=torch.tensor([[0.0]], dtype=dt, device=dev),
+                        rapidity=torch.tensor([[0.2]], dtype=dt, device=dev), phi=torch.tensor([[0.0]], dtype=dt, device=dev),
+                        energy=E, loss_rate=constant_loss(E / 1.0), sigma_perp=0.7, sigma_eta=0.45)
+        base, jet = paired_rollout(q0, None, None, tau0, tau1, g, eos, src)
+        resp.append(jet["q"][-1] - base["q"][-1])
+        P0 = cartesian_four_momentum(q0, tau0, g)
+        P1 = cartesian_four_momentum(jet["q"][-1], tau1, g)
+    ratio = (resp[1].abs().sum() / resp[0].abs().sum()).item()
+    drift = ((P1[0, 0] - P0[0, 0] - src.deposited.sum()) / P0[0, 0]).abs().item()
+    print(f"[wake]       |wake(2E)|/|wake(E)| = {ratio:.3f} (linear: 2);  Cartesian energy drift {drift:.1e} "
+          f"(eta-truncation, ~x10 smaller at half deta)")
+    return 1.8 < ratio < 2.2
+
+
+def run_selftests(device="cpu"):
+    dev, dt = torch.device(device), torch.float64
+    torch.set_default_dtype(dt)
+    results = {
+        "recovery": test_recovery_roundtrip(dev, dt),
+        "telescoping": test_telescoping(dev, dt),
+        "bjorken": test_bjorken_ideal(dev, dt),
+        "gubser_local": test_gubser_ideal(dev, dt, "local"),
+        "gubser_light": test_gubser_ideal(dev, dt, "light"),
+        "eta_sector": test_uniform_cartesian_flow(dev, dt),
+        "is_algebra": test_kinematics_uniform_flow(dev, dt),
+        "bjorken_is": test_bjorken_is(dev, dt),
+        "jet": test_jet_bookkeeping(dev, dt),
+        "wake": test_wake_linearity(dev, dt),
+    }
+    print("\n" + "  ".join(f"{k}:{'PASS' if v else 'FAIL'}" for k, v in results.items()))
+    return all(results.values())
+
+
+if __name__ == "__main__":
+    import sys
+    if "--selftest" in sys.argv:
+        ok = run_selftests("cuda" if ("--cuda" in sys.argv and torch.cuda.is_available()) else "cpu")
+        sys.exit(0 if ok else 1)
+    print(__doc__)
