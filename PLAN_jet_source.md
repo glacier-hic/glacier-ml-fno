@@ -203,6 +203,12 @@ class OneStepCausalLogLo(nn.Module):
 ```
 
 - `history ≥ 2` so the causal Conv1d taps see real slices, not only padding.
+  > **Falls away — see `PLAN_LogLo_CNO.md` §2.** The successor trunk has **no
+  > temporal convolution** (Markovian in τ), so there are no taps to feed and this
+  > constraint has no object. Step 1 simplifies to
+  > `u_{k+1} = u_k + dτ·f(u_k)` — no history window, no `history` argument.
+  > If the second-order `τ_π` lag turns out to matter, history returns as extra
+  > input *channels* (`in_channels = 4k`, `k ≈ 3–10`), not as a temporal axis.
 - **Only edit inside the trunk:** add Δτ as a scalar sinusoidal channel at lifting
   (`in_channels + 2` → `+ 4`), because scalar parameters must enter as
   multi-frequency signals aligned with the Fourier basis (arXiv:2512.01421). The
@@ -210,6 +216,11 @@ class OneStepCausalLogLo(nn.Module):
 - Training pairs: sliding windows of true slices → next slice; pushforward /
   short unrolled losses for the train–inference shift (arXiv:2512.01421 §5.2).
 - Keep `verify_causality` passing.
+  > **Falls away with the temporal conv — see `PLAN_LogLo_CNO.md` §2.** Replaced
+  > by the stronger **G-τ** gate: `model(x)[..., k]` must be bit-identical to
+  > `model(x[..., k:k+1])` for every `k`. That states the Markovian property
+  > directly and makes target leakage structurally impossible, so no causality
+  > check is needed.
 
 ### Step 2 — Wake head (new file `wake_head.py`, ~200 lines with self-tests)
 

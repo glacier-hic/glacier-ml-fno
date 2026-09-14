@@ -817,6 +817,15 @@ Only then is the envelope's marginal contribution (D7) measurable.
    as channels (§4b). The deciding evidence is whether history measurably helps —
    which an ablation over `k` (history length) answers directly.
 
+   > **Settled — see `PLAN_LogLo_CNO.md` §2.** The causal part is **not** needed,
+   > and the argument that decided it is not the one anticipated here. History was
+   > proposed as compensation for the unobserved `π^μν`, but at zero baryon
+   > chemical potential the EoS gives `p, T, s, c_s²` algebraically and
+   > `σ^{μν} = ∇^{⟨μ}u^{ν⟩}` comes from spatial velocity gradients already in the
+   > slice, so `π_NS = 2η(e)σ(∇v)` needs no history at all. Only the second-order
+   > `τ_π` lag is lost. The trunk is therefore **Markovian in τ** — no temporal
+   > convolution, no causal masking.
+
    **If LOGLO is the intended trunk, this decision also settles whether the
    causal part is needed at all — and under pair training it is not.** LOGLO's
    contribution is the *local spatial* branch: spectral convolutions on
@@ -863,6 +872,12 @@ Only then is the envelope's marginal contribution (D7) measurable.
    out of `n_layers` — see open decision 2.
 2. **History length `k`** if §4b is chosen. `π^μν` relaxes on `τ_π`; `k` should
    span at least one relaxation time in units of `dτ = 0.1 fm/c`.
+
+   > **Quantified — see `PLAN_LogLo_CNO.md` open decision 1.** For conformal
+   > kinetic theory `τ_π ~ 5η/(sT)`, which at `η/s ≈ 0.1–0.2` and
+   > `T ≈ 0.2–0.4 GeV` is ≈ 0.3–1 fm/c, i.e. **`k ≈ 3–10`**. Treat it as an
+   > ablation over `k ∈ {1,3,5}`, not a design assumption — and note it is only
+   > needed if the dropped lag (R13 there) actually bites.
 3. **Whether to store `π^μν` in the data instead.** Every argument for history in
    §4 exists only because the shear stress was dropped at write time. Adding those
    channels to the HDF5 schema would make the state closed and a Markovian
@@ -929,6 +944,12 @@ init" mitigation applied selectively rather than as a fallback.
    **If pair/window training is chosen at step 3, the LOGLO-3D route in open
    decision 1 removes most of that debt** — it needs only `_spatial_forward`
    applied to a 5-D tensor, with no temporal conv and no τ-embedding dedup.
+
+   > **Superseded — see `PLAN_LogLo_CNO.md`.** This step-5 placement was argued on
+   > *diagnostic* grounds (cheapest experiments first). It is reordered there: the
+   > jet-deposition programme gates on the LOGLO trunk
+   > (`PLAN_jet_source.md:359`), so the trunk goes **first**. Phase 0 below
+   > (steps 1–2 here) is still shared and still small.
 
 **Caveat on step 2.** η is the half with **no analytic gate** — Bjorken is
 η-independent and boost-invariant solutions have `b_k ≡ 0` by construction, so
