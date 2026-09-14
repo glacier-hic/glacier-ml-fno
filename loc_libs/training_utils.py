@@ -201,7 +201,8 @@ def load_last_checkpoint(trainer, optimizer, scheduler, save_dir):
 
 def save_embedding_grid(save_dir, model_arch,
                         tau_min, dtau, n_tau, tau_max,
-                        eta_min, deta, n_eta, eta_max):
+                        eta_min, deta, n_eta, eta_max,
+                        windowing_mode=None, tau_origin=None):
     """Write the τ/η embedding grid to ``save_dir/embedding_grid.json``.
 
     Records the physical grid (origin/spacing/extent) and the sinusoid scales
@@ -209,6 +210,13 @@ def save_embedding_grid(save_dir, model_arch,
     training or running inference, independent of whether a normalizer was used.
     ``n_tau``/``n_eta`` are stored for reference/validation only — coordinate
     vectors are rebuilt from origin+spacing for the actual input length.
+
+    ``tau_min`` is always the *data* grid origin.  ``tau_origin`` is the origin
+    actually fed to the embedding, which differs by one ``dtau`` between the
+    windowing modes (``workflow_torch/_model.py:tau_grid_origin``); it is stored
+    alongside ``windowing_mode`` so resume/eval rebuild the identical grid
+    (PLAN_iterative_rollout.md §8 C).  Both default to ``tau_min`` /
+    ``'trajectory'`` for grids written before the mode existed.
     """
     import json
     from pathlib import Path
@@ -219,6 +227,8 @@ def save_embedding_grid(save_dir, model_arch,
         'n_tau': int(n_tau), 'tau_max': float(tau_max),
         'eta_min': float(eta_min), 'deta': float(deta),
         'n_eta': int(n_eta), 'eta_max': float(eta_max),
+        'windowing_mode': windowing_mode or 'trajectory',
+        'tau_origin': float(tau_origin if tau_origin is not None else tau_min),
     }
     with open(Path(save_dir) / 'embedding_grid.json', 'w') as f:
         json.dump(grid, f, indent=2)

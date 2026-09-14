@@ -297,7 +297,14 @@ class CausalFNO4D(BaseModel, name="CausalFNO4D"):
             (t_kernel_size - 1) * d for d in dilations
         )
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, **kwargs) -> torch.Tensor:
+        """(B, C_in, X, Y, Z, T) -> (B, C_out, X, Y, Z, T).
+
+        ``**kwargs`` absorbs the extra sample keys the Trainer forwards when it
+        calls ``model(**sample)`` (``trainer.py:524``) — ``y`` above all.  Stock
+        ``FNO.forward`` absorbs them the same way; without it every batch raises
+        ``TypeError`` before a single training step completes.
+        """
         x = self.lift(x)
         for blk in self.blocks:
             x = blk(x) + x   # outer residual
@@ -407,8 +414,12 @@ class CausalFNO4DTauEta(BaseModel, name="CausalFNO4DTauEta"):
         x: torch.Tensor,
         tau: torch.Tensor | None = None,
         eta: torch.Tensor | None = None,
+        **kwargs,
     ) -> torch.Tensor:
         """Forward pass.
+
+        ``**kwargs`` absorbs the extra sample keys the Trainer forwards when it
+        calls ``model(**sample)`` (``trainer.py:524``) — see CausalFNO4D.forward.
 
         Parameters
         ----------

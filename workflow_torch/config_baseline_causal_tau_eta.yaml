@@ -1,0 +1,69 @@
+# ---------------------------------------------------------------------------
+# BASELINE 2 of 2 — the causal τ/η trunk reference (PLAN_next_steps.md §2,
+# step 0d; PLAN_LogLo_CNO.md Phase 0c).
+#
+#   python train.py --config config_baseline_causal_tau_eta.yaml
+#
+# **This is the only A/B reference the LOGLO trunk will ever have.**  Without it
+# "did LOGLO help?" is permanently unanswerable at this dataset size, because
+# the step-2 comparison changes three things at once (factorization, τ mixing,
+# LOGLO branches) and needs a fixed point to change them against.  In the 2×2 of
+# PLAN_next_steps.md §4 this run is cell B.
+#
+# It could not be run at all before step 0a: `Trainer` calls `model(**sample)`
+# with `{'x','y'}` and the causal forwards absorbed no kwargs, so this model type
+# raised TypeError on batch 0 and had never completed a training step.
+#
+# `normalization: none` is deliberate — it holds normalization fixed against
+# config.yaml so this measures the trunk, not the trunk plus a normalizer change.
+# ---------------------------------------------------------------------------
+
+data_source: local
+
+odir:      ./out_baseline_causal_tau_eta
+model_dir: ./checkpoints_baseline_causal_tau_eta
+
+input_dir: ../data
+input_files:
+  - dAu_25ev_mb.h5
+  - dAu_25ev_mb_2.h5
+
+nevents_in:  -1           # all 50 events across both files
+start_event:  0
+lazy: true
+
+normalization:
+  name: none              # held fixed against config.yaml on purpose
+norm_chunk_size: 64
+
+# --- data preparation ------------------------------------------------------
+train_ratio: 0.8          # the 8/2 split
+xyslice:  [null, -1]
+etaslice: [null, -1]
+tauslice: [null, null]
+
+# --- model -----------------------------------------------------------------
+model_type: causal_fno4d_tau_eta
+hidden_channels: 16
+n_modes: [32, 32, 16, 16] # causal_* use only the first 3; τ leaves the spectral domain
+causal_fno4d:
+  n_layers: 7             # temporal receptive field 2^7 = 128 > T = 38
+  tau_max: 12.4
+  eta_max: 4.0
+
+# --- training --------------------------------------------------------------
+n_epochs: 100             # the knob; raise until the curve flattens
+batch_size: 1
+checkpoint_freq: 25
+min_save_epoch:  10
+save_last: true
+eval_interval: 2
+test_batch_sizes: [2]
+
+loader:
+  num_workers: 4
+  prefetch_factor: 2
+
+lr: 8.0e-3
+weight_decay: 1.0e-4
+log_directly: true

@@ -1,21 +1,67 @@
 """Shared FNO model selector for the workflow_torch scripts.
 
 train.py, resume.py and eval.py must build the model identically — otherwise a
-checkpoint trained with one construction will not load cleanly into another
-(notably the CausalFNO4DTauEta wrapper, whose state dict is keyed ``m.*`` plus
-``tau``/``eta`` buffers).  Keeping one builder guarantees that.
+checkpoint trained with one construction will not load cleanly into another.
+Keeping one builder guarantees that.
+
+Every model_type is returned bare — there is no wrapper.  ``causal_fno4d_tau_eta``
+used to be wrapped in a small ``nn.Module`` that pinned tau/eta so callers could
+write ``model(x)``; that wrapper is removed, because the forwards now absorb
+``**kwargs`` (0a) and ``CausalFNO4DTauEta`` rebuilds the identical grid from its
+stored ``tau_min``/``dtau``/``eta_min``/``deta``.  The wrapper bought nothing and
+cost two things: it re-keyed the state dict ``m.*``, and it was not a
+``BaseModel``, so ``Trainer.checkpoint()`` died on the missing ``save_checkpoint``
+— a causal run could train but never save.  This is also what
+PLAN_LogLo_CNO.md §4 prescribes for the LOGLO trunk, so the two agree.
 
 ``loc_libs`` must already be on ``sys.path`` (the workflow scripts insert it)
 for the ``training_utils`` import used by the embedding-grid save.
+
+Tau-grid convention (PLAN_iterative_rollout.md §8 C, PLAN_learned_norm_deviations.md
+0b).  The pinned tau vector must label the slices the model is actually asked
+about, which depends on the windowing mode:
+
+  * ``trajectory``    — x is tau_0 repeated, y = batch[..., 1:T].  The only
+    informative label is the *target* tau, so the grid is **output-labeled**:
+    ``tau_min + [1..T-1]*dtau``.
+  * autoregressive modes (``autoregressive`` / ``window`` / ``pair``) — position
+    k of x holds the real state u_k, so the grid is **input-labeled**:
+    ``tau_min + [0..W-1]*dtau``.
+
+Before this fix the grid was input-labeled unconditionally, leaving ``trajectory``
+one ``dtau`` low.  Harmless while nothing reads tau physically (a monotone
+relabeling the network learns around), wrong the moment anything does — which is
+exactly what a learned envelope will do.
 """
 
-import torch.nn as nn
 from neuralop.models import FNO
+
+# Windowing modes whose x carries the real state at each position, so the tau
+# grid labels the *input* slice rather than the target.
+_AR_MODES = ('autoregressive', 'window', 'pair')
+
+
+def tau_grid_origin(tau_min, dtau, windowing_mode='trajectory'):
+    """Physical tau of slice 0 of the tensor the model sees.
+
+    See the module docstring for the convention.  ``start``-offset windows are
+    handled by the collate emitting a per-batch ``tau`` key rather than by
+    shifting this pinned grid (one grid cannot cover a random start).
+    """
+    mode = (windowing_mode or 'trajectory')
+    if mode == 'trajectory':
+        return float(tau_min) + float(dtau)      # output-labeled
+    if mode in _AR_MODES:
+        return float(tau_min)                    # input-labeled
+    raise ValueError(
+        f"Unknown windowing mode {mode!r}. "
+        f"Must be 'trajectory' or one of {_AR_MODES}.")
 
 
 def build_model(model_type, *, n_modes, hidden_channels, device,
                 sample_x_shape=None, grid_params=None, causal_cfg=None,
-                model_dir=None, save_embedding=False, log=print):
+                model_dir=None, save_embedding=False, log=print,
+                windowing_mode='trajectory'):
     """Build the selected model and move it to ``device``.
 
     Parameters
@@ -32,12 +78,16 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
     model_dir    : str | None           where to write embedding_grid.json.
     save_embedding : bool               write the embedding grid (training only).
     log          : callable             logger (defaults to print).
+    windowing_mode : str                'trajectory' (default) | 'autoregressive' |
+        'window' | 'pair'.  Selects the tau-grid labeling — see the module
+        docstring.  Must match the collate the loaders were built with, or the
+        embedding sees tau values one dtau off the data.
 
     Returns
     -------
-    torch.nn.Module
-        For causal_fno4d_tau_eta this is a thin wrapper pinning tau/eta so the
-        Trainer / inference loop can call ``model(x)``.
+    neuralop.models.base_model.BaseModel
+        The model itself — no wrapper, so ``save_checkpoint`` / ``from_checkpoint``
+        and the plain state-dict keys are available for every model_type.
     """
     causal_cfg = causal_cfg or {}
 
@@ -67,37 +117,37 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
                 "model_type 'causal_fno4d_tau_eta' requires sample_x_shape and grid_params")
         n_eta = sample_x_shape[-2]     # Z after slicing/downsample
         n_tau = sample_x_shape[-1]     # T after windowing
-        tau_vec = make_tau_tensor(grid_params['tau_min'], grid_params['dtau'], n_tau, device=device)
+        # 0b: label the slices the model is actually asked about (see module docstring).
+        tau_origin = tau_grid_origin(grid_params['tau_min'], grid_params['dtau'],
+                                     windowing_mode)
+        # Built here only to cross-check the grid the model will rebuild itself
+        # from tau_min/dtau at forward time, and to log its endpoints.
+        tau_vec = make_tau_tensor(tau_origin, grid_params['dtau'], n_tau, device=device)
         eta_vec = make_eta_tensor(grid_params['eta_min'], grid_params['deta'], n_eta, device=device)
         base = CausalFNO4DTauEta(
             in_channels=4, out_channels=4,
             hidden_channels=hidden_channels,
             n_modes_spatial=tuple(n_modes[:3]),
-            tau_min=float(grid_params['tau_min']), dtau=float(grid_params['dtau']),
+            tau_min=tau_origin, dtau=float(grid_params['dtau']),
             eta_min=float(grid_params['eta_min']), deta=float(grid_params['deta']),
             **causal_cfg,
         ).to(device)
         log(f'CausalFNO4DTauEta temporal_receptive_field: {base.temporal_receptive_field}')
+        log(f'tau grid ({windowing_mode}): origin={tau_origin:g} '
+            f'dtau={float(grid_params["dtau"]):g} n_tau={n_tau} '
+            f'-> [{tau_vec[0]:g} .. {tau_vec[-1]:g}]')
+        log(f'eta grid: [{eta_vec[0]:g} .. {eta_vec[-1]:g}] n_eta={n_eta}')
         if save_embedding and model_dir is not None:
             from training_utils import save_embedding_grid
             save_embedding_grid(
                 model_dir, 'CausalFNO4DTauEta',
                 grid_params['tau_min'], grid_params['dtau'], n_tau, base.tau_max,
                 grid_params['eta_min'], grid_params['deta'], n_eta, base.eta_max,
+                windowing_mode=windowing_mode, tau_origin=tau_origin,
             )
             log(f'embedding grid  →  {model_dir}/embedding_grid.json')
 
-        class _TauEtaWrapper(nn.Module):
-            """Pin tau/eta from the data grid so callers use model(x)."""
-            def __init__(self, m, tau, eta):
-                super().__init__()
-                self.m = m
-                self.register_buffer('tau', tau)
-                self.register_buffer('eta', eta)
-            def forward(self, x):
-                return self.m(x, self.tau, self.eta)
-
-        return _TauEtaWrapper(base, tau_vec, eta_vec)
+        return base
 
     raise ValueError(
         f"Unknown model_type: {model_type!r}. "

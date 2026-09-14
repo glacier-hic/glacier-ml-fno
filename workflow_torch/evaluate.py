@@ -195,12 +195,21 @@ print(f'data_test shape: {data_test.shape}')
 # normalizer (loaded — must match the trained model)
 # ---------------------------------------------------------------------------
 norm_path = model_dir / 'normalizer.npz'
-if norm_path.exists():
-    normalizer = Normalizer.load(str(norm_path))
-    print(f'normalizer:      {normalizer}')
-else:
-    normalizer = None
-    print('normalizer:      none found — evaluating on raw data')
+if not norm_path.exists():
+    # 0c: never score raw data against a model trained on normalised data —
+    # the old silent fallback (normalizer = None) produced wrong numbers with no
+    # warning.  train.py writes normalizer.npz unconditionally, including for
+    # ``name: none``, so a missing file means the wrong model_dir, not an
+    # un-normalised run.  Matches loc_libs/eval.py, which already fails loudly.
+    raise FileNotFoundError(
+        f"no normalizer at {norm_path} — refusing to evaluate.\n"
+        f"workflow_torch/train.py saves normalizer.npz for every run (including "
+        f"normalization.name 'none'), so this means model_dir points somewhere "
+        f"other than the run's checkpoint directory, or the file was not copied "
+        f"alongside the checkpoint.  Scoring raw data against a model trained on "
+        f"normalised data is silently wrong, so there is no fallback.")
+normalizer = Normalizer.load(str(norm_path))
+print(f'normalizer:      {normalizer}')
 
 # ---------------------------------------------------------------------------
 # device + model
