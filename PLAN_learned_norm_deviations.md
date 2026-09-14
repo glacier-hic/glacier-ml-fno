@@ -239,6 +239,12 @@ envelope — config-level, not code.
 
 ## Contingency: if the trunk becomes iterative (Stage 4)
 
+> **Superseded in part.** The rollout mechanics — how iteration is achieved, the
+> training regimes and their trade-offs, normalization and embeddings under
+> iteration — are now in **`PLAN_iterative_rollout.md`**. What remains here is
+> only what is specific to the *learned envelope*. Three claims in the original
+> version of this section were wrong and are corrected below.
+
 An iterative rollout **reactivates the dormant half of the plan, and it is the
 stronger half.** False claims 2 and 3 reverse: the demodulate leg becomes
 meaningful (the input sits at a moving physical time and carries the decay),
@@ -246,6 +252,30 @@ meaningful (the input sits at a moving physical time and carries the decay),
 justification — over 38 steps a per-step trend bias of `(1+δ)` compounds to
 `(1+δ)^38`, so δ = 1% is a 46% drift in the cooling curve. D8 (`a(τ)`) becomes
 necessary rather than optional, and "rollout drift" becomes measurable.
+
+**Correction 1 — the cost was overstated.** This section originally called
+Stage 4 "larger than the envelope itself". It is not: `CausalFNO4D` is already
+structurally causal (`causal_fno_4d.py:210-212`, proved by `verify_causality` at
+`:496`), so teacher-forced autoregressive training is **one line of
+`collate.py`** — `x = batch[..., :T-1]` instead of the τ₀ repeat. False claims 2
+and 3 therefore reverse for the price of a config switch, not a rewrite. See
+`PLAN_iterative_rollout.md` §1.
+
+**Correction 2 — gap 5 / Phase 0b is regime-dependent, not "escalates to
+blocking".** The current τ grid `τ_min + [0..T-2]dτ` is **already correct** for
+an autoregressive reading, where input position `k` sits at `τ_min + k·dτ`;
+applying Phase 0b's shift would *break* it. The grid is wrong only under the
+present one-shot collate. The fix therefore belongs in the collate, and the grid
+should follow the windowing mode rather than be patched in place.
+`PLAN_iterative_rollout.md` §6.
+
+**Correction 3 — D2's benefit comes from `etau75_3d`, not from the envelope.**
+Under iteration with the existing fixed normalizer, `ẽ = e^{3/4}·τ` is
+~τ-independent, so the AR map is near-identity and the trend is reapplied
+*exactly* per step on inversion — which is precisely D2. The learned envelope's
+marginal claim therefore narrows to **D7** (the per-event exponent, for systems
+where 4/3 is wrong). This reinforces the existing priority that rung 1 must run
+first. `PLAN_iterative_rollout.md` §5.
 
 **How the τ-profile is learned from single steps.** The coefficients come from
 `EnvelopeEncoder(u0)` and are a function of the **event, not the step**; only
@@ -276,23 +306,23 @@ trajectory case, delivered across the epoch instead of within one sample: a
   encoder side: one gradient path per event regardless of `k`.
 - **The η half is unaffected** — `b_k` is constrained within every single slice.
   Only the τ coefficients are distributed across samples.
-- **Gap 7 largely dissolves, weakening D13.** With one-step pairs `LpLoss.rel`
-  normalizes per pair, so the τ-weighting imbalance leaves the training loss and
-  the case rests on D2. It partly returns under a multi-step pushforward loss.
-  Record that the two regimes have different dominant justifications.
+- **Gap 7 depends on which AR sub-regime is used — this was stated too broadly.**
+  Under **full-sequence teacher forcing** (the one-line collate change, the
+  likely first step) `LpLoss.rel` is still a single global ratio over
+  `(X,Y,Z,T)`, so the τ-weighting imbalance **persists unchanged** and D13 still
+  applies; `etau75_3d` is what flattens it. It dissolves only under **pair-based
+  one-step** training, where each sample is its own relative ratio, and it partly
+  returns under a multi-step pushforward loss. Record that the sub-regimes have
+  different dominant justifications.
 
-**What it costs (the Stage-4 prerequisite, larger than the envelope itself):**
-the collate must emit pairs *plus* `u0` for the encoder (cheap — the Trainer
-moves every tensor-valued key to device at `trainer.py:515` and passes it to
-`forward` as a kwarg); τ becomes per-sample, and **gap 5 escalates from
-should-fix to blocking**, since a wrong τ_in/τ_out corrupts the ratio every step
-and compounds; the temporal architecture needs a decision the envelope plan
-cannot make (Markovian T=1, which degenerates the causal stack to a 3D FNO, vs.
-a history window of `temporal_receptive_field` slices — at defaults
-`n_layers=7, t_kernel_size=2, "double"` that field is `1+Σ2^k = 128`, well
-beyond T=38); and `ModelEval.ar_rollout` (`model_eval.py:739`) must be replaced
-— numpy, single-event, unbatched, no τ/η, no normalization, hardcoded 1-slice
-history.
+**What it costs:** far less than this section originally claimed (correction 1).
+The collate change is one line; the encoder additionally needs `u0` in the batch,
+which is free — the Trainer moves every tensor-valued key to device
+(`trainer.py:515`) and passes it to `forward` as a kwarg. What genuinely needs
+deciding is the training regime (full sequence vs. random sub-windows vs.
+Markovian with history-as-channels) and the rollout driver; both are worked
+through in `PLAN_iterative_rollout.md` §4 and §8, including the leakage trap that
+makes `model_type: fno` unusable under an AR collate.
 
 **New gates:** semigroup/consistency (N-step rollout vs. one-shot at shared τ)
 and exact-ratio (`M(τ_{n+1})/M(τ_n)` at float precision). G-Bjorken sharpens
@@ -301,10 +331,15 @@ into a strong cheap test: zero cooling-curve drift over arbitrary rollout length
 **Unchanged:** D3, D5, D6, D9, D10, D11, D12, D14, D15; the `**kwargs` firewall;
 `_model.py:build_model` as the seam; G-init and G-invert; rung 1 first.
 
-**Sequencing verdict.** Building the envelope against the one-shot trunk now and
-porting it later is cheap, because D14/D15 keep it trunk-agnostic. Building
-Stage 4 *in order to* justify the envelope is not. Record this as branch N2 in
-the reconnaissance table rather than forking the document.
+**Sequencing verdict (revised).** Building the envelope against the one-shot
+trunk now and porting it later is cheap, because D14/D15 keep it trunk-agnostic.
+And — contrary to the original verdict here — *trying the autoregressive collate
+first* is also cheap (correction 1), so the two are no longer competing
+investments. The ordering that dominates both is unchanged: **run rung 1
+(`etau75_3d`) first**, since under iteration it delivers D2 outright and is the
+only control that separates the loss reweighting from the learned part.
+Record this as branch N2 in the reconnaissance table, pointing at
+`PLAN_iterative_rollout.md` rather than forking the document.
 
 ### Sub-case: training data covering only ONE timestep
 
