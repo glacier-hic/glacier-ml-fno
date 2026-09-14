@@ -21,7 +21,7 @@
 # Config keys that select the execution mode:
 #   data_source : local | gcs_download | gcs_stream
 #       gcs_stream is ROOT-only (uproot streams gs://; h5py needs local paths).
-#   model_type  : fno | causal_fno4d | causal_fno4d_tau_eta
+#   model_type  : fno | causal_fno4d | causal_fno4d_tau_eta | loglo_tau_eta
 #
 # See config.yaml (HDF5) and config_root.yaml (ROOT) for the full key list.
 # ---------------------------------------------------------------------------
@@ -134,8 +134,9 @@ eval_interval   = cfg.get('eval_interval', 2)
 save_last       = cfg.get('save_last', True)
 norm_cfg        = cfg.get('normalization', {'name': 'none'})
 norm_chunk_size = cfg.get('norm_chunk_size', 64)
-model_type      = cfg.get('model_type', 'fno')      # fno | causal_fno4d | causal_fno4d_tau_eta
+model_type      = cfg.get('model_type', 'fno')      # fno | causal_fno4d | causal_fno4d_tau_eta | loglo_tau_eta
 causal_cfg      = cfg.get('causal_fno4d', {})       # extra kwargs for CausalFNO4D variants
+loglo_cfg       = cfg.get('loglo_tau_eta', {})      # extra kwargs for LogLoTauEta
 
 # windowing (PLAN_iterative_rollout.md §8 B', Tier 1).  Absent / null keeps the
 # `trajectory` default, i.e. exactly the previous behaviour.  Validated here,
@@ -241,8 +242,10 @@ log(f'model_dir:        {model_dir}')
 log(f'normalization:    {norm_cfg}')
 log(f'model_type:       {model_type}')
 log(f'windowing:        {windowing if windowing else "trajectory (default)"}')
-if model_type != 'fno':
+if model_type.startswith('causal'):
     log(f'causal_fno4d cfg: {causal_cfg}')
+if model_type == 'loglo_tau_eta':
+    log(f'loglo_tau_eta cfg: {loglo_cfg}')
 if gcs_output_prefix:
     log(f'gcs_output_prefix: {gcs_output_prefix}')
 
@@ -317,7 +320,8 @@ gc.collect()
 model = build_model(
     model_type, n_modes=n_modes, hidden_channels=hidden_channels, device=device,
     sample_x_shape=_sample_x_shape, grid_params=grid_params_eff,
-    causal_cfg=causal_cfg, model_dir=model_dir, save_embedding=True, log=log,
+    causal_cfg=causal_cfg, loglo_cfg=loglo_cfg,
+    model_dir=model_dir, save_embedding=True, log=log,
     windowing_mode=win['mode'])
 
 memory_usage = calculate_model_memory(model)

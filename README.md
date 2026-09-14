@@ -1294,3 +1294,108 @@ from neuralop.models.causal_fno_4d import verify_causality
 ok = verify_causality(model, shape=(1, 4, 8, 8, 8, 32))
 assert ok
 ```
+
+---
+
+## LOGLO trunk — `LogLoTauEta`
+
+### Physical motivation
+
+`CausalFNO4D` fixes the τ axis; `LogLoTauEta` addresses what is still wrong on
+the *spatial* axes. A global spectral convolution truncates to the lowest
+$(m_x, m_y, m_\eta)$ modes, so everything above the cutoff is discarded outright
+— and a jet wake is exactly a localized, high-$k$ transverse structure. At the
+production setting `n_modes: [32,32,16,16]` there is no mechanism by which such
+a structure can propagate.
+
+LOGLO (arXiv:2504.04260) adds two parallel branches to each layer:
+
+- **local** — a spectral convolution on non-overlapping spatial patches, keeping
+  **every** mode inside each patch. A 16×16×8 patch resolves wavelengths the
+  global branch never sees, at a fraction of a full-resolution convolution's
+  cost.
+- **high-frequency propagation** — the residual $x - \mathrm{smooth}(x)$,
+  extracted once before lifting and re-injected at every depth, so successive
+  low-mode convolutions do not gradually smooth away the texture.
+
+### Markovian in τ by default
+
+The model's I/O is `(B, C, X, Y, Z, T)`, but **T is a pure batch axis**: folded
+in at lifting, never mixed, unfolded at projection. Each τ slice is computed
+independently, which means
+
+- it is **leak-proof under any windowing mode** — output position $k$ cannot see
+  input position $k+1$, because it cannot see any other position;
+- **one-step rollout is exactly the training computation**, which is what the
+  jet programme needs;
+- there is no temporal receptive field, so the RF-vs-rollout-window constraint
+  that binds `CausalFNO4D` (RF $= 2^7 = 128 > T$) does not apply.
+
+`causal=True` restores the dilated left-padded temporal convolution of
+`CausalFNO4D`. It costs ~3.7k parameters across 7 layers at `hidden_channels=16`
+— cheap enough that the question *"does τ mixing help, and does it interact with
+the LOGLO branches?"* stays measurable rather than assumed. A *non-causal*
+temporal convolution is never offered: it is the one configuration that leaks
+under teacher-forced autoregression.
+
+### Two traps worth knowing before the first run
+
+**1. `rfftn` halves the η axis here, not τ.** In a joint-4D FNO the last axis is
+τ, so `n_modes=(32,32,16,16)` keeps all 16 η modes. In a 3D spatial operator the
+last axis is η, so `n_modes_spatial=(32,32,16)` keeps only 9. Passing a 4D
+config's first three entries straight through therefore cuts η resolution by
+nearly half, silently, and any `FNO`-vs-LOGLO comparison then partly measures η
+under-resolution rather than architecture. `workflow_torch/_model.py` applies
+`eta_matched_n_modes` by default — `[32,32,16,16]` becomes `(32,32,31)`, which
+stores `(32,32,16)` — and the constructor warns if you pass an even third entry
+yourself.
+
+**2. "All modes in the patch" means `patch_size`.** `SpectralConv.n_modes` is the
+*total* count centred on DC, and the setter halves the last axis itself. Passing
+`(Px//2, Py//2, Pz//2+1)` halves twice and keeps 6.7× fewer modes than intended,
+leaving the local branch band-limited to roughly what the global branch already
+covers. `n_modes_local` defaults to `patch_size`; an explicit value is an
+ablation escape hatch, not a fallback.
+
+`patch_size` must divide the grid exactly, **after** any
+`downsample.spatial_factor` — checked at every forward with an error naming the
+axis.
+
+### PyTorch — training
+
+```yaml
+model_type: loglo_tau_eta
+hidden_channels: 16
+n_modes: [32, 32, 16, 16]     # eta-matched to (32,32,31) automatically
+loglo_tau_eta:
+  patch_size: [16, 16, 8]
+  n_layers: 7
+  causal: false               # true restores the temporal conv
+  tau_max: 12.4
+  eta_max: 4.0
+```
+
+### PyTorch — inference
+
+```python
+from neuralop.models import LogLoTauEta
+from neuralop.models.causal_fno_4d import make_tau_tensor, make_eta_tensor
+
+model = LogLoTauEta(
+    in_channels=4, out_channels=4, hidden_channels=16,
+    n_modes_spatial=(32, 32, 31),    # NOT (32,32,16) — see trap 1
+    patch_size=(16, 16, 8),
+    n_layers=7, factorization="tucker", rank=0.05,
+    tau_max=12.4, eta_max=4.0,
+)
+model.eval()
+
+tau = make_tau_tensor(tau_min=0.58, dtau=0.1,    n_tau=38, device=device)
+eta = make_eta_tensor(eta_min=-5.0, deta=0.3125, n_eta=32, device=device)
+
+with torch.no_grad():
+    pred = model(x, tau=tau, eta=eta)   # (B, 4, X, Y, Z, T)
+```
+
+Because τ never enters the spectral domain, one weight set runs at any `T`
+— `T = 1` for a single rollout step, `T = 38` for a whole trajectory.

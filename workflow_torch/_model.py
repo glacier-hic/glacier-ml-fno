@@ -60,21 +60,24 @@ def tau_grid_origin(tau_min, dtau, windowing_mode='trajectory'):
 
 def build_model(model_type, *, n_modes, hidden_channels, device,
                 sample_x_shape=None, grid_params=None, causal_cfg=None,
-                model_dir=None, save_embedding=False, log=print,
+                loglo_cfg=None, model_dir=None, save_embedding=False, log=print,
                 windowing_mode='trajectory'):
     """Build the selected model and move it to ``device``.
 
     Parameters
     ----------
-    model_type   : {'fno', 'causal_fno4d', 'causal_fno4d_tau_eta'}
+    model_type   : {'fno', 'causal_fno4d', 'causal_fno4d_tau_eta', 'loglo_tau_eta'}
     n_modes      : list[int]            Fourier modes (spatial = first 3 for causal).
     hidden_channels : int
     device       : torch.device
     sample_x_shape : tuple | None       (B, C, nx, ny, neta, T) — required for
-        causal_fno4d_tau_eta (gives n_eta, n_tau for the tau/eta embedding).
+        causal_fno4d_tau_eta and loglo_tau_eta (gives n_eta, n_tau for the
+        tau/eta embedding).
     grid_params  : dict | None          tau_min/dtau/eta_min/deta — required for
-        causal_fno4d_tau_eta.  Pass the *effective* (post-downsample) grid.
+        the tau/eta-embedding types.  Pass the *effective* (post-downsample) grid.
     causal_cfg   : dict | None          extra kwargs for the CausalFNO4D variants.
+    loglo_cfg    : dict | None          extra kwargs for LogLoTauEta (patch_size,
+        n_layers, causal, n_modes_spatial, ...).
     model_dir    : str | None           where to write embedding_grid.json.
     save_embedding : bool               write the embedding grid (training only).
     log          : callable             logger (defaults to print).
@@ -90,6 +93,7 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
         and the plain state-dict keys are available for every model_type.
     """
     causal_cfg = causal_cfg or {}
+    loglo_cfg = dict(loglo_cfg or {})
 
     if model_type == 'fno':
         return FNO(
@@ -149,6 +153,57 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
 
         return base
 
+    if model_type == 'loglo_tau_eta':
+        from neuralop.models import LogLoTauEta
+        from neuralop.models.loglo_tau_eta import eta_matched_n_modes
+        if sample_x_shape is None or grid_params is None:
+            raise ValueError(
+                "model_type 'loglo_tau_eta' requires sample_x_shape and grid_params")
+        n_eta = sample_x_shape[-2]     # Z after slicing/downsample
+        n_tau = sample_x_shape[-1]     # T after windowing
+        tau_origin = tau_grid_origin(grid_params['tau_min'], grid_params['dtau'],
+                                     windowing_mode)
+
+        # G10.  `n_modes` in the YAML is the 4D reference (x, y, eta, tau), where
+        # rfftn halves TAU.  A 3D spatial operator halves ETA instead, so passing
+        # the first three entries straight through would quietly drop eta
+        # resolution from n_modes[2] to n_modes[2]//2+1 and make any FNO-vs-LOGLO
+        # comparison partly a measurement of eta under-resolution.  Match it by
+        # default; an explicit n_modes_spatial in the loglo block still wins.
+        if 'n_modes_spatial' in loglo_cfg:
+            n_modes_spatial = tuple(loglo_cfg.pop('n_modes_spatial'))
+            log(f'loglo n_modes_spatial (explicit): {n_modes_spatial}')
+        else:
+            n_modes_spatial = eta_matched_n_modes(n_modes)
+            log(f'loglo n_modes_spatial: {n_modes_spatial} — eta-matched to '
+                f'n_modes={list(n_modes)[:3]} (G10); pass n_modes_spatial under '
+                f'loglo_tau_eta to override')
+
+        model = LogLoTauEta(
+            in_channels=4, out_channels=4,
+            hidden_channels=hidden_channels,
+            n_modes_spatial=n_modes_spatial,
+            tau_min=tau_origin, dtau=float(grid_params['dtau']),
+            eta_min=float(grid_params['eta_min']), deta=float(grid_params['deta']),
+            **loglo_cfg,
+        ).to(device)
+        log(f'LogLoTauEta patch_size={model.patch_size} '
+            f'n_modes_local={model.n_modes_local} causal={model.causal} '
+            f'temporal_receptive_field={model.temporal_receptive_field}')
+        log(f'tau grid ({windowing_mode}): origin={tau_origin:g} '
+            f'dtau={float(grid_params["dtau"]):g} n_tau={n_tau}')
+        if save_embedding and model_dir is not None:
+            from training_utils import save_embedding_grid
+            save_embedding_grid(
+                model_dir, 'LogLoTauEta',
+                grid_params['tau_min'], grid_params['dtau'], n_tau, model.tau_max,
+                grid_params['eta_min'], grid_params['deta'], n_eta, model.eta_max,
+                windowing_mode=windowing_mode, tau_origin=tau_origin,
+            )
+            log(f'embedding grid  →  {model_dir}/embedding_grid.json')
+        return model
+
     raise ValueError(
         f"Unknown model_type: {model_type!r}. "
-        "Must be 'fno', 'causal_fno4d', or 'causal_fno4d_tau_eta'.")
+        "Must be 'fno', 'causal_fno4d', 'causal_fno4d_tau_eta', "
+        "or 'loglo_tau_eta'.")

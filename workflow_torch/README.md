@@ -77,8 +77,13 @@ Switch by changing `input_files`; nothing else in the config or scripts changes.
 `config.yaml` / `config_root.yaml` document every key inline. The essentials:
 
 * **`data_source`** — `local` | `gcs_download` | `gcs_stream` (ROOT only).
-* **`model_type`** — `fno` | `causal_fno4d` | `causal_fno4d_tau_eta`
-  (causal variants take extra kwargs under `causal_fno4d:`).
+* **`model_type`** — `fno` | `causal_fno4d` | `causal_fno4d_tau_eta` |
+  `loglo_tau_eta` (causal variants take extra kwargs under `causal_fno4d:`,
+  the LOGLO trunk under `loglo_tau_eta:`).
+* **`windowing:`** — `mode` (`trajectory` default | `autoregressive` | `window` |
+  `pair`), `window`, `start`, `loss_positions`. Anything but `trajectory` is
+  rejected for a τ-mixing `model_type`: the target sits at τ index `k+1` of the
+  input, which such a model can read.
 * **`normalization.name`** — `none` | `etau75_3d` | `etau75_eta_3d` |
   `etau75_eta_shape_3d` | `cosh_etau75_3d`. Data-driven variants are fitted
   chunked on the train split by `build_dataloaders`.

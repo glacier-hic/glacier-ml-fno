@@ -154,6 +154,7 @@ norm_cfg          = cfg.get('normalization', {'name': 'none'})
 norm_chunk_size   = cfg.get('norm_chunk_size', 64)
 model_type        = cfg.get('model_type', 'fno')
 causal_cfg        = cfg.get('causal_fno4d', {})
+loglo_cfg         = cfg.get('loglo_tau_eta', {})
 
 # Windowing must match the run being resumed — a different mode shifts the tau
 # grid by one dtau and the embedding then reads coordinates the weights never
@@ -351,10 +352,11 @@ gc.collect()
 model = build_model(
     model_type, n_modes=n_modes, hidden_channels=hidden_channels, device=device,
     sample_x_shape=_sample_x_shape, grid_params=grid_params_eff,
-    causal_cfg=causal_cfg, model_dir=model_dir, save_embedding=False, log=log,
+    causal_cfg=causal_cfg, loglo_cfg=loglo_cfg,
+    model_dir=model_dir, save_embedding=False, log=log,
     windowing_mode=win['mode'])
 
-if model_type == 'causal_fno4d_tau_eta':
+if model_type in ('causal_fno4d_tau_eta', 'loglo_tau_eta'):
     # Same candidate order as normalizer.npz above: train.py writes both to
     # model_dir, so a periodic checkpoint subdirectory will not hold the grid.
     _grid_dir = next((d for d in (ckpt_dir, Path(_resume_model_dir_raw), Path(model_dir))

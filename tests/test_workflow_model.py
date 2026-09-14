@@ -80,10 +80,22 @@ def test_model_tau_grid_follows_mode(mode, first):
 # ---------------------------------------------------------------------------
 # 0a — the Trainer contract through the wrapper
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize('model_type', ['fno', 'causal_fno4d', 'causal_fno4d_tau_eta'])
+ALL_TYPES = ['fno', 'causal_fno4d', 'causal_fno4d_tau_eta', 'loglo_tau_eta']
+LOGLO_CFG = {'patch_size': [3, 3, 4], 'n_layers': 1}
+
+
+def _build(model_type, **over):
+    kw = dict(BUILD)
+    kw.update(over)
+    if model_type == 'loglo_tau_eta':
+        kw.setdefault('loglo_cfg', LOGLO_CFG)
+    return build_model(model_type, **kw)
+
+
+@pytest.mark.parametrize('model_type', ALL_TYPES)
 def test_trainer_contract(model_type):
     """Every selectable model_type must survive ``model(**sample)``."""
-    model = build_model(model_type, **BUILD).eval()
+    model = _build(model_type).eval()
     sample = {'x': torch.randn(*SAMPLE_X_SHAPE), 'y': torch.randn(*SAMPLE_X_SHAPE)}
     with torch.no_grad():
         out = model(**sample)
@@ -103,12 +115,12 @@ def test_explicit_tau_overrides_stored_grid():
         assert not torch.allclose(model(x), model(x, tau=stored + GRID['dtau']))
 
 
-@pytest.mark.parametrize('model_type', ['fno', 'causal_fno4d', 'causal_fno4d_tau_eta'])
+@pytest.mark.parametrize('model_type', ALL_TYPES)
 def test_model_is_checkpointable(model_type, tmp_path):
     """Every model_type must round-trip through the BaseModel checkpoint API the
     Trainer calls at the end of training (``Trainer.checkpoint`` ->
     ``save_training_state`` -> ``model.save_checkpoint``)."""
-    model = build_model(model_type, **BUILD).eval()
+    model = _build(model_type).eval()
     assert hasattr(model, 'save_checkpoint'), \
         f'{model_type} is not a BaseModel — Trainer.checkpoint() will raise'
     model.save_checkpoint(tmp_path, 'best_model')
@@ -150,3 +162,63 @@ def test_embedding_grid_defaults_are_backward_compatible(tmp_path):
     grid = json.loads((tmp_path / 'embedding_grid.json').read_text())
     assert grid['windowing_mode'] == 'trajectory'
     assert grid['tau_origin'] == pytest.approx(0.6)
+
+
+# ---------------------------------------------------------------------------
+# loglo_tau_eta wire-up
+# ---------------------------------------------------------------------------
+def test_loglo_eta_matches_the_4d_mode_count_by_default():
+    """G10.  `n_modes` in the YAML is the 4D reference, where rfftn halves TAU;
+    a 3D spatial operator halves ETA instead.  Passing the first three entries
+    through unchanged would drop eta resolution by nearly half, silently, and
+    make an fno-vs-LOGLO comparison partly a measurement of that."""
+    from neuralop.models.loglo_tau_eta import eta_matched_n_modes
+    model = _build('loglo_tau_eta', n_modes=[4, 4, 2, 2])
+    assert model.n_modes_spatial == eta_matched_n_modes([4, 4, 2, 2]) == (4, 4, 3)
+    # eta modes actually stored must equal the 4D reference's third entry
+    assert tuple(model.blocks[0].global_conv.n_modes)[2] == 2
+
+
+def test_loglo_explicit_n_modes_spatial_wins():
+    model = _build('loglo_tau_eta',
+                   loglo_cfg={**LOGLO_CFG, 'n_modes_spatial': [4, 4, 5]})
+    assert model.n_modes_spatial == (4, 4, 5)
+
+
+def test_loglo_local_branch_keeps_all_patch_modes():
+    model = _build('loglo_tau_eta')
+    assert model.n_modes_local == tuple(LOGLO_CFG['patch_size'])
+
+
+@pytest.mark.parametrize('mode,first', [('trajectory', 0.8), ('autoregressive', 0.6)])
+def test_loglo_tau_grid_follows_windowing_mode(mode, first):
+    model = _build('loglo_tau_eta', windowing_mode=mode)
+    assert model.tau_min == pytest.approx(first)
+
+
+def test_loglo_is_markovian_by_default():
+    model = _build('loglo_tau_eta')
+    assert model.causal is False
+    assert model.temporal_receptive_field == 1
+
+
+def test_loglo_embedding_grid_records_the_arch(tmp_path):
+    _build('loglo_tau_eta', model_dir=str(tmp_path), save_embedding=True)
+    grid = load_embedding_grid(tmp_path)
+    assert grid['model_arch'] == 'LogLoTauEta'
+    assert grid['windowing_mode'] == 'trajectory'
+
+
+def test_loglo_patch_size_must_divide_the_grid():
+    """And the message must say so, rather than surfacing a raw view() error."""
+    model = _build('loglo_tau_eta', loglo_cfg={'patch_size': [4, 4, 4], 'n_layers': 1})
+    with pytest.raises(ValueError, match='not divisible by patch_size'):
+        model(torch.randn(*SAMPLE_X_SHAPE))
+
+
+def test_loglo_is_tau_safe_for_windowing():
+    """The leakage gate must accept it: T is a pure batch axis, so no output
+    position can see any other input position."""
+    from data.collate import TAU_SAFE_MODEL_TYPES, validate_windowing
+    assert 'loglo_tau_eta' in TAU_SAFE_MODEL_TYPES
+    validate_windowing({'mode': 'autoregressive'}, 'loglo_tau_eta')

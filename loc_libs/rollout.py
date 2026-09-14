@@ -26,6 +26,17 @@ analytic normalizers and is actively wrong for the single-slice case: several
 variants mis-handle a length-1 tau axis (they derive tau positionally, so slice
 ``k`` is treated as tau_0).  Assembling first avoids the whole class of bug.
 
+A precision caveat worth knowing
+--------------------------------
+Growing prefix changes the batch shape at every step, and some GPU kernels are
+batch-shape dependent: a 1x1 ``nn.Conv3d`` on this machine gives results ~1e-4
+apart between a one-slice and a nine-slice call with identical weights, where a
+channel-wise ``nn.Linear`` agrees to ~1e-8.  That sets the floor on any
+rollout-vs-teacher-forcing comparison, and it is why the pointwise stages of
+``LogLoTauEta`` are Linear.  If a model shows a nonzero gap at step 0 — where
+both methods see the same real ``u_0`` and must agree exactly — suspect this
+before suspecting exposure bias.
+
 Not to be confused with
 -----------------------
 ``ModelEval.ar_rollout`` (``model_eval.py``) is an unused placeholder — single

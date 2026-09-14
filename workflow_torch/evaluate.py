@@ -106,6 +106,7 @@ hidden_channels = train_cfg['hidden_channels']
 n_modes         = train_cfg['n_modes']
 model_type      = train_cfg.get('model_type', 'fno')
 causal_cfg      = train_cfg.get('causal_fno4d', {})
+loglo_cfg       = train_cfg.get('loglo_tau_eta', {})
 # Windowing comes from the TRAINING config — it decides the tau-grid labeling,
 # so evaluating under a different one reads coordinates the weights never saw.
 windowing       = train_cfg.get('windowing')
@@ -237,10 +238,10 @@ sample_x_shape = (1,) + tuple(data_test.shape[1:-1]) + (data_test.shape[-1] - 1,
 model = build_model(
     model_type, n_modes=n_modes, hidden_channels=hidden_channels, device=device,
     sample_x_shape=sample_x_shape, grid_params=grid_params,
-    causal_cfg=causal_cfg, save_embedding=False, log=print,
+    causal_cfg=causal_cfg, loglo_cfg=loglo_cfg, save_embedding=False, log=print,
     windowing_mode=windowing_mode)
 
-if model_type == 'causal_fno4d_tau_eta':
+if model_type in ('causal_fno4d_tau_eta', 'loglo_tau_eta'):
     verify_embedding_grid(
         model_dir, windowing_mode=windowing_mode,
         tau_origin=tau_grid_origin(grid_params['tau_min'], grid_params['dtau'],
