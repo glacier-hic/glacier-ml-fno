@@ -66,7 +66,7 @@ the global mode count, because patch FFTs are cheap.
 
 ---
 
-## 2. Why the model is Markovian in τ (no temporal convolution)
+## 2. Why the model is Markovian in τ by default (temporal conv off, not absent)
 
 An earlier draft of this plan kept the causal temporal conv from
 `causal_fno_4d.py`, arguing that the 4-channel state `(ed, vx, vy, vz)` is not
@@ -92,7 +92,7 @@ What history *would* buy is only the **second-order memory**: `π` relaxes towar
 `T ≈ 0.2–0.4 GeV` is roughly **0.3–1 fm/c**, i.e. a few multiples of the data's
 `dτ = 0.1`. A second-order correction, not a closure failure. See R13.
 
-### Consequences, all favourable
+### Consequences of the default (`causal=False`), all favourable
 
 - **Leakage is impossible by construction.** With `x = [u₀…u₃₇]`, `y = [u₁…u₃₈]`,
   output `k` sees only input `k = u_k` and is scored against `u_{k+1}`.
@@ -107,11 +107,33 @@ What history *would* buy is only the **second-order memory**: `π` relaxes towar
   embedding.
 - **Rollout is O(N)** and needs no history buffer.
 
+### But the question stays open, and the flag is how it gets answered
+
+The EoS argument justifies `causal=False` as the **default**. It does *not*
+establish that τ mixing is worthless, and two arguments cut the other way:
+
+- **In one-shot, τ mixing plausibly helps.** With the conv, hidden states at
+  position `k` differentiate progressively across blocks. Honest caveat: the
+  *seed* of that differentiation is a padding artifact (position `k` differs from
+  position `0` at block 1 only by how much zero-padding it saw), and the τ
+  embedding is a stronger, more direct position signal — so the effect is real
+  but likely smaller than it first appears.
+- **It may help LOGLO more than a global-modes-only FNO.** LOGLO's local and HF
+  branches exist to carry **high-k** content, and high-k modes have the
+  **shortest correlation times** — they are the hardest to predict far ahead from
+  an initial condition, and the part that benefits most from incremental rather
+  than one-shot synthesis. If so, τ mixing and the LOGLO branches are
+  *complementary*, not orthogonal. **This is a physical argument, not a
+  measurement.**
+
+Hence the 2×2 in §5a rather than an a-priori choice.
+
 ### What this settles elsewhere
 
 - `PLAN_iterative_rollout.md` **§10 open decision 1** asks whether the causal part
-  is needed. Answer: no. §11 step 5 and §10 decision 1 both need the note added
-  by this document.
+  is needed. Answer: not by default, and not on the closure grounds it
+  anticipated — but the flag keeps it measurable. §11 step 5 and §10 decision 1
+  both carry the note added by this document.
 - `PLAN_jet_source.md` **Step 1 simplifies**: `OneStepCausalLogLo(trunk,
   history=2)` collapses to `u_{k+1} = u_k + dτ·f(u_k)`. Both the `history ≥ 2`
   constraint (`:205`, justified *explicitly* by "so the causal Conv1d taps see
@@ -120,7 +142,11 @@ What history *would* buy is only the **second-order memory**: `π` relaxes towar
 
 ---
 
-## 3. What the drafts actually deliver — four defects, all measured
+## 3. What the drafts actually deliver — four defects and one port trap, all measured
+
+§3.1–3.4 are defects *in the drafts*. §3.5 is a trap in the **port itself** and in
+any `FNO`-vs-LOGLO comparison — it does not exist in the draft, but it will bite
+on the first run if unhandled.
 
 ### 3.1 `n_modes_local` does not retain all patch modes
 
@@ -199,6 +225,34 @@ model construction. Fix with `math.gcd`; expose `groups` through
 
 ---
 
+### 3.5 Going 3D silently halves the η mode count
+
+Not a defect *in the draft* — a trap in the port, and in any FNO-vs-LOGLO
+comparison. `rfftn` halves the **last** axis, and that axis is **τ in the joint-4D
+FNO but η in a 3D per-slice operator**. Measured at the same nominal `n_modes`:
+
+| | stored modes | **η modes kept** | dense params (C=16) |
+|---|---|---|---|
+| `FNO`, `n_modes=(32,32,16,16)` | `(32,32,16,9)` | **16** | 37,748,752 |
+| 3D, `n_modes=(32,32,16)` | `(32,32,9)` | **9** | 2,359,312 |
+
+So porting to a per-slice spatial operator with the config's existing
+`n_modes: [32,32,16,16]` cuts η resolution from 16 modes to 9 without any
+warning — the same failure mode as §3.1, the library's halving landing on an axis
+you did not intend.
+
+**Fix:** pass `n_modes_spatial=(32,32,31)`, which stores `(32,32,16)` and matches
+the 4D η resolution (4,194,320 params). **Gate G10** below. Without it, any
+`FNO` → LOGLO comparison is partly measuring η under-resolution rather than
+architecture.
+
+Note the 16× parameter difference between the two rows is the **factorization**
+change (τ leaving the spectral domain), not the removal of the temporal
+convolution — that conv is ~3.7k parameters across 7 layers, negligible either
+way. §5 keeps the two effects separate.
+
+---
+
 ## 4. Target design
 
 **One class**, `LogLoTauEta(BaseModel, name="LogLoTauEta")`, in
@@ -254,9 +308,19 @@ it comes from the 3D factorization rather than from the causal mask.
 `lift = Conv3d(in_channels + 4 + int(use_delta_tau)*2, C, 1)` — 2 τ + 2 η
 channels, plus 2 for Δτ when enabled.
 
-**Dropped entirely** relative to the draft: the causal `Conv1d` stage,
-`t_kernel_size`, `t_dilation`, `dilation_schedule`, `temporal_receptive_field`,
-and every `verify_causality` gate.
+**Temporal mixing: `causal: bool = False`** — retained behind a flag, **default
+off**, not deleted. The physics of §2 justifies *off by default*; it does not
+justify making the question unanswerable. The conv costs **~3.7k parameters
+across 7 layers** (`7 × (16·16·2 + 16)`) and one line of padding, so keeping it
+turns a design guess into a measurement — see the 2×2 in §5a and
+`PLAN_next_steps.md` §4.
+
+When `causal=True` the block regains `t_kernel_size`, `t_dilation`,
+`dilation_schedule`, `temporal_receptive_field` and the `verify_causality` gate,
+ported from `causal_fno_4d.py:205-215,267-275`. When `False` (the default) the
+temporal stage is **absent**, not symmetric-padded — a *non-causal* conv is the
+one configuration that leaks under teacher-forced AR (§2), so it is never
+offered.
 
 ### Reuse, do not copy
 
@@ -313,6 +377,29 @@ no post-filter on its up path.
 collate) is `PLAN_iterative_rollout.md` §8 B′; the residual one-step wrapper is
 `PLAN_jet_source.md` Step 1, simplified per §2 above.
 
+### 5a. The 2×2 that settles the τ-mixing question
+
+`causal` and the LOGLO branches are two independent switches, so measure them as
+a factorial rather than a linear ladder — a ladder gives main effects only, and
+the open question (§2) is specifically whether they **interact**.
+
+| | `causal=False` | `causal=True` |
+|---|---|---|
+| **branches off** | A — pure 3D spatial | B ≈ `CausalFNO4DTauEta`, the step-0d baseline |
+| **branches on** | C — the default config | **D — the cell that answers the question** |
+
+- **C − A** = does LOGLO help?
+- **B − A** = does τ mixing help *without* LOGLO?
+- **D − C** = does τ mixing help *with* LOGLO?
+- **(D − C) − (B − A)** = the **interaction** — i.e. whether τ mixing helps LOGLO
+  specifically, which is what §2's high-k correlation-time argument predicts.
+
+Cell B is essentially the existing baseline, and A and C differ only by a config
+flag, so the marginal cost of the full 2×2 over the planned comparison is cell D
+alone. **Run it in the one-step regime where possible** — see
+`PLAN_next_steps.md` §4 for why a one-shot headline penalises the `causal=False`
+cells structurally. η-match every cell per G10.
+
 ---
 
 ## 6. Reconnaissance — verify before writing code
@@ -331,6 +418,8 @@ Record answers in `PLAN_LogLo_CNO_deviations.md`, following the convention of
 | L7 | Draft τ embedding is bit-identical to the package's | diff the two | keep the draft copy |
 | L8 | Trainer calls `model(**sample)` with `{'x','y'}` | `trainer.py:524` | drop the `**kwargs` firewall |
 | L9 | v2 strictly supersedes v1 (4 changes, all improvements) | `diff causal_loglo_4d.py causal_loglo_4d_v2.py` | port from v1 instead |
+| L10 | Going 3D halves the η mode count: `(32,32,16)` stores `(32,32,9)` vs the 4D's 16 | construct both, compare `n_modes[2]` | §3.5 and G10 moot |
+| L11 | The temporal conv is ~3.7k params at C=16, n_layers=7 | `7*(16*16*2+16)` | re-cost the `causal=True` cells of §5a |
 
 ---
 
@@ -426,12 +515,20 @@ Entry gate: G5, G6, G7.
   (the only such test in the tree); **gradient equality across `use_checkpoint`**,
   not merely that it runs.
 
-**G-τ — the Markovian property, replacing the old causality gates**
+**G-τ — the Markovian property (applies when `causal=False`, the default)**
 
 `model(x)[..., k]` must be **bit-identical** to `model(x[..., k:k+1])` for every
 `k`. Stronger and cheaper than the prefix-truncation identity it replaces
 (`PLAN_iterative_rollout.md` §2), and it makes leakage structurally impossible, so
-no separate leak gate is needed for this model.
+no separate leak gate is needed in this configuration.
+
+**G-τ-causal — when `causal=True`**, G-τ no longer holds by design, and leakage
+becomes possible again. Substitute the two gates the causal path needs:
+`verify_causality` (adapted to the `(x, tau, eta)` signature — the package version
+at `causal_fno_4d.py:496` calls `model(x)` with one argument), and the
+**prefix-truncation identity** `model(x)[..., :k+1] ≈ model(x[..., :k+1])`.
+Parametrize the test over `causal ∈ {False, True}` and select the gate
+accordingly, so neither path can regress unnoticed.
 
 **The three that would have caught the defects**
 
@@ -442,6 +539,10 @@ no separate leak gate is needed for this model.
   content → §3.2. (The transverse part is the one that matters for jets and is
   exactly what the draft loses.)
 - **G6** `GroupNorm` constructs for `c_out ∈ {1..32}` → §3.4.
+- **G10** assert the global branch's stored η mode count **matches the joint-4D
+  baseline it is compared against** — `n_modes_spatial=(32,32,31)` stores
+  `(32,32,16)`, not the 9 that `(32,32,16)` would give → §3.5. Assert it against
+  the baseline model's `n_modes[2]` directly, so the two cannot drift apart.
 
 **Budget**
 

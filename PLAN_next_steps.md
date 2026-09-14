@@ -103,24 +103,69 @@ makes the LOGLO local branch and HF stream the mechanism that propagates a wake,
 and production's `n_modes: [32,32,16,16]` truncation structurally cannot carry
 localized high-k transverse structure.
 
-### A confound to plan around — not currently named in `PLAN_LogLo_CNO.md`
+### The comparison is confounded three ways, plus a silent fourth
 
-Step 0d's baseline is `causal_fno4d_tau_eta`, which **mixes τ** through its causal
-convolution. The new trunk is **Markovian in τ**. So a one-shot A/B conflates two
-different questions:
+Going from the `FNO` baseline to the new trunk changes **three** things at once —
+not one:
 
-- *do the local + HF branches help?* (the LOGLO claim), and
-- *does removing τ mixing hurt?* (the Markovian claim)
+1. **Factorization** — τ leaves the spectral domain (joint 4D → 3D per-slice)
+2. **Markovian** — τ mixing is removed entirely
+3. **LOGLO** — local patch + HF branches are added
 
-Resolve it one of two ways:
+A win or loss over the baseline therefore identifies none of them.
 
-1. **Three-way comparison** — causal baseline / Markovian **without** the LOGLO
-   branches / Markovian **with** them. Isolates both effects.
-2. **Compare in the one-step regime**, where both models are Markovian and the
-   only difference is the branches. Requires step 1.
+**The silent fourth: η resolution drops by nearly half.** `rfftn` halves the
+*last* axis, which is τ in 4D but **η in 3D**. Measured: `FNO` at
+`n_modes=(32,32,16,16)` stores `(32,32,16,9)` and keeps **16** η modes; a 3D
+branch at `(32,32,16)` stores `(32,32,9)` and keeps **9**. See
+`PLAN_LogLo_CNO.md` §3.5 and gate G10 — pass `(32,32,31)` to match. Without it
+the experiment partly measures η under-resolution rather than architecture.
 
-Either way the measurement is cleaner with step 1 already in hand. Record the
-choice in `PLAN_LogLo_CNO_deviations.md`.
+### The design that disentangles it — a 2×2, not a ladder
+
+The factorization change is measured once, then τ mixing and the LOGLO branches
+are measured **factorially**, because the open question is whether they
+*interact* (`PLAN_LogLo_CNO.md` §2: high-k modes have the shortest correlation
+times, so τ mixing may help LOGLO more than it helps a global-modes-only FNO).
+
+**Step 1 — the factorization**, measured once: `FNO` joint-4D → 3D per-slice.
+This is the 16× parameter change and the η trap above; it is not part of the 2×2.
+
+**Step 2 — the 2×2**, all on the 3D factorization:
+
+| | `causal=False` | `causal=True` |
+|---|---|---|
+| **branches off** | **A** — pure 3D spatial | **B** ≈ `CausalFNO4DTauEta`, the step-0d baseline |
+| **branches on** | **C** — the default config | **D** — the missing cell |
+
+- **C − A** = does LOGLO help?
+- **B − A** = does τ mixing help *without* LOGLO?
+- **D − C** = does τ mixing help *with* LOGLO?
+- **(D − C) − (B − A)** = the **interaction**, which a linear ladder cannot see.
+
+Cell B is essentially the existing baseline and A/C differ only by a config flag,
+so the marginal cost over the originally planned comparison is **cell D alone**.
+The temporal conv is ~3.7k parameters across 7 layers and one line of padding, so
+it is retained behind `causal: bool = False` — **default off**, preserving the
+Markovian design decision while keeping the question answerable.
+
+**η-match every cell** to the `FNO` reference (G10), or the experiment measures
+resolution rather than architecture.
+
+### Which regime to run it in
+
+Prefer the **one-step regime** (needs step 1), where every rung is evaluated on
+the same task. A one-shot comparison additionally penalises the Markovian rungs
+for a structural reason: with the temporal conv, even τ₀-repeated input produces
+position-dependent hidden states (position `k` sees `k+1` real copies plus
+padding, so representations diverge progressively across blocks — sequential
+computation building the trajectory up). Without it, every slice is `f(u₀, τ_k)`
+computed independently, so late-τ prediction goes from *"small increment from a
+nearby hidden state"* to *"represent the whole evolution in one shot"*.
+
+**Markovian is natural for rollout and a handicap for one-shot.** Judging the new
+trunk on a one-shot headline tests it in the regime that penalises it. Record the
+regime and the ladder rungs actually run in `PLAN_LogLo_CNO_deviations.md`.
 
 ---
 
