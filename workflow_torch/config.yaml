@@ -55,6 +55,34 @@ xyslice:  [null, -1]      # drop last spatial bin
 etaslice: [null, -1]      # drop last eta bin
 tauslice: [null, null]    # full tau range
 
+# --- windowing (PLAN_iterative_rollout.md §8 B', Tier 1) -------------------
+# How x/y are cut out of each event.  Omit the whole block for the default
+# `trajectory`, which is the historical behaviour (x = tau_0 repeated T-1 times,
+# y = tau steps 1..T-1) and the only mode safe with model_type: fno.
+#
+#   mode           trajectory     x = repeat(u_0, T-1),      y = steps 1..T-1
+#                  autoregressive x = steps 0..T-2,          y = steps 1..T-1
+#                  window         x = steps s..s+W-1,        y = steps s+1..s+W
+#                  pair           window(1) with a sampled start
+#   window         W, for mode: window only (1 <= W <= T-1)
+#   start          zero | random  (random draws ONE start per batch — Tier 1)
+#   loss_positions all | last     all = W training signals per pass and the
+#                                 match for growing-prefix rollout; last = one
+#                                 signal, produced under the condition inference
+#                                 meets, and the match for sliding-window
+#                                 rollout.  A genuine trade — record the choice.
+#
+# LEAKAGE GATE: every mode but `trajectory` puts y_k at tau index k+1 of the
+# input, so a tau-mixing model (plain fno takes a joint rfftn over all four axes
+# INCLUDING tau) can read the answer — a one-step tau shift is just a per-mode
+# phase factor.  Measured on real events: fno reaches LpLoss 1.15 under
+# autoregressive vs 2.30 under trajectory, i.e. a large silent shortcut (not the
+# total collapse the plan predicted).  Rejected at config time.
+# loss_positions: last is exempt: the target is outside the input.
+#windowing:
+#  mode: autoregressive
+#  loss_positions: all
+
 # --- model -----------------------------------------------------------------
 model_type: fno           # fno | causal_fno4d | causal_fno4d_tau_eta
 hidden_channels: 16

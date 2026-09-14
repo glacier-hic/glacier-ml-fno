@@ -84,7 +84,10 @@ from downsample import parse_downsample_cfg, downsampled_grid_params, Downsample
 from data import build_source
 from eval import run_inference, compute_grid_coords, load_torch_model
 from model_eval import ModelEval
-from _model import build_model
+from training_utils import verify_embedding_grid
+from data import validate_windowing
+from rollout import growing_prefix_rollout, teacher_forced, rollout_gap
+from _model import build_model, tau_grid_origin
 
 gcs_key_file      = eval_cfg.get('gcs_key_file', None)
 gcs_show_progress = eval_cfg.get('gcs_show_progress', None)
@@ -103,6 +106,11 @@ hidden_channels = train_cfg['hidden_channels']
 n_modes         = train_cfg['n_modes']
 model_type      = train_cfg.get('model_type', 'fno')
 causal_cfg      = train_cfg.get('causal_fno4d', {})
+# Windowing comes from the TRAINING config — it decides the tau-grid labeling,
+# so evaluating under a different one reads coordinates the weights never saw.
+windowing       = train_cfg.get('windowing')
+validate_windowing(windowing, model_type)
+windowing_mode  = (windowing or {}).get('mode', 'trajectory')
 train_ratio     = train_cfg.get('train_ratio', 0.8)
 xyslice         = _slice(train_cfg.get('xyslice',  [None, -1]))
 etaslice        = _slice(train_cfg.get('etaslice', [None, None]))
@@ -122,6 +130,13 @@ eval_batch_size  = int(eval_cfg.get('eval_batch_size', 8))
 metric_backend   = eval_cfg.get('metric_backend', 'numpy')
 odir             = Path(eval_cfg.get('odir', './out_eval'))
 save_figures     = eval_cfg.get('save_figures', True)
+# rollout scoring (PLAN_iterative_rollout.md §8 D / §9) — off by default because
+# it costs ~T^2/2 per-slice passes on top of the one-pass evaluation.
+rollout_cfg      = eval_cfg.get('rollout', {}) or {}
+do_rollout       = bool(rollout_cfg.get('enabled', False))
+rollout_events   = int(rollout_cfg.get('n_events', 4))
+rollout_steps    = rollout_cfg.get('n_steps')
+rollout_batch    = int(rollout_cfg.get('batch_size', 1))
 local_data_dir   = eval_cfg.get('local_data_dir', './cache/eval_data')
 overwrite_cache  = eval_cfg.get('overwrite_cache', False)
 
@@ -222,7 +237,16 @@ sample_x_shape = (1,) + tuple(data_test.shape[1:-1]) + (data_test.shape[-1] - 1,
 model = build_model(
     model_type, n_modes=n_modes, hidden_channels=hidden_channels, device=device,
     sample_x_shape=sample_x_shape, grid_params=grid_params,
-    causal_cfg=causal_cfg, save_embedding=False, log=print)
+    causal_cfg=causal_cfg, save_embedding=False, log=print,
+    windowing_mode=windowing_mode)
+
+if model_type == 'causal_fno4d_tau_eta':
+    verify_embedding_grid(
+        model_dir, windowing_mode=windowing_mode,
+        tau_origin=tau_grid_origin(grid_params['tau_min'], grid_params['dtau'],
+                                   windowing_mode),
+        dtau=grid_params['dtau'], eta_min=grid_params['eta_min'],
+        deta=grid_params['deta'])
 
 # resolve checkpoint file
 if checkpoint_type == 'best':
@@ -252,6 +276,57 @@ coords = compute_grid_coords(data_test, grid_params)
 eta_coords     = coords['eta_coords']
 tau_out_coords = coords['tau_out_coords']
 
+# ---------------------------------------------------------------------------
+# rollout vs teacher forcing (PLAN_iterative_rollout.md §8 D, gate §9)
+# ---------------------------------------------------------------------------
+# The headline number: how far the model drifts when fed its own predictions.
+# A teacher-forced curve that stays flat while the rollout curve climbs with tau
+# IS the exposure bias, and its size is the budget §8 E has to work with.
+rollout_summary = None
+if do_rollout:
+    from data.collate import TAU_SAFE_MODEL_TYPES
+    if model_type not in TAU_SAFE_MODEL_TYPES:
+        raise ValueError(
+            f"rollout.enabled with model_type {model_type!r} is meaningless: it "
+            f"mixes tau non-causally, so feeding it a growing prefix does not "
+            f"correspond to any training-time computation.  Tau-safe types: "
+            f"{TAU_SAFE_MODEL_TYPES}.")
+    n_ev = min(rollout_events, data_test.shape[0])
+    ev = np.ascontiguousarray(data_test[:n_ev])
+    n_st = None if rollout_steps is None else int(rollout_steps)
+    print(f'\nRollout: {n_ev} event(s), growing prefix '
+          f'({"full trajectory" if n_st is None else f"{n_st} steps"}) ...')
+    _t_roll = perf_counter()
+    pred_roll = growing_prefix_rollout(
+        model, ev, normalizer, device, n_steps=n_st, batch_size=rollout_batch,
+        tau_min=grid_params['tau_min'], dtau=grid_params['dtau'])
+    pred_tf = teacher_forced(
+        model, ev, normalizer, device, n_steps=n_st, batch_size=rollout_batch,
+        tau_min=grid_params['tau_min'], dtau=grid_params['dtau'])
+    truth = ev[..., 1:1 + pred_roll.shape[-1]]
+    gap = rollout_gap(pred_roll, pred_tf, truth)
+    print(f'  done in {perf_counter() - _t_roll:.1f}s')
+    _n_all = len(gap['rollout'])
+    _last = gap['last_step_reported']
+    print(f"  tau steps reported: {gap['n_steps_reported']}/{_n_all} "
+          f"(the rest are past freeze-out, where the truth is structurally zero "
+          f"and a relative error would divide by it)")
+    print(f'  per-tau relative error of the volume-averaged e (channel 0):')
+    print(f'    {"k":>4}{"tau":>9}{"live":>7}{"teacher":>12}{"rollout":>12}{"gap":>12}')
+    _tau_roll = grid_params['tau_min'] + grid_params['dtau'] * (1 + np.arange(_n_all))
+    for k in range(_last + 1):
+        if k % max(1, (_last + 1) // 10) == 0 or k == _last:
+            print(f"    {k:>4}{_tau_roll[k]:>9.3f}{gap['live_frac'][k]:>7.0%}"
+                  f"{gap['teacher'][k]:>12.4g}{gap['rollout'][k]:>12.4g}"
+                  f"{gap['gap'][k]:>12.4g}")
+    print(f"  final gap (k={_last}): {gap['final_gap']:.4g}   "
+          f"mean gap: {gap['mean_gap']:.4g}")
+    rollout_summary = {k: (v.tolist() if isinstance(v, np.ndarray) else v)
+                       for k, v in gap.items()}
+    rollout_summary['n_events'] = int(n_ev)
+    rollout_summary['tau'] = _tau_roll.tolist()
+    del ev, pred_roll, pred_tf, truth
+
 # data_test is unused past this point; free the raw array (~several GB) before
 # the metric/figure phase, which allocates sizable spectral temporaries.
 del data_test
@@ -273,8 +348,13 @@ for k, v in summary.items():
     print(f'  {k:<12} {v:.6g}')
 
 metrics_path = odir / 'metrics_eval.json'
+_out = dict(summary)
+if rollout_summary is not None:
+    # Kept under its own key: these are per-tau drift curves, not the one-pass
+    # scalars ModelEval reports, and conflating them would misread both.
+    _out['rollout'] = rollout_summary
 with open(metrics_path, 'w') as f:
-    json.dump(summary, f, indent=2)
+    json.dump(_out, f, indent=2)
 print(f'\nsummary → {metrics_path}')
 
 # ---------------------------------------------------------------------------

@@ -114,7 +114,8 @@ class BlockBatchSampler(Sampler):
 def build_dataloaders(source, *, n_total, train_ratio, xyslice, etaslice, tauslice,
                       norm_cfg, grid_params, backend, batch_size, test_batch_sizes,
                       num_workers=0, prefetch_factor=2, downsample_cfg=None,
-                      locality_block=None, norm_chunk_size=64, normalizer=None):
+                      locality_block=None, norm_chunk_size=64, normalizer=None,
+                      windowing=None, collate_seed=0):
     """Build (train_loader, test_loaders, normalizer) for any backend/source.
 
     Used by both torch and MLX: workers do the I/O and the collate returns
@@ -131,6 +132,18 @@ def build_dataloaders(source, *, n_total, train_ratio, xyslice, etaslice, tausli
     ``norm_cfg``.  Used by the resume path to reuse the checkpoint's
     ``normalizer.npz`` rather than refitting on the train split.  ``None``
     (default) builds + fits from ``norm_cfg`` as before.
+
+    ``windowing`` — a ``{mode, window, start, loss_positions}`` mapping
+    (PLAN_iterative_rollout.md §8 B', Tier 1).  ``None`` (default) is
+    ``mode: trajectory``, which reproduces the previous behaviour exactly.  The
+    resolved parameters are available afterwards as
+    ``train_loader.collate_fn.win`` — the return signature is unchanged.  The
+    grid handed to the collate is the *effective* (post-downsample) one, so a
+    sampled start is labelled on the grid the model actually sees.
+
+    **Call ``data.collate.validate_windowing(windowing, model_type)`` first.**
+    This function does not know the model type, and an autoregressive window
+    under a tau-mixing model leaks silently (§7c).
     """
     # 1) optional downsample wrap — auto-bind the coarse grid
     dkw = parse_downsample_cfg(downsample_cfg)
@@ -153,8 +166,9 @@ def build_dataloaders(source, *, n_total, train_ratio, xyslice, etaslice, tausli
     # 4) datasets (raw reads) + collate
     train_ds = FluidDataset(source, np.arange(n_train),          xyslice, etaslice, tauslice)
     val_ds   = FluidDataset(source, np.arange(n_train, n_total), xyslice, etaslice, tauslice)
-    T = train_ds[0].shape[-1]
-    collate = make_collate(normalizer, T, backend)
+    T = train_ds[0].shape[-1]          # full tau length of an event
+    collate = make_collate(normalizer, T, backend, windowing=windowing,
+                           grid_params=grid_params, seed=collate_seed)
 
     # 5) loaders — one torch DataLoader for BOTH backends (numpy collate for MLX)
     nw = num_workers

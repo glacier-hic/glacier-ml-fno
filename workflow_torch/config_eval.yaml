@@ -32,3 +32,16 @@ metric_backend: numpy           # numpy | torch (torch = GPU-accelerated FFT met
 # --- output ----------------------------------------------------------------
 odir: ./out_eval                # metrics_eval.json + dashboard.png + nrmse_heatmap.png
 save_figures: true
+
+# --- rollout scoring (PLAN_iterative_rollout.md §8 D, gate §9) -------------
+# Growing-prefix autoregressive rollout vs one-pass teacher forcing on the same
+# events.  The divergence between the two per-tau error curves IS the exposure
+# bias — the number the whole rollout programme is about.  Off by default: it
+# costs ~T^2/2 per-slice forward passes on top of the normal evaluation.
+# Requires a tau-safe model_type (causal_fno4d*, loglo_tau_eta); rolling a
+# tau-mixing model corresponds to no training-time computation and is rejected.
+#rollout:
+#  enabled: true
+#  n_events: 4        # events to roll (cost is linear in this)
+#  n_steps: null      # null = the whole trajectory (T-1 steps)
+#  batch_size: 1

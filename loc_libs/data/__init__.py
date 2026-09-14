@@ -23,7 +23,8 @@ as :data:`FluidDatasetEager`.
 from .sources import (ArraySource, RootSource, ZarrSource,
                       MultiH5Array, DownsampledArrayView, build_source)
 from .dataset import FluidDataset
-from .collate import make_collate
+from .collate import (make_collate, resolve_windowing, validate_windowing,
+                      MODES, AR_MODES, TAU_SAFE_MODEL_TYPES)
 from .loader import build_dataloaders, BlockBatchSampler, worker_init_fn
 
 # ---------------------------------------------------------------------------
@@ -36,6 +37,8 @@ __all__ = [
     'ArraySource', 'RootSource', 'ZarrSource',
     'MultiH5Array', 'DownsampledArrayView', 'build_source',
     'FluidDataset', 'make_collate',
+    'resolve_windowing', 'validate_windowing',
+    'MODES', 'AR_MODES', 'TAU_SAFE_MODEL_TYPES',
     'build_dataloaders', 'BlockBatchSampler', 'worker_init_fn',
     # legacy
     'FluidDatasetEager', 'FluidDatasetH5', 'FluidDatasetMLX', 'FluidDatasetH5MLX',

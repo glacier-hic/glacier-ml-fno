@@ -199,6 +199,38 @@ def load_last_checkpoint(trainer, optimizer, scheduler, save_dir):
         return state['epoch'] + 1
 
 
+class LastPositionLoss:
+    """Score only the final tau position(s) of the model output.
+
+    Under ``windowing.loss_positions: last`` the collate emits ``y`` of length 1
+    while the model still returns all ``W`` positions, so something has to slice.
+    Wrapping the *loss* rather than the model keeps the full output available for
+    rollout and diagnostics, and works for any loss with the neuralop
+    ``(y_pred, y, **kwargs)`` signature.
+
+    Loss-on-last is the option that makes autoregressive windowing safe for any
+    architecture: the supervised target is not in the input, so nothing can leak
+    (PLAN_iterative_rollout.md §7c).  It is also what a sliding-window rollout
+    needs, since only the last position has the full W slices of real history
+    that every rollout step will have (§8 B').
+
+    The slice is a no-op when the shapes already agree, so wrapping a loss twice
+    or applying it under ``loss_positions: all`` cannot corrupt anything.
+    """
+
+    def __init__(self, loss):
+        self.loss = loss
+
+    def __call__(self, y_pred, y, **kwargs):
+        n = y.shape[-1]
+        if y_pred.shape[-1] != n:
+            y_pred = y_pred[..., -n:]
+        return self.loss(y_pred, y, **kwargs)
+
+    def __repr__(self):
+        return f'LastPositionLoss({self.loss!r})'
+
+
 def save_embedding_grid(save_dir, model_arch,
                         tau_min, dtau, n_tau, tau_max,
                         eta_min, deta, n_eta, eta_max,
@@ -248,6 +280,62 @@ def load_embedding_grid(save_dir):
         return None
     with open(path) as f:
         return json.load(f)
+
+
+def verify_embedding_grid(save_dir, *, windowing_mode, tau_origin, dtau,
+                          eta_min, deta, log=print, rtol=1e-6):
+    """Cross-check a freshly rebuilt tau/eta grid against the checkpoint's.
+
+    ``save_embedding_grid`` existed so a tau/eta-embedding model could be
+    reconstructed unambiguously on resume and at eval — but nothing ever read the
+    file back, so the guarantee was never enforced.  It has teeth now that the tau
+    grid depends on the windowing mode (``_model.tau_grid_origin``): resuming or
+    evaluating under a different ``windowing:`` rebuilds a grid shifted by one
+    ``dtau``, and the embedding then reads a physical tau the weights were never
+    trained on — with no error anywhere.
+
+    Returns the stored grid dict, or ``None`` when the checkpoint predates the
+    file (warned, not fatal — old checkpoints are all ``trajectory``).
+    """
+    grid = load_embedding_grid(save_dir)
+    if grid is None:
+        log(f'[WARN] no embedding_grid.json in {save_dir} — cannot verify the '
+            f'tau/eta grid against the checkpoint.  Proceeding; if this run was '
+            f'trained before the grid was recorded it is a trajectory run.')
+        return None
+
+    stored = {
+        'windowing_mode': grid.get('windowing_mode', 'trajectory'),
+        'tau_origin': float(grid.get('tau_origin', grid['tau_min'])),
+        'dtau': float(grid['dtau']),
+        'eta_min': float(grid['eta_min']),
+        'deta': float(grid['deta']),
+    }
+    current = {'windowing_mode': windowing_mode, 'tau_origin': float(tau_origin),
+               'dtau': float(dtau), 'eta_min': float(eta_min), 'deta': float(deta)}
+
+    bad = []
+    for key, want in stored.items():
+        got = current[key]
+        if isinstance(want, str):
+            same = want == got
+        else:
+            same = abs(want - got) <= rtol * max(1.0, abs(want))
+        if not same:
+            bad.append(f'  {key}: checkpoint {want!r}  !=  this run {got!r}')
+    if bad:
+        raise ValueError(
+            'tau/eta embedding grid does not match the checkpoint:\n'
+            + '\n'.join(bad)
+            + f'\n({save_dir}/embedding_grid.json)\nThe weights were trained '
+              'against the checkpoint grid; rebuilding a different one feeds the '
+              'embedding physical coordinates it has never seen.  Match the '
+              "training config's `windowing:`, grid and downsample settings, or "
+              'retrain.')
+    log(f'embedding grid verified against {save_dir}/embedding_grid.json '
+        f"(windowing_mode={stored['windowing_mode']}, "
+        f"tau_origin={stored['tau_origin']:g})")
+    return grid
 
 
 def patch_trainer_checkpoint(trainer, trainer_cls, checkpoint_freq, odir,

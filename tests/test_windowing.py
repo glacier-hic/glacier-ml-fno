@@ -1,0 +1,435 @@
+"""Tests for the Tier-1 windowing collate, the leakage gate, and rollout.
+
+PLAN_iterative_rollout.md §8 B' (Tier 1), §7c (the leakage trap) and §8 D
+(rollout evaluation).
+
+The decisive tests here are:
+
+* ``test_trajectory_output_is_unchanged`` — the default path must be
+  byte-identical to the pre-windowing collate.  Everything else is opt-in.
+* ``test_leakage_gate_*`` — ``windowing: autoregressive`` with a tau-mixing
+  model is *catastrophic and silent*: the target y_k sits at tau index k+1 of
+  the input, plain FNO's joint rfftn reads it, the loss goes to ~0 on an
+  identity shift and nothing is learned.  It has to be a hard error.
+* ``test_rollout_matches_teacher_forcing_for_an_exact_model`` — the rollout
+  driver and the teacher-forced reference must agree when the model is exact,
+  or any measured gap is the driver's bug rather than exposure bias.
+"""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+
+ROOT = Path(__file__).resolve().parent.parent
+for _p in (ROOT / 'loc_libs',):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+from data.collate import (AR_MODES, TAU_SAFE_MODEL_TYPES, _Collate,  # noqa: E402
+                          make_collate, resolve_windowing, validate_windowing)
+from rollout import (growing_prefix_rollout, rollout_gap,           # noqa: E402
+                     teacher_forced)
+from training_utils import LastPositionLoss                          # noqa: E402
+
+N, C, X, Y, Z, T = 3, 4, 5, 5, 4, 12
+GRID = {'tau_min': 0.58, 'dtau': 0.1, 'eta_min': -5.0, 'deta': 0.3125}
+
+
+@pytest.fixture
+def events():
+    rng = np.random.default_rng(0)
+    # Make the tau index recoverable from the values, so a window's provenance
+    # can be asserted exactly rather than by shape alone.
+    base = rng.random((N, C, X, Y, Z, 1)).astype(np.float32)
+    return [base[i] + np.arange(T, dtype=np.float32) for i in range(N)]
+
+
+# ---------------------------------------------------------------------------
+# resolution
+# ---------------------------------------------------------------------------
+def test_default_is_trajectory():
+    assert resolve_windowing(None, T) == {
+        'mode': 'trajectory', 'window': T - 1, 'start': 'zero',
+        'loss_positions': 'all', 'n_starts': 1}
+
+
+def test_presets_resolve_to_the_parameterized_form():
+    assert resolve_windowing({'mode': 'autoregressive'}, T)['window'] == T - 1
+    assert resolve_windowing({'mode': 'pair'}, T)['window'] == 1
+    # pair with a fixed start would be the same tau_0 pair every time
+    assert resolve_windowing({'mode': 'pair'}, T)['start'] == 'random'
+    assert resolve_windowing({'mode': 'pair', 'start': 'zero'}, T)['start'] == 'zero'
+
+
+@pytest.mark.parametrize('cfg,match', [
+    ({'mode': 'sliding'}, 'windowing.mode must be one of'),
+    ({'mode': 'window'}, "requires windowing.window"),
+    ({'mode': 'window', 'window': 0}, r'1 <= W <= T-1'),
+    ({'mode': 'window', 'window': T}, r'1 <= W <= T-1'),
+    ({'mode': 'autoregressive', 'window': 4}, "window\\(T-1\\)"),
+    ({'mode': 'autoregressive', 'start': 'random'}, "fixes start='zero'"),
+    ({'mode': 'pair', 'window': 3}, "is window\\(1\\)"),
+    ({'mode': 'trajectory', 'loss_positions': 'last'}, "must be 'all' for mode"),
+    ({'mode': 'window', 'window': 3, 'start': 'middle'}, "'zero' or 'random'"),
+    ({'mode': 'window', 'window': 3, 'loss_positions': 'first'}, "'all' or 'last'"),
+    ({'windo': 3}, 'unknown windowing keys'),
+])
+def test_resolution_rejects_bad_config(cfg, match):
+    with pytest.raises(ValueError, match=match):
+        resolve_windowing(cfg, T)
+
+
+# ---------------------------------------------------------------------------
+# the leakage gate (§7c)
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize('mode', AR_MODES)
+def test_leakage_gate_rejects_tau_mixing_models(mode):
+    cfg = {'mode': mode}
+    if mode == 'window':
+        cfg['window'] = 4
+    with pytest.raises(ValueError, match='leaks'):
+        validate_windowing(cfg, 'fno')
+
+
+@pytest.mark.parametrize('model_type', TAU_SAFE_MODEL_TYPES)
+def test_leakage_gate_allows_tau_safe_models(model_type):
+    validate_windowing({'mode': 'autoregressive'}, model_type)
+
+
+def test_leakage_gate_exempts_loss_on_last():
+    """Loss-on-last cannot leak whatever the architecture: the supervised target
+    u_{s+W} is simply not in the input."""
+    validate_windowing({'mode': 'window', 'window': 4, 'loss_positions': 'last'},
+                       'fno')
+
+
+def test_trajectory_is_always_allowed():
+    validate_windowing(None, 'fno')
+    validate_windowing({'mode': 'trajectory'}, 'fno')
+
+
+# ---------------------------------------------------------------------------
+# the collate
+# ---------------------------------------------------------------------------
+def test_trajectory_output_is_unchanged(events):
+    """The default path must be byte-identical to the pre-windowing collate."""
+    out = make_collate(None, T, 'torch')(events)
+    assert set(out) == {'x', 'y'}                     # no new keys leak in
+    batch = np.stack(events, axis=0)
+    assert np.array_equal(out['x'].numpy(), np.repeat(batch[..., :1], T - 1, axis=-1))
+    assert np.array_equal(out['y'].numpy(), batch[..., 1:T])
+
+
+def test_autoregressive_shifts_by_one(events):
+    out = make_collate(None, T, 'torch', {'mode': 'autoregressive'},
+                       grid_params=GRID)(events)
+    batch = np.stack(events, axis=0)
+    assert np.array_equal(out['x'].numpy(), batch[..., :T - 1])
+    assert np.array_equal(out['y'].numpy(), batch[..., 1:T])
+    # y is x shifted one tau step — the property the leakage gate exists for
+    assert np.allclose(out['y'].numpy(), out['x'].numpy() + 1.0)
+
+
+def test_window_slices_at_the_start(events):
+    out = make_collate(None, T, 'torch', {'mode': 'window', 'window': 4},
+                       grid_params=GRID)(events)
+    batch = np.stack(events, axis=0)
+    assert np.array_equal(out['x'].numpy(), batch[..., 0:4])
+    assert np.array_equal(out['y'].numpy(), batch[..., 1:5])
+
+
+def test_loss_positions_last_emits_one_target(events):
+    out = make_collate(None, T, 'torch',
+                       {'mode': 'window', 'window': 4, 'loss_positions': 'last'},
+                       grid_params=GRID)(events)
+    batch = np.stack(events, axis=0)
+    assert out['x'].shape[-1] == 4
+    assert out['y'].shape[-1] == 1
+    assert np.array_equal(out['y'].numpy(), batch[..., 4:5])
+    # the target is NOT in the input — this is why it is exempt from the gate
+    assert not np.any(np.all(out['x'].numpy() == out['y'].numpy(), axis=tuple(range(5))))
+
+
+def test_random_start_stays_in_bounds(events):
+    coll = make_collate(None, T, 'torch',
+                        {'mode': 'window', 'window': 3, 'start': 'random'},
+                        grid_params=GRID)
+    batch = np.stack(events, axis=0)
+    seen = set()
+    for _ in range(200):
+        out = coll(events)
+        # recover s from the value encoding (base + tau index)
+        s = int(round(float(out['x'][0, 0, 0, 0, 0, 0] - batch[0, 0, 0, 0, 0, 0])))
+        seen.add(s)
+        assert 0 <= s <= T - 3
+        assert np.array_equal(out['x'].numpy(), batch[..., s:s + 3])
+        assert np.array_equal(out['y'].numpy(), batch[..., s + 1:s + 4])
+    assert len(seen) > 1, 'start never varied'
+    # n_starts = T - W, so the legal starts are 0 .. T-W-1: at s = T-W the target
+    # slice s+W would fall off the end of the trajectory.
+    assert coll.win['n_starts'] == T - 3
+    assert max(seen) == T - 3 - 1, 'the last legal start was never drawn'
+    assert min(seen) == 0
+
+
+def test_random_start_emits_matching_tau_labels(events):
+    coll = make_collate(None, T, 'torch',
+                        {'mode': 'window', 'window': 3, 'start': 'random'},
+                        grid_params=GRID)
+    batch = np.stack(events, axis=0)
+    for _ in range(50):
+        out = coll(events)
+        s = int(round(float(out['x'][0, 0, 0, 0, 0, 0] - batch[0, 0, 0, 0, 0, 0])))
+        expected = GRID['tau_min'] + GRID['dtau'] * (s + np.arange(3))
+        assert np.allclose(out['tau'].numpy(), expected, atol=1e-5)
+
+
+def test_random_start_requires_a_grid():
+    """Without tau labels a moving start silently feeds the embedding the wrong
+    physical tau on every batch."""
+    with pytest.raises(ValueError, match='needs grid_params'):
+        make_collate(None, T, 'torch', {'mode': 'window', 'window': 3,
+                                        'start': 'random'})
+
+
+def test_windowed_modes_emit_u0(events):
+    out = make_collate(None, T, 'torch', {'mode': 'window', 'window': 3,
+                                          'start': 'random'}, grid_params=GRID)(events)
+    batch = np.stack(events, axis=0)
+    assert np.array_equal(out['u0'].numpy(), batch[..., :1])
+
+
+def test_collate_is_picklable_without_its_rng(events):
+    """DataLoader workers pickle the collate; a shared RNG would make every
+    worker draw the same starts."""
+    import pickle
+    coll = make_collate(None, T, 'torch', {'mode': 'pair'}, grid_params=GRID)
+    coll(events)                                   # force the RNG into existence
+    assert coll._rng is not None
+    revived = pickle.loads(pickle.dumps(coll))
+    assert revived._rng is None
+    assert revived.win == coll.win
+
+
+def test_normalization_runs_before_windowing(events):
+    """Normalising the whole trajectory and then slicing is what makes a window
+    equal slice k of the full-sequence normalisation — the bug being avoided is
+    normalising after slicing, which treats every sample as tau_0."""
+    from norm_utils import Normalizer
+    norm = Normalizer('etau75_3d', GRID, {})
+    full = norm.transform(np.stack(events, axis=0))
+    out = make_collate(norm, T, 'torch', {'mode': 'window', 'window': 4},
+                       grid_params=GRID)(events)
+    assert np.allclose(out['x'].numpy(), full[..., 0:4], rtol=1e-5, atol=1e-6)
+
+
+# ---------------------------------------------------------------------------
+# LastPositionLoss
+# ---------------------------------------------------------------------------
+def test_last_position_loss_slices_the_prediction():
+    calls = {}
+
+    def fake(y_pred, y, **kw):
+        calls['shape'] = tuple(y_pred.shape)
+        return torch.tensor(0.0)
+
+    pred = torch.randn(2, C, X, Y, Z, 5)
+    LastPositionLoss(fake)(pred, torch.randn(2, C, X, Y, Z, 1))
+    assert calls['shape'][-1] == 1
+
+
+def test_last_position_loss_is_a_noop_when_shapes_agree():
+    pred = torch.randn(2, C, X, Y, Z, 5)
+    y = torch.randn(2, C, X, Y, Z, 5)
+    wrapped = LastPositionLoss(lambda a, b, **kw: (a - b).abs().sum())
+    assert torch.allclose(wrapped(pred, y), (pred - y).abs().sum())
+
+
+# ---------------------------------------------------------------------------
+# rollout (§8 D)
+# ---------------------------------------------------------------------------
+class _ExactStep(torch.nn.Module):
+    """u_{k+1} = u_k + 1 — the map the fixture data satisfies exactly.
+
+    A perfect model must show zero rollout-vs-teacher gap; any gap is the
+    driver's own bug.
+    """
+
+    def forward(self, x, **kwargs):
+        return x + 1.0
+
+
+class _Drifting(torch.nn.Module):
+    """u_{k+1} = u_k + 1 + eps.  Error compounds under rollout and does not under
+    teacher forcing — the signature of exposure bias."""
+
+    def __init__(self, eps=0.05):
+        super().__init__()
+        self.eps = eps
+
+    def forward(self, x, **kwargs):
+        return x + 1.0 + self.eps
+
+
+@pytest.fixture
+def traj():
+    rng = np.random.default_rng(1)
+    base = rng.random((N, C, X, Y, Z, 1)).astype(np.float32)
+    return base + np.arange(T, dtype=np.float32)
+
+
+def test_rollout_is_exact_for_an_exact_model(traj):
+    pred = growing_prefix_rollout(_ExactStep(), traj, None, torch.device('cpu'))
+    assert pred.shape == (N, C, X, Y, Z, T - 1)
+    assert np.allclose(pred, traj[..., 1:], atol=1e-5)
+
+
+def test_teacher_forcing_is_exact_for_an_exact_model(traj):
+    pred = teacher_forced(_ExactStep(), traj, None, torch.device('cpu'))
+    assert np.allclose(pred, traj[..., 1:], atol=1e-5)
+
+
+def test_rollout_matches_teacher_forcing_for_an_exact_model(traj):
+    dev = torch.device('cpu')
+    gap = rollout_gap(growing_prefix_rollout(_ExactStep(), traj, None, dev),
+                      teacher_forced(_ExactStep(), traj, None, dev),
+                      traj[..., 1:])
+    assert abs(gap['final_gap']) < 1e-5
+    assert abs(gap['mean_gap']) < 1e-5
+
+
+def test_drift_compounds_under_rollout_only(traj):
+    """The measurement the whole step exists for: a constant per-step bias grows
+    linearly under rollout and stays constant under teacher forcing."""
+    dev = torch.device('cpu')
+    model = _Drifting(0.05)
+    roll = growing_prefix_rollout(model, traj, None, dev)
+    tf = teacher_forced(model, traj, None, dev)
+    # teacher forcing: every position is off by exactly eps
+    assert np.allclose(tf - traj[..., 1:], 0.05, atol=1e-4)
+    # rollout: position k is off by (k+1)*eps
+    err = (roll - traj[..., 1:]).mean(axis=(0, 1, 2, 3, 4))
+    assert np.allclose(err, 0.05 * np.arange(1, T), atol=1e-3)
+    gap = rollout_gap(roll, tf, traj[..., 1:])
+    assert gap['gap'][0] < gap['gap'][-1]
+    assert gap['final_gap'] > 0
+
+
+def test_rollout_passes_tau_labels_for_each_prefix_length():
+    """A tau-embedding model must see the prefix's own tau grid at every step,
+    not a grid pinned to one window length."""
+    seen = []
+
+    class _Recorder(torch.nn.Module):
+        def forward(self, x, tau=None, **kw):
+            seen.append(None if tau is None else tuple(np.round(tau.numpy(), 6)))
+            return x + 1.0
+
+    traj = np.zeros((1, C, X, Y, Z, 5), dtype=np.float32)
+    growing_prefix_rollout(_Recorder(), traj, None, torch.device('cpu'),
+                           tau_min=GRID['tau_min'], dtau=GRID['dtau'])
+    assert [len(s) for s in seen] == [1, 2, 3, 4]
+    assert np.allclose(seen[-1], GRID['tau_min'] + GRID['dtau'] * np.arange(4),
+                       atol=1e-5)
+
+
+def test_rollout_rejects_out_of_range_steps(traj):
+    with pytest.raises(ValueError, match='n_steps must satisfy'):
+        growing_prefix_rollout(_ExactStep(), traj, None, torch.device('cpu'),
+                               n_steps=T)
+
+
+def test_rollout_inverts_once_on_the_assembled_trajectory(traj):
+    """Iterating in normalised space and inverting once must reproduce the
+    physical trajectory — per-step inversion is wrong for the normalizers that
+    derive tau positionally."""
+    from norm_utils import Normalizer
+
+    norm = Normalizer('etau75_3d', GRID, {})
+    normed = np.asarray(norm.transform(np.abs(traj) + 1.0), dtype=np.float32)
+
+    class _Replay(torch.nn.Module):
+        """Returns the true next normalised slice for whatever prefix it gets."""
+        def forward(self, x, **kw):
+            k = x.shape[-1]
+            return torch.from_numpy(normed[..., 1:k + 1])
+
+    pred = growing_prefix_rollout(_Replay(), np.abs(traj) + 1.0, norm,
+                                  torch.device('cpu'), batch_size=N)
+    assert np.allclose(pred, (np.abs(traj) + 1.0)[..., 1:], rtol=1e-4, atol=1e-4)
+
+
+# ---------------------------------------------------------------------------
+# rollout_gap: freeze-out masking
+# ---------------------------------------------------------------------------
+def _gap_inputs(n_steps=8, dead_from=6):
+    """Truth zero-padded past `dead_from`, as real events are."""
+    rng = np.random.default_rng(3)
+    truth = rng.random((4, C, X, Y, Z, n_steps)).astype(np.float32) + 1.0
+    truth[..., dead_from:] = 0.0
+    roll = truth * 1.10
+    teach = truth * 1.01
+    return roll, teach, truth
+
+
+def test_rollout_gap_excludes_freezeout_padding():
+    """A relative error past freeze-out divides by a structurally zero truth and
+    produces 1e11-scale garbage that swamps the curve."""
+    roll, teach, truth = _gap_inputs()
+    gap = rollout_gap(roll, teach, truth)
+    assert gap['n_steps_reported'] == 6
+    assert gap['last_step_reported'] == 5
+    assert np.isnan(gap['gap'][6:]).all()
+    assert np.isfinite(gap['gap'][:6]).all()
+    # 10% vs 1% relative error -> a gap of ~0.09 at every reported step
+    assert np.allclose(gap['gap'][:6], 0.09, atol=1e-4)
+    assert gap['final_gap'] == pytest.approx(0.09, abs=1e-4)
+
+
+def test_fully_dead_steps_stay_excluded_even_at_min_live_frac_zero():
+    """min_live_frac=0 lowers the reporting threshold, but a step where *no*
+    event is live has nothing to average and stays nan regardless."""
+    roll, teach, truth = _gap_inputs()
+    gap = rollout_gap(roll, teach, truth, min_live_frac=0.0)
+    assert gap['n_steps_reported'] == 6
+    assert np.isnan(gap['gap'][6:]).all()
+    assert (gap['live_frac'][6:] == 0).all()
+
+
+def test_rollout_gap_partial_liveness_counts_live_events_only():
+    """A tau step where only some events survive must average over those, not
+    dilute with zeros from the frozen-out ones."""
+    rng = np.random.default_rng(4)
+    truth = rng.random((4, C, X, Y, Z, 4)).astype(np.float32) + 1.0
+    truth[2:, ..., 3] = 0.0                      # 2 of 4 events dead at k=3
+    gap = rollout_gap(truth * 1.10, truth * 1.01, truth, min_live_frac=0.5)
+    assert gap['live_frac'][3] == pytest.approx(0.5)
+    assert np.isfinite(gap['gap'][3])
+    assert gap['gap'][3] == pytest.approx(0.09, abs=1e-4)
+
+
+def test_rollout_gap_raises_when_everything_is_dead():
+    truth = np.zeros((2, C, X, Y, Z, 3), dtype=np.float32)
+    with pytest.raises(ValueError, match='past freeze-out'):
+        rollout_gap(truth, truth, truth)
+
+
+def test_rollout_gap_rejects_shape_mismatch():
+    roll, teach, truth = _gap_inputs()
+    with pytest.raises(ValueError, match='shape mismatch'):
+        rollout_gap(roll[..., :-1], teach, truth)
+
+
+def test_rollout_and_teacher_forcing_agree_at_the_first_step(traj):
+    """Step 0 sees the same real u_0 either way, so the two must coincide there.
+    A nonzero gap at k=0 means the driver is wrong, not that the model drifts."""
+    dev = torch.device('cpu')
+    model = _Drifting(0.05)
+    gap = rollout_gap(growing_prefix_rollout(model, traj, None, dev),
+                      teacher_forced(model, traj, None, dev),
+                      traj[..., 1:])
+    assert abs(gap['gap'][0]) < 1e-6
+    assert gap['gap'][-1] > gap['gap'][0]
