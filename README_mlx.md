@@ -44,9 +44,16 @@ This makes `import neuralop_mlx` available anywhere in the environment.
 ### 3. Verify
 
 ```bash
-python -m pytest tests/ -v
-# Expected: 57 passed
+python -m pytest tests/test_weight_transfer.py tests/test_layers_mlx.py \
+    tests/test_fno_model_mlx.py tests/test_training_mlx.py \
+    tests/test_compare_torch_mlx.py tests/test_causal_fno_4d_mlx.py \
+    tests/test_loglo_tau_eta_mlx.py tests/test_compare_causal_loglo_torch_mlx.py \
+    tests/test_workflow_model_mlx.py -v
+# Expected: 183 passed
 ```
+
+(`pytest tests/` collects the whole directory, which includes data-pipeline
+scripts that parse their own argv and abort collection. List the MLX files.)
 
 ---
 
@@ -277,6 +284,40 @@ MLX version — the MLX constructor will raise `TypeError`.
 | TFNO Tucker weights at very low rank (0.1) → MLX inference parity | `test_weight_transfer.py` | Passing |
 | TFNO Tucker weights → MLX gradient flow (no NaN) | `test_weight_transfer.py` | Passing |
 | TFNO Tucker checkpoint file round-trip | `test_weight_transfer.py` | Passing |
+| `CausalFNO4D` / `CausalFNO4DTauEta` forward, causality, prefix truncation, T-independence | `test_causal_fno_4d_mlx.py` | Passing (34) |
+| `LogLoTauEta` Markovian contract, η band, patch modes, HFP, gradient checkpointing | `test_loglo_tau_eta_mlx.py` | Passing (39) |
+| All three 4D models vs PyTorch, dense **and** Tucker source (rel < 1e-5) | `test_compare_causal_loglo_torch_mlx.py` | Passing (19); measured ~5e-7 |
+| MLX model factory: every `model_type` builds, forwards, absorbs `model(**sample)` | `test_workflow_model_mlx.py` | Passing (32) |
+| `tau_grid_origin` agrees with the torch factory across all windowing modes | `test_workflow_model_mlx.py` | Passing |
+| 4D models: one training step updates every parameter; checkpoint holds every parameter | `test_training_mlx.py` | Passing |
+
+### The 4D model family
+
+| Model | MLX file | Notes |
+|-------|----------|-------|
+| `CausalFNO4D` | `models/causal_fno_4d.py` | 3D spectral conv per τ + dilated **left-padded** Conv1d along τ. Causality is structural; `verify_causality()` is the guard. |
+| `CausalFNO4DTauEta` | `models/causal_fno_4d.py` | The above + 4 sinusoidal τ/η input channels and a per-block `TauBias`/`EtaBias` refresh. Accepts a per-sample `(B, T)` τ grid. |
+| `LogLoTauEta` | `models/loglo_tau_eta.py` | LOGLO trunk: global + per-patch local spectral branches + an HFP recurrent state. T is a pure batch axis unless `causal=True`. |
+
+All three are dense-weight: `factorization='tucker'` **raises** rather than being
+silently ignored. A *trained* Tucker checkpoint still transfers exactly — the
+loaders densify the factors — so this affects training from scratch only. At the
+production config (`hidden_channels=16`, `n_modes_spatial=(32,32,16)`,
+`patch_size=(16,16,8)`, `n_layers=7`) a dense `LogLoTauEta` carries ~17.5x the
+parameters of a `rank=0.05` torch one (~150 MB of weights, plus ~300 MB of AdamW
+state). Scale `hidden_channels` / `n_modes_spatial` down for MLX training runs.
+
+```python
+from neuralop_mlx import LogLoTauEta, load_loglo_from_torch
+
+model = LogLoTauEta(
+    in_channels=4, out_channels=4, hidden_channels=16,
+    n_modes_spatial=(32, 32, 16), patch_size=(16, 16, 8),
+    tau_min=0.58, dtau=0.1, eta_min=-5.0, deta=0.3125,
+)
+load_loglo_from_torch("best_model.pt", model)   # Tucker densified on the way in
+y = model(x)                                    # (B, 4, X, Y, Z, T) -> same
+```
 
 ---
 

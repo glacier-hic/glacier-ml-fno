@@ -90,10 +90,32 @@ def sinusoidal_eta_embedding(eta: mx.array, eta_max: float) -> mx.array:
     return mx.stack([mx.sin(math.pi * e), mx.cos(math.pi * e)], axis=-1)
 
 
+def to_tau_channel_layout(t: mx.array) -> mx.array:
+    """``(T, C)`` or ``(B, T, C)`` -> ``(1 | B, C, 1, 1, 1, T)``.
+
+    The batched form exists for per-sample window starts (Tier 2 of
+    ``PLAN_iterative_rollout.md`` §8 B'): once each sample in a batch is drawn at
+    its own τ, a single shared ``(T,)`` grid would label all but one of them
+    wrongly.  Both ranks are accepted so the same weights serve Tier 1 and
+    Tier 2 without a config-dependent code path.
+
+    Mirrors ``neuralop/layers/embeddings.py:427-442``.
+    """
+    if t.ndim == 2:                       # (T, C) — one grid for the whole batch
+        T, C = t.shape
+        return t.T.reshape(1, C, 1, 1, 1, T)
+    if t.ndim == 3:                       # (B, T, C) — per-sample grids
+        B, T, C = t.shape
+        return t.transpose(0, 2, 1).reshape(B, C, 1, 1, 1, T)
+    raise ValueError(
+        f"expected a (T, C) or (B, T, C) tau embedding, got shape {tuple(t.shape)}")
+
+
 class TauBias(nn.Module):
     """Per-FNO-block learned τ-embedding injection.
 
-    Projects (T, 2) → (1, C, 1, 1, 1, T) and adds it to (B, C, X, Y, Z, T).
+    Projects (T, 2) → (1, C, 1, 1, 1, T) — or (B, T, 2) → (B, C, 1, 1, 1, T) when
+    each sample carries its own τ grid — and adds it to (B, C, X, Y, Z, T).
 
     Parameters
     ----------
@@ -103,18 +125,16 @@ class TauBias(nn.Module):
     def __init__(self, channels: int):
         super().__init__()
         self.proj = nn.Linear(2, channels, bias=False)
+        # Matches torch ``nn.init.normal_(self.proj.weight, std=0.02)``
+        # (neuralop/layers/embeddings.py:459).
+        self.proj.weight = mx.random.normal(self.proj.weight.shape) * 0.02
 
     def __call__(self, x: mx.array, tau_emb: mx.array) -> mx.array:
         """
         x       : (B, C, X, Y, Z, T)
-        tau_emb : (T, 2)
+        tau_emb : (T, 2) or (B, T, 2)
         """
-        T = tau_emb.shape[0]
-        C = x.shape[1]
-        bias = self.proj(tau_emb)             # (T, C)
-        bias = bias.T                         # (C, T)
-        bias = bias.reshape(1, C, 1, 1, 1, T)
-        return x + bias
+        return x + to_tau_channel_layout(self.proj(tau_emb))
 
 
 class EtaBias(nn.Module):
@@ -122,6 +142,9 @@ class EtaBias(nn.Module):
 
     Projects (Z, 2) → (1, C, 1, 1, Z, 1) and adds it to (B, C, X, Y, Z, T).
 
+    η never moves with the rollout window, so only the ``(Z, 2)`` rank is
+    accepted — unlike :class:`TauBias`.
+
     Parameters
     ----------
     channels : int  hidden width of the FNO block
@@ -130,6 +153,9 @@ class EtaBias(nn.Module):
     def __init__(self, channels: int):
         super().__init__()
         self.proj = nn.Linear(2, channels, bias=False)
+        # Matches torch ``nn.init.normal_(self.proj.weight, std=0.02)``
+        # (neuralop/layers/embeddings.py:482).
+        self.proj.weight = mx.random.normal(self.proj.weight.shape) * 0.02
 
     def __call__(self, x: mx.array, eta_emb: mx.array) -> mx.array:
         """
@@ -137,8 +163,5 @@ class EtaBias(nn.Module):
         eta_emb : (Z, 2)
         """
         Z = eta_emb.shape[0]
-        C = x.shape[1]
-        bias = self.proj(eta_emb)             # (Z, C)
-        bias = bias.T                         # (C, Z)
-        bias = bias.reshape(1, C, 1, 1, Z, 1)
+        bias = self.proj(eta_emb).T.reshape(1, -1, 1, 1, Z, 1)
         return x + bias

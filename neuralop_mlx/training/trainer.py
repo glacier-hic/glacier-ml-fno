@@ -170,15 +170,15 @@ class Trainer:
         total_loss = 0.0
         n_batches = 0
 
-        def forward(model, batch_x, batch_y):
-            out = model(batch_x)
+        def forward(model, batch_x, batch_y, extras):
+            out = model(batch_x, **extras)
             return training_loss(out, batch_y)
 
         loss_and_grad = nn.value_and_grad(self.model, forward)
 
         for batch in train_loader:
-            batch_x, batch_y = self._prepare_batch(batch)
-            loss, grads = loss_and_grad(self.model, batch_x, batch_y)
+            batch_x, batch_y, extras = self._prepare_batch(batch)
+            loss, grads = loss_and_grad(self.model, batch_x, batch_y, extras)
             optimizer.update(self.model, grads)
             mx.eval(self.model.parameters(), optimizer.state)
 
@@ -207,27 +207,41 @@ class Trainer:
         total = 0.0
         n = 0
         for batch in loader:
-            batch_x, batch_y = self._prepare_batch(batch)
-            out = self.model(batch_x)
+            batch_x, batch_y, extras = self._prepare_batch(batch)
+            out = self.model(batch_x, **extras)
             loss = loss_fn(out, batch_y)
             mx.eval(loss)
             total += loss.item()
             n += 1
         return total / max(n, 1)
 
+    #: Batch keys forwarded to the model as keyword arguments, for models that
+    #: take a coordinate grid alongside x (CausalFNO4DTauEta, LogLoTauEta).  A
+    #: per-sample tau grid — what a Tier-2 random window start produces — arrives
+    #: this way; the torch Trainer achieves the same with ``model(**sample)``.
+    COORD_KEYS = ("tau", "eta")
+
     def _prepare_batch(self, batch):
-        """Extract (x, y) from a batch dict or tuple and convert to mx.array."""
+        """Extract (x, y, extras) from a batch dict or tuple, as mx.array.
+
+        ``extras`` holds any recognised coordinate keys and is empty for an
+        ordinary ``{"x", "y"}`` batch, so the plain FNO path is unchanged.
+        """
+        extras = {}
         if isinstance(batch, dict):
             x = batch["x"]
             y = batch["y"]
+            for key in self.COORD_KEYS:
+                if batch.get(key) is not None:
+                    extras[key] = self._as_array(batch[key])
         else:
             x, y = batch[0], batch[1]
 
-        if not isinstance(x, mx.array):
-            import numpy as np
-            x = mx.array(np.asarray(x, dtype=np.float32))
-        if not isinstance(y, mx.array):
-            import numpy as np
-            y = mx.array(np.asarray(y, dtype=np.float32))
+        return self._as_array(x), self._as_array(y), extras
 
-        return x, y
+    @staticmethod
+    def _as_array(v):
+        if isinstance(v, mx.array):
+            return v
+        import numpy as np
+        return mx.array(np.asarray(v, dtype=np.float32))
