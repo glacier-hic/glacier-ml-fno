@@ -74,6 +74,11 @@ def load_from_torch(source, mlx_model, map_location="cpu"):
         mlx_conv = mlx_model.fno_blocks.convs[i]
 
         w = _get_complex_weight(state_dict, prefix)
+        if tuple(w.shape) != tuple(mlx_conv.weight_r.shape):
+            raise ValueError(
+                f"spectral weight shape mismatch at '{prefix}': MLX expects "
+                f"{tuple(mlx_conv.weight_r.shape)}, torch supplied "
+                f"{tuple(w.shape)} — n_modes or channels differ.")
         mlx_conv.weight_r = mx.array(w.real.astype(np.float32))
         mlx_conv.weight_i = mx.array(w.imag.astype(np.float32))
 
@@ -97,7 +102,7 @@ def load_from_torch(source, mlx_model, map_location="cpu"):
             w_np = w.numpy().astype(np.float32)
             if w_np.ndim == 3:          # (out, in, 1) → (out, in)
                 w_np = w_np[:, :, 0]
-            mlx_skip.linear.weight = mx.array(w_np)
+            _assign(mlx_skip.linear, "weight", w_np)
 
     # --- channel MLP layers ---
     if mlx_model.fno_blocks.channel_mlps is not None:
@@ -118,7 +123,8 @@ def load_from_torch(source, mlx_model, map_location="cpu"):
             ])
             if w is not None:
                 # PT shape: (1, C, 1, ..., 1) → flatten to (C,)
-                mlx_skip.alpha = mx.array(w.numpy().astype(np.float32).reshape(-1))
+                _assign(mlx_skip, "alpha",
+                        w.numpy().astype(np.float32).reshape(-1))
 
     # --- lifting MLP ---
     _transfer_channel_mlp_weights(state_dict, "lifting", mlx_model.lifting)
@@ -165,12 +171,11 @@ def _assign(module, attr: str, value_np, strict: bool = True):
     happily and the model runs, and is wrong.
 
     ``strict=False`` restores the historical permissive behaviour, where the
-    assignment simply replaces the attribute.  The stock ``FNO`` path needs it:
-    ``neuralop_mlx/models/fno.py:106`` sizes the projection MLP as
-    ``out_channels * projection_channel_ratio`` where torch uses
-    ``projection_channel_ratio * hidden_channels``
-    (``neuralop/models/fno.py:222``), so a transfer legitimately reshapes the
-    MLX projection to torch's width.  New loaders pass ``strict=True``.
+    assignment simply replaces the attribute and MLX ``nn.Linear`` silently
+    adopts the new shape.  That is how a projection-width divergence between the
+    two ``FNO`` implementations went unnoticed: every transfer quietly rebuilt
+    the MLX head to torch's width, so no test ever observed the mismatch.  Leave
+    it at the default.
     """
     current = getattr(module, attr, None)
     arr = mx.array(value_np)
@@ -266,7 +271,7 @@ def _get_complex_weight(state_dict: dict, prefix: str) -> np.ndarray:
 
 
 def _transfer_channel_mlp_weights(state_dict: dict, pt_prefix: str, mlx_mlp,
-                                  index_map=None, seen=None, strict=False):
+                                  index_map=None, seen=None, strict=True):
     """Copy ChannelMLP weights: Conv1d (out, in, 1) → Linear (out, in).
 
     ``index_map`` maps the MLX ``fcs`` index to the torch index.  The stock FNO

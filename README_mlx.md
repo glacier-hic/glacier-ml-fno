@@ -49,7 +49,7 @@ python -m pytest tests/test_weight_transfer.py tests/test_layers_mlx.py \
     tests/test_compare_torch_mlx.py tests/test_causal_fno_4d_mlx.py \
     tests/test_loglo_tau_eta_mlx.py tests/test_compare_causal_loglo_torch_mlx.py \
     tests/test_workflow_model_mlx.py -v
-# Expected: 183 passed
+# Expected: 193 passed
 ```
 
 (`pytest tests/` collects the whole directory, which includes data-pipeline
@@ -242,6 +242,30 @@ Values can be numpy arrays or `mx.array`; the Trainer converts numpy to
 | `model.state_dict()` / `torch.save` | `trainer.checkpoint(...)` | MLX saves safetensors |
 | loading a `.pt` / `.pth` checkpoint | `load_from_torch(path, mlx_model)` | automatic layout conversion |
 
+### `projection_channel_ratio` changed meaning (bug fix)
+
+The MLX `FNO` used to size its projection MLP as
+`out_channels * projection_channel_ratio`; PyTorch uses
+`projection_channel_ratio * hidden_channels`. At `hidden=32, out=4, ratio=2` that
+built a `32 -> 8 -> 4` head where PyTorch builds `32 -> 64 -> 4`.
+
+It is now `hidden_channels * projection_channel_ratio`, matching PyTorch. Transfers
+and checkpoint loads were never affected — they overwrote the projection weights
+with PyTorch's, and MLX `nn.Linear` adopts the shape of whatever array it is given
+— so this only changes models **trained from scratch in MLX**, which now have the
+wider (correct) head.
+
+To rebuild a model the way a pre-fix version of this file did — for example to
+load an MLX-native checkpoint trained back then — pass the width explicitly:
+
+```python
+FNO(..., hidden_channels=32, out_channels=4, projection_channel_ratio=2,
+    projection_channels=round(4 * 2))   # the old 32 -> 8 -> 4 head
+```
+
+`lifting_channel_ratio` was already correct; it now uses `int()` rather than
+`round()` so fractional ratios match PyTorch exactly too.
+
 ### Constructor arguments present in PyTorch FNO but not in MLX FNO
 
 These PyTorch-only features are **not implemented** (all default to their
@@ -290,6 +314,9 @@ MLX version — the MLX constructor will raise `TypeError`.
 | MLX model factory: every `model_type` builds, forwards, absorbs `model(**sample)` | `test_workflow_model_mlx.py` | Passing (32) |
 | `tau_grid_origin` agrees with the torch factory across all windowing modes | `test_workflow_model_mlx.py` | Passing |
 | 4D models: one training step updates every parameter; checkpoint holds every parameter | `test_training_mlx.py` | Passing |
+| MLX FNO lifting/projection widths equal PyTorch's, asserted on the constructed model | `test_weight_transfer.py` | Passing (10) |
+| A transfer copies weights without reshaping the target model | `test_weight_transfer.py` | Passing |
+| A mismatched architecture raises instead of transferring partially | `test_weight_transfer.py` | Passing |
 
 ### The 4D model family
 

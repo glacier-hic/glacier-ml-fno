@@ -319,6 +319,30 @@ now takes `init_std="mlx"` (the historical default, unchanged for existing
 models/checkpoints) or `init_std="torch"`. All three 4D models default to
 `"torch"`.
 
+### 3k. A permissive weight transfer can hide an architecture divergence
+
+MLX `nn.Linear` takes its shape from its `weight` array, so assigning a
+differently-shaped array **silently rebuilds the layer**. `model.update()` behaves
+the same way. A transfer written as `layer.weight = mx.array(w)` therefore repairs
+a shape mismatch instead of reporting one.
+
+That is how `models/fno.py` sized its projection MLP as
+`out_channels * projection_channel_ratio` while torch uses
+`projection_channel_ratio * hidden_channels` — at the hydro config a 32->8->4 head
+against torch's 32->64->4 — without a single test failing: every transfer quietly
+made the MLX model torch-shaped, checkpoint loads did the same, and the native
+tests only assert output shape, which holds at any projection width. Only training
+an MLX model from scratch saw the narrow head.
+
+Both are fixed: the formula matches torch, and `weight_transfer._assign` asserts
+shapes by default (`strict=True`) so a genuine mismatch raises instead of being
+absorbed. `tests/test_weight_transfer.py::TestProjectionWidthParity` asserts the
+architecture **directly**, not through a transfer — that is the only way this
+class of divergence is observable.
+
+**Rule: never verify an architecture through a weight transfer.** Compare
+constructed shapes.
+
 ---
 
 ## 4. FNOBlocks activation order — critical correctness detail
