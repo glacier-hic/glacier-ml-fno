@@ -75,7 +75,7 @@ test_batch_sizes: [2]
 
 loader:
   num_workers: 2   # trim prefetch buffers; unified memory is shared with the GPU
-  prefetch_factor: 2
+  prefetch_factor: 1
 
 lr: 8.0e-3
 weight_decay: 1.0e-4
