@@ -158,3 +158,86 @@ class TestLosses:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+# ---------------------------------------------------------------------------
+# End-to-end training for the 4D models (CausalFNO4D*, LogLoTauEta)
+# ---------------------------------------------------------------------------
+
+class Test4DModelTraining:
+    """One real training step per model, plus a checkpoint round-trip.
+
+    The checkpoint key-count assertion is the test that would have caught the
+    ``self._fno`` bug: MLX's ``parameters()`` silently omits underscore-prefixed
+    submodule attributes, so a model can train "successfully" while most of it
+    never updates and never reaches the checkpoint file.
+    """
+
+    GRID = dict(tau_min=0.58, dtau=0.1, eta_min=-5.0, deta=0.3125)
+    SHAPE = (2, 4, 16, 16, 8, 5)
+
+    def _models(self):
+        import mlx.core as mx  # noqa: F401
+        from neuralop_mlx.models import (CausalFNO4D, CausalFNO4DTauEta,
+                                         FNOTauEta, LogLoTauEta)
+        return {
+            "CausalFNO4D": CausalFNO4D(4, 4, 8, (4, 4, 3), n_layers=2),
+            "CausalFNO4DTauEta": CausalFNO4DTauEta(4, 4, 8, (4, 4, 3), n_layers=2,
+                                                   **self.GRID),
+            "FNOTauEta": FNOTauEta(4, 4, 8, (4, 4, 3, 2), n_layers=2, **self.GRID),
+            "LogLoTauEta": LogLoTauEta(4, 4, 8, (8, 8, 7), patch_size=(8, 8, 4),
+                                       n_layers=2, **self.GRID),
+        }
+
+    def test_one_training_step_updates_every_parameter(self):
+        import mlx.core as mx
+        import mlx.nn as nn
+        from mlx.utils import tree_flatten
+        from neuralop_mlx import AdamW, LpLoss
+
+        for name, model in self._models().items():
+            before = {k: mx.array(v) for k, v in tree_flatten(model.parameters())}
+            opt = AdamW(lr=1e-2)
+            loss_fn = LpLoss(d=4)
+            x = mx.random.normal(self.SHAPE)
+            y = mx.random.normal(self.SHAPE)
+
+            def fwd(m):
+                return loss_fn(m(x), y)
+
+            loss, grads = nn.value_and_grad(model, fwd)(model)
+            opt.update(model, grads)
+            mx.eval(model.parameters(), opt.state)
+
+            after = dict(tree_flatten(model.parameters()))
+            assert bool(mx.isfinite(loss)), f"{name}: non-finite loss"
+            unchanged = [k for k in before
+                         if float(mx.max(mx.abs(after[k] - before[k]))) == 0.0]
+            assert not unchanged, f"{name}: parameters never updated: {unchanged}"
+
+    def test_checkpoint_round_trip_preserves_every_parameter(self, tmp_path):
+        import mlx.core as mx
+        from mlx.utils import tree_flatten
+        from neuralop_mlx import Trainer
+
+        for name, model in self._models().items():
+            n_params = len(tree_flatten(model.parameters()))
+            trainer = Trainer(model=model, n_epochs=1, verbose=False)
+            trainer.checkpoint(str(tmp_path), name=name)
+
+            saved = mx.load(str(tmp_path / f"{name}.safetensors"))
+            # _tau_max / _eta_max are scalar sidecars, not parameters.
+            n_saved = len([k for k in saved if not k.startswith("_")])
+            assert n_saved == n_params, (
+                f"{name}: checkpoint holds {n_saved} tensors but the model has "
+                f"{n_params} parameters — part of the model is invisible to "
+                f"parameters(), most likely an underscore-prefixed submodule.")
+
+            model.train(False)
+            x = mx.random.normal(self.SHAPE)
+            before = model(x)
+            mx.eval(before)
+            trainer.load_checkpoint(str(tmp_path), name=name)
+            after = model(x)
+            mx.eval(after)
+            assert float(mx.max(mx.abs(before - after))) < 1e-6, name

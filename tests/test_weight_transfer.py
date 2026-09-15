@@ -10,6 +10,8 @@ import sys
 import tempfile
 
 import numpy as np
+from pathlib import Path
+
 import pytest
 
 try:
@@ -29,7 +31,10 @@ requires_both = pytest.mark.skipif(
     reason="Both PyTorch and MLX must be installed",
 )
 
-NEURALOP_PATH = "/Users/du8478/FNO2Mlx/neuraloperator-4d-2.0.0"
+# Resolved from this file's location; the previous absolute path named the
+# repo's former directory (FNO2Mlx) and only worked because `neuralop` also
+# resolved from the install.
+NEURALOP_PATH = str(Path(__file__).resolve().parent.parent / "neuraloperator-4d-2.0.0")
 
 
 def _make_pt(n_modes, n_layers=2, hidden=8):
@@ -426,6 +431,91 @@ class TestErrorHandling:
                 pass  # acceptable: clear failure is better than silent wrong weights
         finally:
             os.unlink(path)
+
+
+@requires_both
+class TestProjectionWidthParity:
+    """The MLX FNO must size its projection MLP the way torch does.
+
+    This package used ``out_channels * projection_channel_ratio`` where torch uses
+    ``projection_channel_ratio * hidden_channels``. At the hydro config
+    (hidden=32, out=4, ratio=2) that is a 32->8->4 head against torch's
+    32->64->4 — an 8x narrower output head.
+
+    Nothing caught it, because ``load_from_torch`` assigns torch's array straight
+    onto the attribute and MLX ``nn.Linear`` takes its shape from the weight: every
+    transferred model silently became torch-shaped, and the MLX-native tests only
+    assert output shape, which holds at any projection width. The gap was visible
+    only when training an MLX FNO from scratch — one of the two things this port
+    exists for.
+
+    So these tests assert the architecture directly, not through a transfer.
+    """
+
+    @staticmethod
+    def _pair(**kw):
+        """Build a matched (torch, mlx) FNO pair from the same kwargs."""
+        sys.path.insert(0, NEURALOP_PATH)
+        from neuralop.models import FNO as TorchFNO
+        from neuralop_mlx.models import FNO as MlxFNO
+        n_modes = kw.pop("n_modes")
+        return (TorchFNO(n_modes=tuple(n_modes), **kw),
+                MlxFNO(n_modes=list(n_modes), **kw))
+
+    @staticmethod
+    def _mlx(**kw):
+        from neuralop_mlx.models import FNO as MlxFNO
+        kw["n_modes"] = list(kw["n_modes"])
+        return MlxFNO(**kw)
+
+    @pytest.mark.parametrize("hidden,out,ratio", [
+        (32, 4, 2),        # the repo's production hydro config
+        (8, 1, 2),
+        (16, 16, 2),       # the case where the two formulas coincide
+        (32, 4, 1),
+    ])
+    def test_projection_channels_match_torch(self, hidden, out, ratio):
+        t, m = self._pair(n_modes=(8, 8), n_layers=1, in_channels=3,
+                          out_channels=out, hidden_channels=hidden,
+                          projection_channel_ratio=ratio)
+        assert m.projection_channels == t.projection_channels
+        for tf, mf in zip(t.projection.fcs, m.projection.fcs):
+            assert tuple(tf.weight.shape)[:2] == tuple(mf.weight.shape)
+
+    @pytest.mark.parametrize("hidden,ratio", [(32, 2), (8, 2), (33, 1.5)])
+    def test_lifting_channels_match_torch(self, hidden, ratio):
+        t, m = self._pair(n_modes=(8, 8), n_layers=1, in_channels=3,
+                          out_channels=3, hidden_channels=hidden,
+                          lifting_channel_ratio=ratio)
+        for tf, mf in zip(t.lifting.fcs, m.lifting.fcs):
+            assert tuple(tf.weight.shape)[:2] == tuple(mf.weight.shape)
+
+    def test_transfer_does_not_reshape_the_model(self):
+        """A transfer must copy weights, not silently rebuild the architecture."""
+        t, m = self._pair(n_modes=(8, 8, 8, 8), n_layers=2, in_channels=4,
+                          out_channels=4, hidden_channels=32,
+                          projection_channel_ratio=2)
+        from neuralop_mlx.weight_transfer import load_from_torch
+        before = [f.weight.shape for f in m.projection.fcs]
+        load_from_torch(t, m)
+        assert [f.weight.shape for f in m.projection.fcs] == before
+
+    def test_projection_channels_override_reproduces_the_old_width(self):
+        """Escape hatch for an MLX-native checkpoint trained before the fix."""
+        m = self._mlx(n_modes=(8, 8), n_layers=1, in_channels=3, out_channels=4,
+                      hidden_channels=32, projection_channel_ratio=2,
+                      projection_channels=round(4 * 2))
+        assert m.projection_channels == 8
+        assert m.projection.fcs[0].weight.shape == (8, 32)
+
+    def test_mismatched_architecture_raises_instead_of_transferring_partially(self):
+        t, _ = self._pair(n_modes=(8, 8), in_channels=3, out_channels=1,
+                          hidden_channels=32, n_layers=1)
+        m = self._mlx(n_modes=(8, 8), in_channels=3, out_channels=1,
+                      hidden_channels=16, n_layers=1)
+        from neuralop_mlx.weight_transfer import load_from_torch
+        with pytest.raises(ValueError, match="mismatch"):
+            load_from_torch(t, m)
 
 
 if __name__ == "__main__":

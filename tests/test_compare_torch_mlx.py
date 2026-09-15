@@ -10,6 +10,8 @@ Requires both `torch` and `mlx` in the same environment.
 """
 
 import math
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -25,6 +27,11 @@ try:
     MLX_AVAILABLE = True
 except ImportError:
     MLX_AVAILABLE = False
+
+# Resolved from this file's location: the old absolute path pointed at the
+# repo's former name (FNO2Mlx) and only worked by accident, because `neuralop`
+# also resolved from the install.
+_NEURALOP_PATH = Path(__file__).resolve().parent.parent / "neuraloperator-4d-2.0.0"
 
 requires_both = pytest.mark.skipif(
     not (TORCH_AVAILABLE and MLX_AVAILABLE),
@@ -87,7 +94,7 @@ def build_matching_models(n_modes, hidden_channels=8, n_layers=2):
     Returns (pt_model, mlx_model, input_numpy).
     """
     import sys
-    sys.path.insert(0, '/Users/du8478/FNO2Mlx/neuraloperator-4d-2.0.0')
+    sys.path.insert(0, str(_NEURALOP_PATH))
     from neuralop.models import FNO as TorchFNO
 
     from neuralop_mlx.models import FNO as MlxFNO
@@ -168,7 +175,7 @@ class TestSpectralConvComparison:
 
         sys_path_backup = __import__('sys').path[:]
         import sys
-        sys.path.insert(0, '/Users/du8478/FNO2Mlx/neuraloperator-4d-2.0.0')
+        sys.path.insert(0, str(_NEURALOP_PATH))
         from neuralop.layers.spectral_convolution import SpectralConv
 
         n_modes = (4, 4)
