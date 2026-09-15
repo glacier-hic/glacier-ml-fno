@@ -521,3 +521,57 @@ def test_branches_off_is_still_markovian():
         for k in range(T):
             assert torch.allclose(full[..., k:k + 1], m(x[..., k:k + 1], tau=tau[k:k + 1]),
                                   atol=1e-5)
+
+
+# ---------------------------------------------------------------------------
+# branch_sum — the residual-scale defect the 2x2 exposed
+# ---------------------------------------------------------------------------
+def _out_std(n_layers=7, **kw):
+    torch.manual_seed(0)
+    m = _model(n_layers=n_layers, **kw).eval()
+    with torch.no_grad():
+        return m(torch.randn(B, C, X, Y, Z, T)).std().item()
+
+
+def test_summing_branches_blows_up_the_residual_stream():
+    """The caller adds the block output to a residual stream, so an unnormalised
+    sum makes the increment scale with the branch COUNT and compound over depth.
+    This is why cell C of the 2x2 started at ~100x cell A's loss and could not be
+    compared with it at a shared learning rate."""
+    one = _out_std(use_local_branch=False, use_hfp_branch=False, branch_sum='sum')
+    three = _out_std(use_local_branch=True, use_hfp_branch=True, branch_sum='sum')
+    assert three > 5 * one, f'expected a large blow-up, got {one:.1f} -> {three:.1f}'
+
+
+def test_mean_brings_the_cells_into_one_regime():
+    one = _out_std(use_local_branch=False, use_hfp_branch=False)
+    three = _out_std(use_local_branch=True, use_hfp_branch=True)
+    assert 0.05 < three / one < 5, f'cells still mismatched: {one:.1f} vs {three:.1f}'
+
+
+def test_mean_is_the_identity_for_a_single_branch():
+    """So cells A and B — and any checkpoint trained before this existed — are
+    numerically unaffected by the default change."""
+    torch.manual_seed(0)
+    a = _model(use_local_branch=False, use_hfp_branch=False, branch_sum='mean').eval()
+    torch.manual_seed(0)
+    b = _model(use_local_branch=False, use_hfp_branch=False, branch_sum='sum').eval()
+    x = torch.randn(B, C, X, Y, Z, T)
+    with torch.no_grad():
+        assert torch.allclose(a(x), b(x), atol=1e-7)
+
+
+def test_branch_sum_is_validated():
+    with pytest.raises(ValueError, match="'mean' or 'sum'"):
+        _model(branch_sum='average')
+
+
+def test_branch_sum_round_trips_through_a_checkpoint(tmp_path):
+    torch.manual_seed(0)
+    m = _model(branch_sum='sum').eval()
+    m.save_checkpoint(tmp_path, 'bs')
+    back = LogLoTauEta.from_checkpoint(tmp_path, 'bs').eval()
+    assert back.branch_sum == 'sum'
+    x = torch.randn(B, C, X, Y, Z, T)
+    with torch.no_grad():
+        assert torch.allclose(m(x), back(x), atol=1e-6)

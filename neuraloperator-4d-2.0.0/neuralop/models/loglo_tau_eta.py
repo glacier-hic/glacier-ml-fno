@@ -256,12 +256,15 @@ class LogLoBlock(nn.Module):
 
     def __init__(self, channels, n_modes_global, patch_size, n_modes_local,
                  factorization='tucker', rank=0.05,
-                 use_local_branch=True, use_hfp_branch=True):
+                 use_local_branch=True, use_hfp_branch=True, branch_sum='mean'):
         super().__init__()
         C = channels
         self.patch_size = tuple(patch_size)
         self.use_local_branch = bool(use_local_branch)
         self.use_hfp_branch = bool(use_hfp_branch)
+        if branch_sum not in ('mean', 'sum'):
+            raise ValueError(f"branch_sum must be 'mean' or 'sum', got {branch_sum!r}")
+        self.branch_sum = branch_sum
 
         self.global_conv = SpectralConv(
             in_channels=C, out_channels=C, n_modes=tuple(n_modes_global),
@@ -289,19 +292,31 @@ class LogLoBlock(nn.Module):
         y_global = F.gelu(self.global_conv(z_bt) + self.global_skip(z_bt))
         y_global = self.global_mlp(y_global) + self.global_gate(z_bt)
 
-        z_new = y_global
+        branches = [y_global]
         if self.use_local_branch:
             patches, counts = _split_patches(z_bt, self.patch_size)
             y_patches = F.gelu(self.local_conv(patches) + self.local_skip(patches))
             y_local = _merge_patches(y_patches, z_bt.shape[0], z_bt.shape[2:],
                                      self.patch_size, counts)
-            z_new = z_new + self.local_mlp(y_local) + self.local_gate(z_bt)
+            branches.append(self.local_mlp(y_local) + self.local_gate(z_bt))
 
         # z_prime is passed through unchanged when the HFP branch is off, so the
         # caller's loop needs no special case.
         y_hfp = self.hfp_mlp(z_prime_bt) if self.use_hfp_branch else z_prime_bt
         if self.use_hfp_branch:
-            z_new = z_new + y_hfp
+            branches.append(y_hfp)
+
+        z_new = sum(branches)
+        if self.branch_sum == 'mean' and len(branches) > 1:
+            # Average, not sum.  The caller adds z_new to a residual stream, so an
+            # unnormalised sum makes the per-block increment scale with the NUMBER
+            # of branches, and that compounds over n_layers: measured output std
+            # at init with n_layers=7 is 28.7 for the global branch alone against
+            # 657 with all three -- 23x, which is why the three-branch cells
+            # started at ~100x the loss and could not be compared with the others
+            # at a shared learning rate.  Exactly the identity when only the
+            # global branch is active, so single-branch runs are unaffected.
+            z_new = z_new / len(branches)
         if apply_activation:
             # The paper skips the non-linearity on the last Fourier layer
             # (arXiv:2504.04260 §2 footnote 1).
@@ -363,6 +378,17 @@ class LogLoTauEta(BaseModel, name="LogLoTauEta"):
         ``PLAN_LogLo_CNO.md`` §5a calls "branches off", and what lets all four
         cells of that experiment run inside one class rather than approximating
         cell B with a different model.
+    branch_sum : {'mean', 'sum'}
+        How the three branches combine before entering the residual stream.
+        ``'mean'`` (default) averages them; ``'sum'`` is the paper's Eq. 2 and the
+        draft's behaviour.  The sum is a defect at depth: the caller adds the
+        result to a residual stream, so an unnormalised sum makes the increment
+        scale with the branch count and compound over ``n_layers``.  Measured at
+        ``n_layers=7``: output std at init 28.7 with the global branch alone
+        against 657 with all three.  The three-branch cells then start ~100x worse
+        in loss and cannot be compared with the others at a shared learning rate.
+        ``'mean'`` is exactly the identity when only the global branch is active.
+        See ``PLAN_LogLo_CNO_deviations.md`` D5.
     use_delta_tau : bool
         Add 2 channels embedding the local Δτ.  A **constructor** kwarg, not a
         forward one: it changes the lift width and therefore the state dict.
@@ -403,6 +429,7 @@ class LogLoTauEta(BaseModel, name="LogLoTauEta"):
         use_delta_tau: bool = False,
         use_local_branch: bool = True,
         use_hfp_branch: bool = True,
+        branch_sum: str = 'mean',
         hfp_pool: int = 4,
         hfp_noise_alpha: float = 0.025,
         use_checkpoint: bool = False,
@@ -452,6 +479,7 @@ class LogLoTauEta(BaseModel, name="LogLoTauEta"):
         self.use_delta_tau = bool(use_delta_tau)
         self.use_local_branch = bool(use_local_branch)
         self.use_hfp_branch = bool(use_hfp_branch)
+        self.branch_sum = branch_sum
         self.hfp_noise_alpha = float(hfp_noise_alpha)
         self.use_checkpoint = bool(use_checkpoint)
         self.local_branch = local_branch
@@ -469,7 +497,8 @@ class LogLoTauEta(BaseModel, name="LogLoTauEta"):
             LogLoBlock(C, n_modes_spatial, patch_size, n_modes_local,
                        factorization=factorization, rank=rank,
                        use_local_branch=self.use_local_branch,
-                       use_hfp_branch=self.use_hfp_branch)
+                       use_hfp_branch=self.use_hfp_branch,
+                       branch_sum=branch_sum)
             for _ in range(n_layers)
         ])
         self.tau_biases = nn.ModuleList([TauBias(C) for _ in range(n_layers)])

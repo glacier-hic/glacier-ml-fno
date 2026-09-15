@@ -56,6 +56,14 @@ loglo_tau_eta:
   use_hfp_branch: true
   tau_max: 12.4
   eta_max: 4.0
+  # Cell D is the memory-heaviest of the four: 44.9 GB peak activations at this
+  # grid, which killed the first attempt on a 121 GB unified-memory machine
+  # shared with the DataLoader.  Gradient checkpointing brings it to 13.9 GB for
+  # +31% time (6.41 -> 8.40 s/sample).  It recomputes activations rather than
+  # storing them, so the weights, the architecture and the result are unchanged
+  # — this is a compute-only difference from cells A/B/C, and it is disabled at
+  # eval, so inference is untouched.
+  use_checkpoint: true
 
 n_epochs: 40
 batch_size: 1
@@ -66,7 +74,7 @@ eval_interval: 2
 test_batch_sizes: [2]
 
 loader:
-  num_workers: 4
+  num_workers: 2   # trim prefetch buffers; unified memory is shared with the GPU
   prefetch_factor: 2
 
 lr: 8.0e-3

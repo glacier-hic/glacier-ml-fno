@@ -146,6 +146,59 @@ there too.
 
 ---
 
+## D5 — the three branches must be averaged, not summed
+
+Found by running the §5a 2x2, and it invalidated the first attempt at cells C
+and D.
+
+Eq. 2 of the paper, the draft, and this port up to now all **sum** the global,
+local and HFP branches.  The caller then adds that sum to a residual stream
+(`z = z + blk(z)`), so the per-block increment scales with the **number of
+branches** — and that compounds over `n_layers`.  Per-branch output is fine
+(global 1.10, local 1.25, HFP 1.02 for a unit hidden state); it is the
+accumulation that is not.
+
+Measured output std at initialisation, `n_layers=7`, production grid:
+
+| | global only | all three |
+|---|---|---|
+| 16x16x8 toy grid | 28.7 | **657** |
+| 64x64x32 production | 27.9 | **657** |
+
+23x.  The consequence in the experiment: cell C opened at **train loss 461.4**
+against cell A's 12.95 and cell B's 3.79, recovered to 3.11, and **finished worse
+than cell A** (2.22).  Read naively that says "LOGLO hurts".  It does not say
+that — at a shared `lr: 8e-3` the three-branch cells were never solving the same
+optimisation problem, so `C - A` and the interaction `(D-C)-(B-A)` were both
+confounded by initialisation scale rather than by architecture.
+
+**Fix: `branch_sum='mean'`, now the default.**  Averaging the active branches
+makes the residual increment independent of how many are switched on.  Measured
+after: production output std 657 -> **4.98**, against the global-only 27.9 — the
+same regime, where before it was 23x away.  `'sum'` remains available to
+reproduce the paper's Eq. 2 exactly.
+
+Two properties that make this safe:
+
+* **It is exactly the identity when only the global branch is active**, so cells A
+  and B — and any checkpoint trained before the option existed — are numerically
+  unaffected.  Cell A's checkpoint reloads with `branch_sum='mean'` and produces
+  identical output.  Their 2.5 h of compute stands; only C and D were re-run.
+* It changes no parameter count, so the factorial stays clean
+  (`B-A = D-C = 3,696`, `C-A = D-B = 151,662`).
+
+**This is a defect in the port worth fixing independently of the experiment.** An
+output standard deviation of 657 at initialisation is not a healthy starting
+point for any training run, whatever it is being compared against.
+
+Open question for the upstream design: the paper reports LOGLO at shallower
+depth, where the un-normalised sum compounds less.  Whether `mean` is the right
+normalisation or whether the branches want individual learnable gates (zero-init,
+as in deep residual practice) is untested here; `mean` was chosen because it is
+the minimal change that makes the 2x2 interpretable.
+
+---
+
 ## Results — step 0c, the trunk reference (run 2026-09-15)
 
 `config_baseline_causal_tau_eta.yaml` against `config_baseline_none.yaml`: same
