@@ -118,7 +118,7 @@ passed via `--config`).
 | `batch_size` | `1` | events per mini-batch |
 | `train_ratio` | `0.8` | fraction of events used for training |
 | `hidden_channels` | `16` | FNO channel width |
-| `n_modes` | `[32,32,16,16]` | Fourier modes per spatial/time dimension `[x, y, η, τ]`; for `causal_fno4d*` only the first 3 entries are used |
+| `n_modes` | `[32,32,16,16]` | Fourier modes per spatial/time dimension `[x, y, η, τ]`. One key shared by every `model_type`: `fno` uses all four, `causal_fno4d*` and `loglo_tau_eta` only the first three (τ leaves the spectral domain, so the 4th is inert for them). Keeping the 4th lets you switch `model_type` without editing this key — what keeps an `fno`-vs-LOGLO A/B controlled. A 3-entry list builds an identical causal/LOGLO model, but `FNO` accepts three entries and silently becomes a 3D operator, so don't drop it if you may switch back |
 | `model_type` | `fno` | architecture: `fno` (default) \| `causal_fno4d` \| `causal_fno4d_tau_eta` \| `loglo_tau_eta` — see [Causal FNO](#causal-fno--causalfno4d--causalfno4dtaueta) and [LOGLO trunk](#loglo-trunk--loglotaueta) in README.md |
 | `causal_fno4d` | _(map)_ | extra kwargs for `CausalFNO4D` / `CausalFNO4DTauEta` when `model_type` is `causal_fno4d*`; see config.yaml comments for available keys |
 | `loglo_tau_eta` | _(map)_ | extra kwargs for `LogLoTauEta` (`patch_size`, `n_layers`, `causal`, `n_modes_spatial`, …). `n_modes_spatial` defaults to the first three entries of `n_modes`, which already resolves the same η band as the 4D `fno` — the rfft halving removes redundancy, not resolution |

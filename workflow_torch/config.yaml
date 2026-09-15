@@ -86,7 +86,17 @@ tauslice: [null, null]    # full tau range
 # --- model -----------------------------------------------------------------
 model_type: fno           # fno | causal_fno4d | causal_fno4d_tau_eta | loglo_tau_eta
 hidden_channels: 16
-n_modes: [32, 32, 16, 16] # [x, y, eta, tau]; causal_* and loglo use the first 3
+n_modes: [32, 32, 16, 16] # [x, y, eta, tau] -- ONE key shared by every model_type.
+                          # `fno` uses all four (tau is in the spectral domain).
+                          # `causal_fno4d*` and `loglo_tau_eta` use only the first
+                          # three: tau leaves the spectral domain entirely, so the
+                          # 4th entry is inert for them.  It is kept so you can
+                          # switch model_type without editing this key -- which is
+                          # what an fno-vs-LOGLO A/B needs, since two separate mode
+                          # keys could drift apart and silently decontrol it.
+                          # A 3-entry list gives a bit-identical causal/loglo model,
+                          # but note FNO ACCEPTS three entries and silently becomes a
+                          # 3D operator, so do not drop the 4th if you may switch back.
 #causal_fno4d:            # extra kwargs for the causal variants
 #  n_layers: 7
 #  tau_max: 12.4          # causal_fno4d_tau_eta only

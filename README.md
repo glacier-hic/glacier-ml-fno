@@ -1376,7 +1376,12 @@ band instead of matching it. See `PLAN_LogLo_CNO_deviations.md`.
 ```yaml
 model_type: loglo_tau_eta
 hidden_channels: 16
-n_modes: [32, 32, 16, 16]     # first 3 entries used; same eta band as the 4D fno
+n_modes: [32, 32, 16, 16]     # one key shared with model_type: fno.  LOGLO reads
+                              # only the first 3 -- tau is not in its spectral
+                              # domain, so the 4th is inert -- and those 3 already
+                              # resolve the same eta band as the 4D fno.  Keeping
+                              # the 4th lets you flip model_type without editing
+                              # this, which is what keeps the A/B controlled.
 loglo_tau_eta:
   patch_size: [16, 16, 8]
   n_layers: 7
