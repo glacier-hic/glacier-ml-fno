@@ -1450,6 +1450,34 @@ ever saw a *constant* input field, so handing it a predicted `u_k` is out of
 distribution. An `autoregressive`-trained model cannot do the one-shot jump, for
 the mirror-image reason.
 
+### The model cannot tell you which mode it is in
+
+This is a warning, not a reassurance. There is **no branch on the windowing mode
+anywhere in the model code** — no layer added or removed, no parameter changed,
+identical shapes and identical state-dict keys. The mode reaches the model
+through two *inputs* only: the values sitting in `x`, and the τ numbers handed to
+the embedding. (For `fno` and `causal_fno4d`, which carry no coordinate
+embedding, literally nothing differs. For `FNOTauEta`, `CausalFNO4DTauEta` and
+`LogLoTauEta` one scalar of grid metadata — `tau_min`, output-labelled vs
+input-labelled — is chosen by the mode at construction and rides into the
+checkpoint. That is metadata, not architecture.)
+
+The consequence: **feed a trajectory-trained model an autoregressive batch and
+nothing complains.** The shapes fit, the forward runs, plausible numbers come
+out — for a task the model never learned. There is no shape error to catch it and
+no runtime check inside the model that could.
+
+So every guard is external, and there are three:
+
+| guard | catches | fires at |
+|---|---|---|
+| `data.validate_windowing(windowing, model_type)` | a τ-mixing model under an AR window — the leakage trap | config load, before any data is read |
+| `training_utils.verify_embedding_grid(...)` | a rebuilt τ grid that disagrees with the checkpoint's | model build, on resume and eval |
+| `evaluate.py`'s training-mode → eval-mode mapping | one-pass metrics scored on the wrong task | eval |
+
+If you add a new entry point that builds a model or runs inference, it needs the
+same three. The model will not tell you.
+
 ### Which inference path can actually run in a simulation
 
 In a real run you have `u₀` and, after that, only the model's own output. That

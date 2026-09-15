@@ -227,6 +227,13 @@ produce identical `x`/`y` tensors — but it changes what the model learns:
   with `rollout.rollout_from_ic`, which needs only `u₀`. **Cannot do the one-shot
   jump.**
 
+**The model cannot detect a mode mismatch.** No layer, parameter or code path in
+it depends on the windowing mode; the shapes are identical, so feeding a
+trajectory-trained model an autoregressive batch runs cleanly and returns numbers
+for a task it never learned. Every guard is therefore external —
+`validate_windowing` at config load, `verify_embedding_grid` at model build, and
+`evaluate.py`'s mode mapping at eval.
+
 Training is teacher-forced in every mode — the inputs always come from ground
 truth, never from the model's own output. Deployment of a one-step operator is
 not, and that mismatch is the exposure bias; `rollout_gap` measures it. Nothing
