@@ -30,7 +30,7 @@ import numpy as np
 # batched inference (DATA_PIPELINE_PLAN.md §7–§8 collate reuse)
 # ---------------------------------------------------------------------------
 def run_inference(model, backend: str, device, data_test, normalizer,
-                  batch_size: int = 8):
+                  batch_size: int = 8, windowing=None):
     """Batched inference via the SHARED data pipeline (FluidDataset + collate).
 
     The collate builds the model input exactly as training does (first-tau
@@ -56,6 +56,21 @@ def run_inference(model, backend: str, device, data_test, normalizer,
         normalizer) is a no-op and inference runs on raw data.
     batch_size : int
         Forward-pass batch size.
+    windowing  : dict | None
+        Windowing mode for the input, matching what the model was trained with.
+        ``None`` (default) is ``trajectory`` — ``x`` is the initial condition
+        repeated, which is the *only* correct input for a trajectory-trained
+        model and the *wrong* one for an autoregressive model, which never saw a
+        constant input.  ``{'mode': 'autoregressive'}`` feeds the true prefix
+        instead: one-pass teacher forcing.  Either way ``y`` is tau steps
+        ``1..T-1`` and the output is ``full_T - 1`` long, so the two are
+        interchangeable from the caller's side.
+
+        Only ``trajectory`` and ``autoregressive`` make sense here: a windowed
+        mode emits one short window per batch, which cannot be assembled into a
+        trajectory.  A model trained on windows is still a one-step operator, so
+        score it with ``autoregressive`` (and with a rollout, see
+        ``loc_libs/rollout.py``).
 
     Returns
     -------
@@ -66,13 +81,23 @@ def run_inference(model, backend: str, device, data_test, normalizer,
     from data import FluidDataset, make_collate
     from torch.utils.data import DataLoader
 
-    # Window length so the collate emits all post-IC steps: it builds
-    # x = repeat(IC, T-1) and y = steps 1..T-1.  data_test has full_T tau
-    # slices, so T = full_T gives full_T-1 output steps (IC excluded).
+    # Window length so the collate emits all post-IC steps: under `trajectory`
+    # it builds x = repeat(IC, T-1), under `autoregressive` x = steps 0..T-2;
+    # y = steps 1..T-1 either way.  data_test has full_T tau slices, so
+    # T = full_T gives full_T-1 output steps (IC excluded).
+    mode = (windowing or {}).get('mode', 'trajectory')
+    if mode not in ('trajectory', 'autoregressive'):
+        raise ValueError(
+            f"run_inference supports windowing modes 'trajectory' and "
+            f"'autoregressive'; got {mode!r}.  A windowed mode emits one short "
+            f"window per batch and cannot be assembled into a trajectory — score "
+            f"a window-trained model with 'autoregressive' (it is still a "
+            f"one-step operator) plus a rollout.")
     T      = data_test.shape[-1]
     ds     = FluidDataset(data_test)
     loader = DataLoader(ds, batch_size=batch_size, shuffle=False, num_workers=0,
-                        collate_fn=make_collate(normalizer, T, backend))
+                        collate_fn=make_collate(normalizer, T, backend,
+                                                windowing={'mode': mode}))
 
     if backend == 'torch':
         import torch
@@ -99,9 +124,10 @@ def run_inference(model, backend: str, device, data_test, normalizer,
             o = model(mx.array(x)); mx.eval(o)
             out = np.array(o)                          # x, y already numpy
 
-        # x0 = first slice of the repeated input = the normalised initial
-        # condition; concat it back so normalizer.inverse sees the IC at
-        # tau-index 0 (its per-tau params line up), then strip the IC.
+        # x0 = first slice of the input = the normalised initial condition under
+        # BOTH modes (trajectory repeats it; autoregressive starts at it); concat
+        # it back so normalizer.inverse sees the IC at tau-index 0 (its per-tau
+        # params line up), then strip the IC.
         x0 = x[..., :1]
         if normalizer is not None:
             # inverse preserves the input dtype (float32 here) — see

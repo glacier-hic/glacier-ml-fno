@@ -433,3 +433,56 @@ def test_rollout_and_teacher_forcing_agree_at_the_first_step(traj):
                       traj[..., 1:])
     assert abs(gap['gap'][0]) < 1e-6
     assert gap['gap'][-1] > gap['gap'][0]
+
+
+# ---------------------------------------------------------------------------
+# run_inference must score the model on the task it was trained for
+# ---------------------------------------------------------------------------
+def test_run_inference_respects_the_windowing_mode():
+    """A trajectory-trained model needs the IC-repeat input; an autoregressive
+    one never saw a constant input and must be fed the true prefix.  Feeding the
+    wrong one scores the model on a task it never trained on, silently."""
+    from eval import run_inference
+
+    rng = np.random.default_rng(0)
+    events = rng.random((3, C, X, Y, Z, T)).astype(np.float32) + 1.0
+
+    class _Echo(torch.nn.Module):
+        """Returns its input, so the output identifies which x it was given."""
+        def forward(self, x, **kw):
+            return x
+
+    for mode in ('trajectory', 'autoregressive'):
+        pred, true = run_inference(_Echo(), 'torch', torch.device('cpu'), events,
+                                   None, batch_size=2, windowing={'mode': mode})
+        assert pred.shape == true.shape == (3, C, X, Y, Z, T - 1)
+        assert np.allclose(true, events[..., 1:], atol=1e-5)
+        if mode == 'trajectory':
+            assert np.allclose(pred, np.repeat(events[..., :1], T - 1, -1), atol=1e-5)
+        else:
+            assert np.allclose(pred, events[..., :T - 1], atol=1e-5)
+
+
+def test_run_inference_defaults_to_trajectory():
+    from eval import run_inference
+    rng = np.random.default_rng(0)
+    events = rng.random((2, C, X, Y, Z, T)).astype(np.float32) + 1.0
+
+    class _Echo(torch.nn.Module):
+        def forward(self, x, **kw):
+            return x
+
+    a, _ = run_inference(_Echo(), 'torch', torch.device('cpu'), events, None,
+                         batch_size=2)
+    b, _ = run_inference(_Echo(), 'torch', torch.device('cpu'), events, None,
+                         batch_size=2, windowing={'mode': 'trajectory'})
+    assert np.allclose(a, b)
+
+
+def test_run_inference_rejects_a_windowed_mode():
+    """One short window per batch cannot be assembled into a trajectory."""
+    from eval import run_inference
+    events = np.zeros((2, C, X, Y, Z, T), dtype=np.float32)
+    with pytest.raises(ValueError, match="supports windowing modes"):
+        run_inference(torch.nn.Identity(), 'torch', torch.device('cpu'), events,
+                      None, windowing={'mode': 'pair'})

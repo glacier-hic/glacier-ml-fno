@@ -268,9 +268,24 @@ print(f'model:           {n_params:,} params loaded from {ckpt_path.name}')
 # ---------------------------------------------------------------------------
 # batched inference (shared pipeline) + physical-unit reconstruction
 # ---------------------------------------------------------------------------
-print('Running batched inference ...')
+# The one-pass metrics must score the model on the task it was trained for.
+# A windowed/pair-trained model is still a one-step operator and is T-independent,
+# so teacher forcing over the whole trajectory (= `autoregressive`) is its natural
+# one-pass score; a trajectory-trained model keeps the IC-repeat input.
+eval_windowing_mode = 'trajectory' if windowing_mode == 'trajectory' else 'autoregressive'
+if eval_windowing_mode != windowing_mode:
+    print(f"one-pass inference: scoring a '{windowing_mode}'-trained model with "
+          f"'{eval_windowing_mode}' windowing (teacher forcing over the full "
+          f"trajectory) — a short window cannot be assembled into one")
+    if model_type.startswith('causal'):
+        print('  [WARN] this model mixes tau causally and was trained on windows '
+              'shorter than the trajectory, so its temporal conv now sees real '
+              'history where training gave it left padding.  Treat the one-pass '
+              'numbers with care and prefer the rollout curve.')
+print(f'Running batched inference (windowing: {eval_windowing_mode}) ...')
 model_out_phys, y_true_phys = run_inference(
-    model, 'torch', device, data_test, normalizer, batch_size=eval_batch_size)
+    model, 'torch', device, data_test, normalizer, batch_size=eval_batch_size,
+    windowing={'mode': eval_windowing_mode})
 print(f'pred:  {model_out_phys.shape}\ntrue:  {y_true_phys.shape}')
 
 coords = compute_grid_coords(data_test, grid_params)
