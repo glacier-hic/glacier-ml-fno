@@ -172,3 +172,11 @@ The metric suite itself stays in [`model_eval.py`](../loc_libs/model_eval.py)
 * `rollout_gap(pred_rollout, pred_teacher, truth)` — the per-τ drift curve of one
   against the other. Masks freeze-out padding, where the truth is structurally
   zero and a relative error would divide by it.
+
+`rollout_from_ic` can start from **any** state at **any** τ and be perturbed
+mid-flight: `tau_index0` gives the seed's index in the normalizer's τ grid (the
+normalizers index their per-τ factors positionally, so omitting it silently
+mis-scales a mid-trajectory seed by 12–18%), and `perturb(u_phys, step, tau)` is
+called on each predicted slice in physical units before it is fed back — the seam
+for injecting a source. See the top-level [README.md](../README.md), "Starting
+anywhere, and modifying the state mid-rollout".

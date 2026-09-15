@@ -321,6 +321,66 @@ class Normalizer:
 # factory
 # ------------------------------------------------------------------
 
+def shifted_normalizer(normalizer, tau_index: int, n_tau: int = None):
+    """A Normalizer whose tau index 0 is *tau_index* of the original.
+
+    Every normalizer here indexes its per-tau factors **positionally** — the tau
+    grid is rebuilt as ``arange(nT)*dtau + tau_min`` on whatever array it is
+    handed.  So transforming a segment that starts partway through a trajectory
+    treats its first slice as tau_0 and is silently wrong: measured 12-18% off at
+    tau indices 5-15 for ``etau75_3d`` and ``cosh_etau75_3d``, growing with the
+    index.  This is the hazard PLAN_iterative_rollout.md §9 names as "single-slice
+    inverse must never be silently wrong".
+
+    Shifting ``tau_min`` by ``tau_index * dtau`` makes the rebuilt grid land on
+    the right physical times, and slicing ``ref`` realigns the data-driven table.
+    Verified exact (transform and inverse) against the full-trajectory result for
+    ``etau75_3d``, ``cosh_etau75_3d`` and ``etau75_eta_3d``.
+
+    Parameters
+    ----------
+    normalizer : Normalizer | None
+        ``None`` or ``name == 'none'`` is returned unchanged.
+    tau_index : int
+        Index, in the original grid, of the segment's first slice.
+    n_tau : int | None
+        Length of the segment.  Required to bound-check a data-driven ``ref``;
+        without it the ref is sliced to the end of the table.
+
+    Returns
+    -------
+    Normalizer starting at ``tau_index``.  ``tau_index == 0`` returns an
+    equivalent copy, so callers need no special case.
+    """
+    if normalizer is None or getattr(normalizer, 'name', 'none') == 'none':
+        return normalizer
+    tau_index = int(tau_index)
+    if tau_index < 0:
+        raise ValueError(f'tau_index must be >= 0, got {tau_index}')
+
+    grid = {'tau_min': normalizer.tau_min + tau_index * normalizer.dtau,
+            'dtau': normalizer.dtau}
+    if normalizer.eta_min is not None:
+        grid['eta_min'] = normalizer.eta_min
+    if normalizer.deta is not None:
+        grid['deta'] = normalizer.deta
+
+    out = Normalizer(normalizer.name, grid, {'alpha': normalizer.alpha})
+    if normalizer.ref is not None:
+        n_ref = normalizer.ref.shape[-1]
+        stop = n_ref if n_tau is None else tau_index + int(n_tau)
+        if tau_index >= n_ref or stop > n_ref:
+            # The tau-extrapolation guard of §9: a data-driven ref is a TABLE, so
+            # stepping past its last column must raise rather than clamp or wrap.
+            raise ValueError(
+                f"normalizer '{normalizer.name}' has a reference table covering "
+                f'{n_ref} tau bins; a segment at tau_index={tau_index} of length '
+                f'{n_tau} would need bin {stop - 1}.  Refit the reference over the '
+                f'full tau range, or stop the rollout at bin {n_ref - 1}.')
+        out.ref = normalizer.ref[:, tau_index:stop]
+    return out
+
+
 def build_normalizer(norm_cfg, grid_params: dict) -> Normalizer:
     """Create a Normalizer from a YAML config dict and data grid params.
 

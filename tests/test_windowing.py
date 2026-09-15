@@ -556,3 +556,132 @@ def test_rollout_from_ic_rejects_a_trajectory_as_seed(traj):
         rollout_from_ic(_ExactStep(), traj, 3, None, torch.device('cpu'))
     with pytest.raises(ValueError, match='n_steps must be'):
         rollout_from_ic(_ExactStep(), traj[..., :1], 0, None, torch.device('cpu'))
+
+
+# ---------------------------------------------------------------------------
+# restarting mid-trajectory, and injecting mid-rollout
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize('name', ['etau75_3d', 'cosh_etau75_3d'])
+def test_restart_mid_trajectory_needs_tau_index0(name):
+    """Seeding at tau_k without tau_index0 is silently wrong: the normalizers
+    index their per-tau factors positionally, so the seed is treated as tau_0."""
+    from norm_utils import Normalizer
+    from rollout import rollout_from_ic
+
+    nz = Normalizer(name, GRID, {})
+    dev = torch.device('cpu')
+    rng = np.random.default_rng(5)
+    traj = rng.random((2, C, X, Y, Z, T)).astype(np.float32) + 1.0
+    K = 4
+
+    class _Replay(torch.nn.Module):
+        """Returns the true next normalised slice for the segment at index K."""
+        def __init__(self, seg_norm):
+            super().__init__()
+            self.seg = seg_norm
+
+        def forward(self, x, **kw):
+            k = x.shape[-1]
+            return torch.from_numpy(self.seg[..., 1:k + 1])
+
+    from norm_utils import shifted_normalizer
+    seg = np.ascontiguousarray(traj[..., K:])
+    seg_norm = np.asarray(shifted_normalizer(nz, K, seg.shape[-1]).transform(seg),
+                          dtype=np.float32)
+
+    good = rollout_from_ic(_Replay(seg_norm), traj[..., K:K + 1], T - K - 1, nz,
+                           dev, batch_size=2, tau_index0=K)
+    assert np.allclose(good, traj[..., K + 1:], rtol=1e-4, atol=1e-4)
+
+    bad = rollout_from_ic(_Replay(seg_norm), traj[..., K:K + 1], T - K - 1, nz,
+                          dev, batch_size=2)          # tau_index0 omitted
+    assert not np.allclose(bad, traj[..., K + 1:], rtol=1e-2)
+
+
+def test_tau_index0_is_a_noop_at_zero(traj):
+    from rollout import rollout_from_ic
+    dev = torch.device('cpu')
+    a = rollout_from_ic(_Drifting(0.02), traj[..., :1], 4, None, dev)
+    b = rollout_from_ic(_Drifting(0.02), traj[..., :1], 4, None, dev, tau_index0=0)
+    assert np.allclose(a, b)
+
+
+def test_perturb_hook_sees_physical_units_and_the_right_tau(traj):
+    """The seam for injecting a source mid-rollout."""
+    from norm_utils import Normalizer
+    from rollout import rollout_from_ic
+
+    nz = Normalizer('etau75_3d', GRID, {})
+    dev = torch.device('cpu')
+    pos = np.abs(traj) + 1.0
+    seen = []
+
+    def spy(u_phys, step, tau):
+        seen.append((step, tau, float(u_phys[0, 0, 0, 0, 0, 0])))
+        return u_phys
+
+    # batch_size=N so there is exactly one chunk: perturb fires once per
+    # (chunk, step), not once per step globally.
+    base = rollout_from_ic(_Drifting(0.01), pos[..., :1], 4, nz, dev,
+                           batch_size=N, tau_min=GRID['tau_min'], dtau=GRID['dtau'])
+    same = rollout_from_ic(_Drifting(0.01), pos[..., :1], 4, nz, dev,
+                           batch_size=N, tau_min=GRID['tau_min'],
+                           dtau=GRID['dtau'], perturb=spy)
+    # an identity perturb must not change the result at all
+    assert np.allclose(base, same, rtol=1e-4, atol=1e-5)
+    assert [s for s, _, _ in seen] == [0, 1, 2, 3]
+    assert np.allclose([t for _, t, _ in seen],
+                       GRID['tau_min'] + GRID['dtau'] * np.arange(1, 5))
+    # and the values handed over are physical, matching the returned trajectory
+    assert np.allclose([v for _, _, v in seen], base[0, 0, 0, 0, 0, :], rtol=1e-4)
+
+
+def test_perturb_actually_propagates(traj):
+    """A modification at one step must change every later step — that is what
+    makes it an injection rather than a post-hoc edit."""
+    from rollout import rollout_from_ic
+    dev = torch.device('cpu')
+    pos = np.abs(traj) + 1.0
+
+    def inject(u, step, tau):
+        if step == 1:
+            u = u + 10.0
+        return u
+
+    base = rollout_from_ic(_ExactStep(), pos[..., :1], 4, None, dev)
+    hit = rollout_from_ic(_ExactStep(), pos[..., :1], 4, None, dev, perturb=inject)
+    assert np.allclose(hit[..., 0], base[..., 0])            # before the injection
+    assert np.allclose(hit[..., 1], base[..., 1] + 10.0)     # at it
+    assert np.allclose(hit[..., 3], base[..., 3] + 10.0)     # carried forward
+
+
+def test_perturb_is_called_once_per_chunk_per_step(traj):
+    """Chunking is visible to the hook: it receives the chunk, not the whole set."""
+    from rollout import rollout_from_ic
+    for bs, expect in ((1, N * 3), (N, 3)):
+        calls = []
+        rollout_from_ic(_ExactStep(), traj[..., :1], 3, None, torch.device('cpu'),
+                        batch_size=bs,
+                        perturb=lambda u, s_, t: (calls.append(u.shape[0]), u)[1])
+        assert len(calls) == expect
+        assert set(calls) == {bs}
+
+
+def test_perturb_shape_is_checked(traj):
+    from rollout import rollout_from_ic
+    with pytest.raises(ValueError, match='perturb returned shape'):
+        rollout_from_ic(_ExactStep(), traj[..., :1], 3, None, torch.device('cpu'),
+                        perturb=lambda u, step, tau: u[..., :0])
+
+
+def test_data_driven_ref_refuses_to_extrapolate_past_its_table():
+    """§9's tau-extrapolation guard: a ref is a TABLE, so stepping past its last
+    column must raise rather than clamp or wrap to column -1."""
+    from norm_utils import Normalizer, shifted_normalizer
+    rng = np.random.default_rng(0)
+    events = rng.random((3, C, X, Y, Z, T)).astype(np.float32) + 1.0
+    nz = Normalizer('etau75_eta_3d', GRID, {})
+    nz.fit_lazy(events, 3, slice(None), slice(None), slice(None))
+    shifted_normalizer(nz, T - 2, 2)                       # just fits
+    with pytest.raises(ValueError, match='reference table covering'):
+        shifted_normalizer(nz, T - 2, 5)                   # runs off the end

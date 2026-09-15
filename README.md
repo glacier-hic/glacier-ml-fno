@@ -1493,3 +1493,49 @@ independent, so a length-1 call per step is equivalent and cheaper.
 
 Cost is `~T²/2` slice-passes, since each of the `n_steps` calls processes a
 longer prefix. That is why `rollout:` is opt-in in `config_eval.yaml`.
+
+### Starting anywhere, and modifying the state mid-rollout
+
+`rollout_from_ic` seeds from *any* state, not just the true initial condition —
+including a previous prediction you have edited. Two arguments make that correct
+rather than approximately correct:
+
+* **`tau_index0`** — the seed's index in the normalizer's τ grid. Every
+  normalizer here indexes its per-τ factors **positionally**, so a seed at τ_k
+  handed over without this is treated as τ₀. Measured error: 12–18% at τ indices
+  5–15, growing with the index, and silent. `tau_index0` routes every transform
+  and the final inverse through `norm_utils.shifted_normalizer`, which shifts
+  `tau_min` and slices a data-driven `ref` — verified exact against the
+  full-trajectory result for `etau75_3d`, `cosh_etau75_3d` and `etau75_eta_3d`.
+  Running a data-driven `ref` past its last column raises rather than clamping.
+* **`perturb(u_phys, step, tau) -> u_phys`** — called on each newly predicted
+  slice, **in physical units at that slice's own τ**, before it is fed back. This
+  is the seam for injecting a source mid-rollout. It costs one correctly-shifted
+  single-slice inverse + transform per step, so it is opt-in; without it the
+  rollout stays in normalised space and inverts once at the end.
+
+```python
+def inject(u_phys, step, tau):
+    if step == 3:
+        u_phys[:, 0] += deposit          # energy density at this tau
+    return u_phys
+
+pred = rollout_from_ic(model, state_k, n_steps=25, normalizer=nz, device=dev,
+                       tau_min=1.78, dtau=0.1,       # physical tau of the seed
+                       tau_index0=12,                # its index in the norm grid
+                       perturb=inject)
+```
+
+`tau_min` and `tau_index0` are independent: the first labels the model's τ
+embedding, the second the normalizer's per-τ factors. Set both when restarting
+mid-trajectory.
+
+`perturb` fires once per **batch chunk** per step, so with `batch_size=1` it is
+called once per event per step; pass `batch_size=N` if a source must see all
+events together.
+
+This is the rollout *mechanics* for the jet programme
+(`PLAN_jet_source.md` Step 4's `inject_source` seam). The *physics* of that step
+— Milne source components, injection in conservative variables, momentum
+projection, Landau matching, the wake head — is a separate body of work and none
+of it exists yet.

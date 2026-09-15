@@ -81,6 +81,8 @@ and bypasses the normalizer: precedent, not foundation.
 import numpy as np
 import torch
 
+from norm_utils import shifted_normalizer
+
 __all__ = ['rollout_from_ic', 'growing_prefix_rollout', 'teacher_forced',
            'rollout_gap']
 
@@ -95,7 +97,8 @@ def _as_batch(events):
 
 @torch.no_grad()
 def rollout_from_ic(model, u0, n_steps, normalizer, device, *,
-                    batch_size=1, tau_min=None, dtau=None, progress=None):
+                    batch_size=1, tau_min=None, dtau=None, progress=None,
+                    tau_index0=0, perturb=None):
     """Predict ``n_steps`` forward from the initial condition alone.
 
     **This is the deployment entry point.**  It is the only function here that a
@@ -127,6 +130,30 @@ def rollout_from_ic(model, u0, n_steps, normalizer, device, *,
         call passes the prefix's own tau labels as ``tau=``, so a model with tau
         embeddings sees the right coordinates at every prefix length rather than
         a grid pinned to one window width.
+    tau_index0 : int
+        Index of the seed **in the normalizer's own tau grid**.  0 (default)
+        means the seed is the initial condition.  Set it when restarting
+        mid-trajectory — from a saved state, or from a previous rollout you have
+        modified — because every normalizer here indexes its per-tau factors
+        positionally and would otherwise treat the seed as tau_0.  Measured cost
+        of getting this wrong: 12-18% at tau indices 5-15, growing with the
+        index, silently.  ``tau_min`` should be the seed's physical time either
+        way; the two are independent (one labels the embedding, the other the
+        normalizer).
+    perturb : callable | None
+        ``perturb(u_phys, step, tau) -> u_phys``, called on each newly predicted
+        slice **in physical units** before it is fed back, with ``u_phys`` of
+        shape ``(n, C, X, Y, Z, 1)``, ``step`` the 0-based step index and ``tau``
+        its physical time.  Note ``n`` is the **batch chunk**, not ``N``: the hook
+        fires once per (chunk, step), so with ``batch_size=1`` it is called once
+        per event per step.  Pass ``batch_size=N`` if a source has to see all
+        events at once.  This is the seam for injecting a source mid-rollout
+        (``PLAN_jet_source.md`` Step 4's ``inject_source``): modify and return
+        the array, or return it unchanged.
+
+        It costs one correctly-shifted single-slice inverse and transform per
+        step, which is why it is opt-in: without it the rollout iterates entirely
+        in normalised space and inverts once at the end.
 
     Returns
     -------
@@ -138,6 +165,15 @@ def rollout_from_ic(model, u0, n_steps, normalizer, device, *,
     ...                        device=dev, tau_min=0.58, dtau=0.1)
     >>> pred.shape[-1]
     37
+
+    Restarting from a modified state at tau index 12, injecting at step 3:
+
+    >>> def inject(u, step, tau):
+    ...     if step == 3:
+    ...         u[..., 0, :, :, :, :] += deposit       # energy density
+    ...     return u
+    >>> pred = rollout_from_ic(model, state_k, 25, nz, dev, tau_min=1.78,
+    ...                        dtau=0.1, tau_index0=12, perturb=inject)
     """
     u0 = np.asarray(u0, dtype=np.float32)
     if u0.ndim == 5:
@@ -151,12 +187,15 @@ def rollout_from_ic(model, u0, n_steps, normalizer, device, *,
         raise ValueError(f'n_steps must be >= 1, got {n_steps}')
 
     use_norm = normalizer is not None and getattr(normalizer, 'name', 'none') != 'none'
-    # A length-1 transform is correct HERE and only here: the normalizers index
-    # their per-tau parameters positionally, and the seed really is at tau index
-    # 0, so slice 0 of a length-1 array and of the full trajectory agree.  The
-    # same shortcut applied at step k would be silently wrong, which is why the
-    # inverse below runs once on the assembled trajectory instead.
-    seed = np.asarray(normalizer.transform(u0), dtype=np.float32) if use_norm else u0
+    # The normalizers index their per-tau factors POSITIONALLY, so a segment must
+    # be handed a normalizer whose tau index 0 is the segment's own start.
+    # shifted_normalizer does that (and is a no-op copy at tau_index0 == 0); the
+    # naive length-1 transform would treat the seed as tau_0 whatever its real
+    # time.  The whole assembled trajectory is inverted once at the end through
+    # the same shifted normalizer.
+    seg_norm = shifted_normalizer(normalizer, tau_index0, n_steps + 1) if use_norm else None
+    seed = np.asarray(shifted_normalizer(normalizer, tau_index0, 1).transform(u0),
+                      dtype=np.float32) if use_norm else u0
 
     N, C, X, Y, Z, _ = seed.shape
     out = np.empty((N, C, X, Y, Z, n_steps), dtype=np.float32)
@@ -171,6 +210,27 @@ def rollout_from_ic(model, u0, n_steps, normalizer, device, *,
                     tau_min + dtau * np.arange(prefix.shape[-1]),
                     dtype=prefix.dtype, device=device)
             nxt = model(prefix, **kwargs)[..., -1:]
+            if perturb is not None:
+                # Hand the caller PHYSICAL units at this slice's own tau, then
+                # renormalise at the same index -- both through a normalizer
+                # shifted to tau_index0 + k + 1, or the factors would be those of
+                # tau_0.
+                idx = tau_index0 + k + 1
+                nz_k = shifted_normalizer(normalizer, idx, 1) if use_norm else None
+                phys = nxt.detach().cpu().numpy()
+                if nz_k is not None:
+                    phys = np.asarray(nz_k.inverse(phys), dtype=np.float32)
+                tau_k = None if (tau_min is None or dtau is None) else tau_min + dtau * (k + 1)
+                phys = np.ascontiguousarray(
+                    np.asarray(perturb(phys, k, tau_k), dtype=np.float32))
+                if phys.shape != tuple(nxt.shape):
+                    raise ValueError(
+                        f'perturb returned shape {phys.shape}, expected '
+                        f'{tuple(nxt.shape)} — it must modify the slice in place '
+                        f'or return one of the same shape.')
+                if nz_k is not None:
+                    phys = np.asarray(nz_k.transform(phys), dtype=np.float32)
+                nxt = torch.from_numpy(np.ascontiguousarray(phys)).to(device)
             out[lo:hi, ..., k:k + 1] = nxt.detach().cpu().numpy()
             prefix = torch.cat([prefix, nxt], dim=-1)
             if progress is not None:
@@ -178,10 +238,9 @@ def rollout_from_ic(model, u0, n_steps, normalizer, device, *,
         del prefix
 
     if use_norm:
-        # Invert once on the assembled trajectory: a single-slice inverse is
-        # silently wrong for several normalizer variants (they derive tau
-        # positionally, so every slice would be treated as tau_0).
-        out = np.asarray(normalizer.inverse(np.concatenate([seed, out], axis=-1)),
+        # Invert once on the assembled trajectory, through the normalizer shifted
+        # to the seed's index so its per-tau factors line up with the segment.
+        out = np.asarray(seg_norm.inverse(np.concatenate([seed, out], axis=-1)),
                          dtype=np.float32)[..., 1:]
     return out
 
@@ -189,7 +248,7 @@ def rollout_from_ic(model, u0, n_steps, normalizer, device, *,
 @torch.no_grad()
 def growing_prefix_rollout(model, events, normalizer, device, *, n_steps=None,
                            batch_size=1, tau_min=None, dtau=None,
-                           progress=None):
+                           progress=None, tau_index0=0, perturb=None):
     """Roll forward from ``events[..., :1]`` — the evaluation-shaped wrapper.
 
     Identical computation to :func:`rollout_from_ic`, which it delegates to; it
@@ -214,7 +273,8 @@ def growing_prefix_rollout(model, events, normalizer, device, *, n_steps=None,
         raise ValueError(f'n_steps must satisfy 1 <= n <= T-1 = {T - 1}, got {n_steps}')
     return rollout_from_ic(model, raw[..., :1], n_steps, normalizer, device,
                            batch_size=batch_size, tau_min=tau_min, dtau=dtau,
-                           progress=progress)
+                           progress=progress, tau_index0=tau_index0,
+                           perturb=perturb)
 
 
 @torch.no_grad()
