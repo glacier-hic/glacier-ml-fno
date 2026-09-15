@@ -5,6 +5,10 @@ One document for the three things that only make sense together: **what
 and what operator each one produces**, and **which inference paths those
 operators can actually be run with**.
 
+If you are here to ask *"can I train on pairs and then roll out with source
+terms?"* — §10 answers it directly, with the boundary between what works today
+and what is not written yet.
+
 Companion documents: [`README.md`](README.md) (all model families),
 [`README_train.md`](README_train.md) (the full training-config table),
 [`workflow_torch/README.md`](workflow_torch/README.md) (the CLI).
@@ -454,7 +458,8 @@ called once per event per step.
 This is the rollout **mechanics** for `PLAN_jet_source.md` Step 4's
 `inject_source` seam. The **physics** of that step — Milne source components,
 injection in conservative variables, momentum projection, Landau matching, the
-wake head — is a separate body of work and none of it exists yet.
+wake head — is a separate body of work and none of it exists yet. §10 states
+exactly where the boundary falls and what it would take to cross it.
 
 ---
 
@@ -549,3 +554,76 @@ A new entry point that builds a model or runs inference needs the same ones.
   `config_baseline_causal_tau_eta.yaml` are committed and ready; until they are
   run, the LOGLO trunk has nothing to be compared against and *"did LOGLO help?"*
   is unanswerable.
+
+---
+
+## 10. Outlook — running with source terms
+
+The recurring question this document exists to answer precisely: *is everything in
+place to train on pairs or windows and then roll out iteratively with source
+terms?* **The plumbing, yes. The physics, no.** The boundary is worth stating
+exactly, because it is not where it first looks.
+
+### Ready and verified
+
+| layer | state |
+|---|---|
+| training on pairs / windows | all four modes, both sampling tiers, per-sample τ reaching the embedding, freeze-out trimming, deterministic validation, the leakage and inert-causal gates. Every configuration smoke-trains end to end. |
+| iterative rollout | `rollout_from_ic` needs only `u₀` — proved by blanking everything after τ₀ with `NaN` — grows the prefix, passes each prefix's own τ vector, iterates in normalised space and inverts once. |
+| restarting anywhere | `tau_index0` gives correct per-τ normalization from a mid-trajectory seed, the case that was silently 12–18% wrong before it existed. |
+| a place to put a source | `perturb(u_phys, step, tau)` hands over each newly predicted slice **in physical units at its own τ**, and whatever is returned is fed back. |
+
+### The ordering, which matters for a source spanning `[τ_k, τ_{k+1}]`
+
+`perturb(step=k)` modifies `u_{k+1}`, and **step `k+1` runs the model on the
+modified state**:
+
+```
+step 2: input clean [0.0, 0.1, 0.2]   perturbed [0.0, 0.1, 5.2]   <-- injected state enters the model here
+```
+
+So the plan's *"inject `S` over the interval, then step"* is `perturb(step=k−1)`,
+and the seed case is simply modifying `u₀` before the call. An identity `perturb`
+is a verified no-op, which is `PLAN_jet_source.md`'s `S_list[k] = 0` requirement.
+
+### What is missing, precisely
+
+**The conversion layer between a source and the state.** `perturb` speaks
+**primitive** variables `(ed, vx, vy, vη)`. `PLAN_jet_source.md` §3 injects in
+**conservative** variables `q = τ·T^{τν}`, then `project_momentum`, then
+`landau_match` back to primitives. None of `to_conservative`, `project_momentum`,
+`landau_match` or an EoS exists, nor the Milne decomposition of a Cartesian jet
+current:
+
+```
+J^τ = J^t cosh η_s − J^z sinh η_s
+J^η = (J^z cosh η_s − J^t sinh η_s) / τ
+J^x, J^y unchanged
+```
+
+The plan also flags the velocity convention (`u^η` vs `τu^η` vs `v^z`) as
+something that must be read off the MUSIC/FV writer and recorded in a deviations
+note before injection and the Landau match can agree — still unresolved, and the
+right first move for that work.
+
+**The wake head `W`** (`PLAN_jet_source.md` Step 2) — does not exist.
+
+**A trained one-step operator** — the baselines above have not been run.
+
+**Exposure-bias mitigation** — a rollout carrying sources will drift, and §8 E is
+unimplemented, so that drift is currently *measured* by `rollout_gap` rather than
+reduced.
+
+### Practically
+
+* If your source is already an **additive change to the primitive state in
+  physical units** at a given τ, it works **today**, through `perturb`, in a few
+  lines.
+* If "source term" means a jet current `J^ν`, the missing piece is the
+  units/conversion layer (`inject_source` / `hydro_units.py` in the plan,
+  ~200 lines). That is genuinely Step 4 work and wants the velocity convention
+  pinned down first.
+
+The thing actually blocking everything downstream is neither of those: **run the
+two step-0d baselines.** Without them there is no trained one-step operator to
+roll, and no reference against which to judge the trunk.
