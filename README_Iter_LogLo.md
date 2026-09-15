@@ -319,10 +319,26 @@ filled and the first row is the only in-distribution choice. A genuine windowed
 variant wants `n_layers ≤ 5` (RF = 32 < 38). **Do not** train at some W and
 deploy with a growing prefix unless W = T−1.
 
-`build_model` warns when `causal: true` meets W = 1, and notes the case
-`W < receptive_field`. Summary: **for pair or short-window training use
-`causal: false`**; `causal: true` exists to answer the τ-mixing question of the
-2×2, and that experiment belongs at `autoregressive`.
+**`causal` + a window of 1 is refused at config load**, not warned about. The
+reason is where it bites: the 2×2 of `PLAN_LogLo_CNO.md` §5a crosses
+{`causal` on/off} × {LOGLO branches on/off}, and `PLAN_next_steps.md` §4 prefers
+"the one-step regime" for it. Run at W = 1 the causal cells become *the other
+cell plus a pointwise map* — the τ-mixing axis collapses and the interaction term
+`(D−C)−(B−A)` measures nothing. A vacuous result that looks like a real one is
+exactly what a hard error is for.
+
+This covers `causal_fno4d` and `causal_fno4d_tau_eta` too: their temporal conv is
+**always** present — there is no flag to turn it off — so `pair` with those has no
+escape at all. Use `loglo_tau_eta` with `causal: false`, which has no temporal
+stage rather than an inert one.
+
+`allow_inert_causal: true` in the model's config block opts back in, for the one
+legitimate use: ablating whether the extra pointwise parameters help at all.
+`build_model` still notes the softer `W < receptive_field` case.
+
+Summary: **for pair or short-window training use `causal: false`**; `causal: true`
+exists to answer the τ-mixing question of the 2×2, and that experiment belongs at
+`autoregressive`.
 
 ### `hfp_pool`, `hfp_noise_alpha`
 
@@ -450,7 +466,8 @@ windowing:
 `T−1` supervised steps per forward pass. Deploy with `rollout_from_ic`; measure
 the drift with `rollout: {enabled: true}` in the eval config.
 
-**C. One-step (pair) training with full τ coverage.** Requires `causal: false`.
+**C. One-step (pair) training with full τ coverage.** Requires `causal: false` —
+any causal model type is refused at W = 1.
 
 ```yaml
 model_type: loglo_tau_eta
@@ -498,7 +515,7 @@ model never learned. Every guard is therefore external:
 
 | guard | catches | fires at |
 |---|---|---|
-| `data.validate_windowing(windowing, model_type)` | a τ-mixing model under an AR window | config load, before any data is read |
+| `data.validate_windowing(windowing, model_type, model_cfg)` | a τ-mixing model under an AR window, **and** a causal model at W = 1 | config load, before any data is read |
 | `training_utils.verify_embedding_grid(...)` | a rebuilt τ grid disagreeing with the checkpoint | model build, on resume and eval |
 | `evaluate.py`'s training-mode → eval-mode mapping | one-pass metrics scored on the wrong task | eval |
 | `shifted_normalizer`'s table bound | a rollout stepping past a data-driven `ref` | rollout |

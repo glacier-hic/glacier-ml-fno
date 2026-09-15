@@ -107,7 +107,37 @@ exactly, is the symptom to look for.
 
 ---
 
-## D3 — §3.3's phantom FSDP dependency is confirmed, and inherited
+## D3 — the 2×2 cannot be run at a window of 1
+
+`PLAN_next_steps.md` §4 prefers "the one-step regime" for the 2×2 of §5a, which
+crosses {`causal` on/off} × {LOGLO branches on/off}. If "one-step" is read as
+`windowing.mode: pair` (W = 1), **the τ-mixing axis of that 2×2 is vacuous.**
+
+The temporal conv uses left-only padding, so at W = 1 every history tap
+multiplies a padding zero and the dilated Conv1d reduces *exactly* to a pointwise
+channel map `W_last @ x + b` (verified to 1e-6). Cells B and D would then be
+cells A and C plus a pointwise map, and the interaction term `(D−C)−(B−A)` would
+measure the pointwise map, not τ mixing.
+
+It also breaks deployment: a model trained at W = 1 has never seen a real prefix,
+and growing-prefix rollout supplies one at every step — measured relative
+difference at the last position, untrained net, 0.36 / 0.48 / 0.71 / 0.76 at τ
+indices 1 / 3 / 5 / 7.
+
+**The 2×2's causal cells must be run at W > 1**, and training and deployment must
+agree on how much real history the conv sees: `autoregressive` (W = T−1) with
+growing-prefix rollout, or `window(W)` with random starts and a sliding window of
+the same W. At `n_layers = 7` the receptive field is 128 > T = 38, so only the
+first pairing is in distribution.
+
+`validate_windowing` now refuses a causal model type at W = 1 at config load,
+with `allow_inert_causal: true` as the deliberate escape. It applies to
+`causal_fno4d` and `causal_fno4d_tau_eta` as well, which are always causal and
+have no `causal: false` to fall back on.
+
+---
+
+## D4 — §3.3's phantom FSDP dependency is confirmed, and inherited
 
 `mg_tfno_4d_fsdp.py` does not exist anywhere in the tree. The port carries no
 FSDP claim: `LogLoTauEta` says nothing about distributed wrapping.

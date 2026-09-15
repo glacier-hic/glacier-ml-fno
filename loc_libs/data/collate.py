@@ -85,14 +85,28 @@ MODES = ('trajectory',) + AR_MODES
 #: because the shortcut is invisible in the loss curve.
 TAU_SAFE_MODEL_TYPES = ('causal_fno4d', 'causal_fno4d_tau_eta', 'loglo_tau_eta')
 
+#: Model types whose temporal convolution is always present -- there is no flag
+#: to turn it off, unlike ``loglo_tau_eta``'s ``causal``.
+ALWAYS_CAUSAL_MODEL_TYPES = ('causal_fno4d', 'causal_fno4d_tau_eta')
+
 _DEFAULT_WINDOWING = {'mode': 'trajectory', 'window': None,
                       'start': 'zero', 'loss_positions': 'all',
                       'per_sample_start': False, 'skip_freezeout': True}
 
 
-def validate_windowing(windowing, model_type):
-    """Reject a windowing/model combination that would leak, **before** any data
-    is read.  Returns the windowing mapping unchanged.
+def _effective_window(cfg):
+    """W implied by a windowing mapping, or None when it depends on T."""
+    mode = cfg['mode']
+    if mode == 'pair':
+        return 1
+    if mode == 'window':
+        return None if cfg['window'] is None else int(cfg['window'])
+    return None                      # trajectory / autoregressive: W = T-1 > 1
+
+
+def validate_windowing(windowing, model_type, model_cfg=None):
+    """Reject a windowing/model combination that would leak **or be inert**,
+    before any data is read.  Returns the windowing mapping unchanged.
 
     An autoregressive window under a non-tau-safe model type lets the network be
     scored on information it should not have, and the loss curve looks *better*
@@ -101,9 +115,46 @@ def validate_windowing(windowing, model_type):
     ``u_{s+W}`` is simply not in the input, so there is nothing to copy.
     """
     cfg = dict(_DEFAULT_WINDOWING, **(windowing or {}))
+    mcfg = dict(model_cfg or {})
     mode = cfg['mode']
     if mode not in MODES:
         raise ValueError(f'windowing.mode must be one of {MODES}, got {mode!r}')
+
+    # -- an inert temporal conv ------------------------------------------------
+    # With left-only padding and a length-1 input, every history tap multiplies a
+    # padding zero, so the dilated causal Conv1d reduces EXACTLY to a pointwise
+    # channel map W_last @ x + b.  The model is then Markovian carrying
+    # n_layers*(C*C*K + C) parameters that mix channels and nothing else, and it
+    # is out of distribution under growing-prefix rollout, which supplies real
+    # history it never saw (measured 36-76% at the last position).
+    #
+    # This is a hard error rather than a warning because of where it bites: the
+    # 2x2 of PLAN_LogLo_CNO.md §5a crosses {causal on/off} with {LOGLO branches
+    # on/off}, and PLAN_next_steps.md §4 prefers "the one-step regime" for it.
+    # Run at W = 1 the causal cells become "the other cell plus a pointwise map",
+    # the tau-mixing axis collapses, and the interaction term measures nothing --
+    # a vacuous result that looks like a real one.
+    is_causal = (model_type in ALWAYS_CAUSAL_MODEL_TYPES
+                 or bool(mcfg.get('causal', False)))
+    if is_causal and _effective_window(cfg) == 1 and not mcfg.get('allow_inert_causal'):
+        flag = ("set causal: false"
+                if model_type == 'loglo_tau_eta'
+                else "use model_type: loglo_tau_eta with causal: false, which has "
+                     "no temporal stage at all")
+        raise ValueError(
+            f"windowing.mode {mode!r} gives a window of 1, and {model_type!r} "
+            f"mixes tau causally -- so its temporal convolution sees only left "
+            f"padding and degenerates exactly to a pointwise channel map.  The "
+            f"tau-mixing it exists for is absent, and a model trained this way is "
+            f"out of distribution under growing-prefix rollout.\n"
+            f"For one-step training {flag}.  To keep tau mixing, use "
+            f"mode: window with window > 1 (and deploy with a sliding window of "
+            f"the same width) or mode: autoregressive (and deploy with a growing "
+            f"prefix).\n"
+            f"If you really want the extra pointwise parameters as an ablation, "
+            f"set allow_inert_causal: true in the model's config block.")
+
+    # -- target leakage --------------------------------------------------------
     if mode == 'trajectory' or cfg.get('loss_positions', 'all') == 'last':
         return windowing
     if model_type not in TAU_SAFE_MODEL_TYPES:

@@ -143,7 +143,8 @@ loglo_cfg       = cfg.get('loglo_tau_eta', {})      # extra kwargs for LogLoTauE
 # before anything is read: an autoregressive window under a tau-mixing model
 # leaks silently, so it must fail at config time, not after an epoch of ~0 loss.
 windowing       = cfg.get('windowing')
-validate_windowing(windowing, model_type)
+validate_windowing(windowing, model_type,
+                   loglo_cfg if model_type == 'loglo_tau_eta' else causal_cfg)
 
 # loader / downsample (DATA_PIPELINE_PLAN.md §11–§12)
 downsample_cfg  = cfg.get('downsample')

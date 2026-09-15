@@ -919,3 +919,61 @@ def test_skip_freezeout_is_on_by_default():
     assert resolve_windowing({'mode': 'pair', 'start': 'random',
                               'per_sample_start': True,
                               'skip_freezeout': False}, T)['skip_freezeout'] is False
+
+
+# ---------------------------------------------------------------------------
+# an inert temporal conv is refused, not warned about
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize('model_type,model_cfg', [
+    ('loglo_tau_eta', {'causal': True}),
+    ('causal_fno4d', {}),            # always causal, no off switch
+    ('causal_fno4d_tau_eta', {}),
+])
+def test_causal_with_window_one_is_refused(model_type, model_cfg):
+    """At W=1 every history tap multiplies a padding zero, so the dilated causal
+    Conv1d reduces exactly to a pointwise channel map.
+
+    A hard error rather than a warning because of where it bites: the 2x2 of
+    PLAN_LogLo_CNO.md §5a crosses {causal on/off} with {LOGLO on/off}, and
+    PLAN_next_steps.md §4 prefers the one-step regime for it.  At W=1 the causal
+    cells become "the other cell plus a pointwise map", so the tau-mixing axis
+    collapses and the interaction term measures nothing — a vacuous result that
+    looks like a real one.
+    """
+    for cfg in ({'mode': 'pair', 'start': 'random'},
+                {'mode': 'window', 'window': 1}):
+        with pytest.raises(ValueError, match='degenerates exactly to a pointwise'):
+            validate_windowing(cfg, model_type, model_cfg)
+
+
+def test_markovian_loglo_at_window_one_is_fine():
+    """causal: false is the correct way to say "one-step"."""
+    validate_windowing({'mode': 'pair', 'start': 'random'}, 'loglo_tau_eta',
+                       {'causal': False})
+    validate_windowing({'mode': 'pair', 'start': 'random'}, 'loglo_tau_eta', {})
+
+
+@pytest.mark.parametrize('cfg', [
+    {'mode': 'window', 'window': 4},
+    {'mode': 'autoregressive'},
+])
+def test_causal_with_a_real_window_is_fine(cfg):
+    validate_windowing(cfg, 'causal_fno4d_tau_eta', {})
+    validate_windowing(cfg, 'loglo_tau_eta', {'causal': True})
+
+
+def test_inert_causal_can_be_opted_into():
+    """The one legitimate use is ablating the extra pointwise parameters."""
+    validate_windowing({'mode': 'pair', 'start': 'random'}, 'loglo_tau_eta',
+                       {'causal': True, 'allow_inert_causal': True})
+
+
+def test_the_degeneracy_is_real_not_asserted():
+    """conv(left_pad(x)) == W_last @ x + b, exactly, at W = 1."""
+    import torch.nn.functional as F
+    torch.manual_seed(0)
+    conv = torch.nn.Conv1d(6, 6, kernel_size=2, dilation=4, padding=0)
+    z = torch.randn(3, 6, 1)
+    lhs = conv(F.pad(z, ((2 - 1) * 4, 0)))
+    rhs = torch.einsum('oi,nit->not', conv.weight[..., -1], z) + conv.bias[None, :, None]
+    assert torch.allclose(lhs, rhs, atol=1e-6)

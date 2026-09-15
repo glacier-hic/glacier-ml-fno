@@ -160,7 +160,8 @@ loglo_cfg         = cfg.get('loglo_tau_eta', {})
 # grid by one dtau and the embedding then reads coordinates the weights never
 # saw.  Validated here and cross-checked against embedding_grid.json below.
 windowing         = cfg.get('windowing')
-validate_windowing(windowing, model_type)
+validate_windowing(windowing, model_type,
+                   loglo_cfg if model_type == 'loglo_tau_eta' else causal_cfg)
 
 downsample_cfg  = cfg.get('downsample')
 loader_cfg      = cfg.get('loader', {}) or {}

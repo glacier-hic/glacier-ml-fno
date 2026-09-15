@@ -110,7 +110,8 @@ loglo_cfg       = train_cfg.get('loglo_tau_eta', {})
 # Windowing comes from the TRAINING config — it decides the tau-grid labeling,
 # so evaluating under a different one reads coordinates the weights never saw.
 windowing       = train_cfg.get('windowing')
-validate_windowing(windowing, model_type)
+validate_windowing(windowing, model_type,
+                   loglo_cfg if model_type == 'loglo_tau_eta' else causal_cfg)
 windowing_mode  = (windowing or {}).get('mode', 'trajectory')
 train_ratio     = train_cfg.get('train_ratio', 0.8)
 xyslice         = _slice(train_cfg.get('xyslice',  [None, -1]))

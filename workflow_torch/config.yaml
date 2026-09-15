@@ -147,7 +147,11 @@ n_modes: [32, 32, 16, 16] # [x, y, eta, tau] -- ONE key shared by every model_ty
 #loglo_tau_eta:
 #  patch_size: [16, 16, 8]
 #  n_layers: 7
-#  causal: false          # true restores the dilated causal temporal conv
+#  causal: false          # true restores the dilated causal temporal conv.
+#                         # REFUSED with a window of 1 (mode: pair): the conv
+#                         # would see only left padding and degenerate to a
+#                         # pointwise channel map.  Same for model_type
+#                         # causal_fno4d*, which are always causal.
 #                         # (~3.7k params at C=16); default off is the Markovian
 #                         # design decision, and the flag keeps the 2x2 of
 #                         # PLAN_next_steps.md §4 answerable rather than assumed
