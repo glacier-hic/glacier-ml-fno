@@ -399,6 +399,96 @@ trajectory and iterative regimes.
 
 ---
 
+## Results — step 0d, ladder rung 1 (run 2026-09-15)
+
+`config_baseline_etau75.yaml` and `config_baseline_none.yaml`, 50 events
+(`dAu_25ev_mb.h5` + `dAu_25ev_mb_2.h5`), 40/10 split, full grid
+`4 x 64 x 64 x 32 x 38`, `model_type: fno`, `n_modes [32,32,16,16]`,
+`hidden_channels 16`, 100 epochs, `windowing: trajectory`.  The two differ in
+exactly one key: `normalization.name`.  Scored on the held-out 10 events from
+`best_model_state_dict.pt` (eval-selected, ~epoch 30).
+
+### Read the verdict in physical units — and mask the padding
+
+Two things had to be fixed before any number meant anything.
+
+**The losses are not comparable.** Training loss is computed in normalised space
+and `LpLoss` is a relative norm — invariant to a global scale, not to the
+per-(eta, tau) reweighting `etau75_3d` applies.  The verdict comes from
+`evaluate.py` -> `ModelEval`, which inverts the normalizer and scores physical
+fields.
+
+**`ModelEval`'s relative metrics are meaningless unmasked.**  With
+`active_threshold` off (the `config_eval.yaml` default) they read `nRMSE ~ 700`,
+`cRMSE_e0 ~ 1e11`: the freeze-out padding divides by structural zero, the same
+failure that forced masking into the eta pre-check, `rollout_gap` and the Tier-2
+index.  `model_eval.py` documents it at the top of its own file and ships the fix.
+At `active_threshold: 0.3` those become `0.448` and `0.039`.
+
+### The numbers
+
+Absolute metrics are threshold-independent (they are not masked):
+
+| | RMSE | MaxError | bRMSE |
+|---|---|---|---|
+| `etau75_3d` | 0.05001 | 0.3933 | 0.03404 |
+| `none` (control) | **0.04748** | 0.3928 | **0.03149** |
+
+Relative metrics, scanned over the mask threshold:
+
+| thr | active % | nRMSE etau75 / none | cRMSE_e0 etau75 / none | fRMSE_high etau75 / none |
+|---|---|---|---|---|
+| 0.05 | 2.91 | **0.512** / 0.586 | 0.069 / **0.061** | 0.570 / **0.567** |
+| 0.1 | 2.13 | **0.518** / 0.725 | 0.066 / **0.059** | 0.620 / **0.584** |
+| 0.3 | 0.96 | **0.448** / 0.871 | **0.039** / 0.046 | **0.515** / 0.620 |
+| 0.5 | 0.59 | **0.345** / 0.825 | **0.029** / 0.030 | **0.439** / 0.638 |
+
+### Verdict: qualified, not clean
+
+* **nRMSE favours `etau75_3d` at every threshold**, by 1.1x to 2.4x, and the
+  margin grows as the mask tightens onto the hot core.  This is the metric the
+  ladder is scored on, so **rung 1 passes on its own terms.**
+* **It costs absolute accuracy**: RMSE 5.3% worse and bRMSE 8.1% worse than the
+  control.  RMSE is dominated by high-amplitude early-tau cells, which is exactly
+  what the normalisation de-emphasises, so this is the expected trade rather than
+  a contradiction — but it is a real cost and it is not what a reader assumes from
+  "normalisation helped".
+* **cRMSE_e0 and fRMSE_high change sign between thresholds 0.1 and 0.3.**  At
+  loose masks the control conserves energy better and resolves high-k better; at
+  tight masks `etau75_3d` does.  **Neither conclusion is robust**, and any future
+  claim about conservation or spectra from this pair must state its threshold.
+
+### D3 — "velocities must not degrade": mixed, and vη is the one to watch
+
+Per-field RMSE (threshold-independent):
+
+| | ε | vx | vy | vη |
+|---|---|---|---|---|
+| `etau75_3d` | **0.01137** | **0.02768** | 0.02995 | 0.13104 |
+| `none` | 0.01310 | 0.02867 | **0.02928** | **0.11887** |
+
+Per-field nRMSE at 0.3: ε **0.0497**/0.0591, vx **0.839**/2.443, vy
+**0.821**/0.885, vη **0.0839**/0.0957 (etau75 / none).
+
+So on **relative** error every field improves, vx dramatically (2.4435 -> 0.8387).
+On **absolute** error `vy` degrades 2.3% and **`vη` degrades 10.2%**.  D3 is
+therefore **not a clean pass**: it holds in nRMSE and fails for vη in RMSE.  vη is
+the field the eta-dependent normalisation variants act on most directly, so this
+is the number to watch when `etau75_eta_3d` is run — and the reason the
+per-field breakdown now ships in `metrics_eval.json` at all (`summary()`
+collapses over channels, so D3 was previously unreadable).
+
+### Also recorded
+
+* Both `fno` runs **overfit well before epoch 100**: eval l2 bottoms near epoch 30
+  (1.016 / 0.955) then oscillates to 1.45 while train loss falls monotonically
+  3.73 -> 0.53.  100 epochs is past the useful point at 40 training events; the
+  eval-selected checkpoint is the one to score.  Set `n_epochs` nearer 40 with
+  `min_save_epoch` unchanged for the next run.
+* Wall time 5977 s and 5967 s, ~56 s/epoch, peak CUDA 13.2 GB, 302 M parameters.
+
+---
+
 ## Phase 0 — prerequisite code fixes (do first, independent of the envelope)
 
 Three of the findings above are genuine bugs in the current code, not defects in

@@ -6,7 +6,7 @@ and what operator each one produces**, and **which inference paths those
 operators can actually be run with**.
 
 If you are here to ask *"can I train on pairs and then roll out with source
-terms?"* — §10 answers it directly, with the boundary between what works today
+terms?"* — §11 answers it directly, with the boundary between what works today
 and what is not written yet.
 
 Companion documents: [`README.md`](README.md) (all model families),
@@ -458,7 +458,7 @@ called once per event per step.
 This is the rollout **mechanics** for `PLAN_jet_source.md` Step 4's
 `inject_source` seam. The **physics** of that step — Milne source components,
 injection in conservative variables, momentum projection, Landau matching, the
-wake head — is a separate body of work and none of it exists yet. §10 states
+wake head — is a separate body of work and none of it exists yet. §11 states
 exactly where the boundary falls and what it would take to cross it.
 
 ---
@@ -550,14 +550,62 @@ A new entry point that builds a model or runs inference needs the same ones.
 * **`PLAN_LogLo_CNO.md` Phase 3 — the CNO local branch.** Gated on G5/G6/G7.
 * **`PLAN_jet_source.md` — everything.** It also depends on a trained one-step
   operator, which needs the baselines below.
-* **The step-0d baselines have not been run.** `config_baseline_etau75.yaml` and
-  `config_baseline_causal_tau_eta.yaml` are committed and ready; until they are
-  run, the LOGLO trunk has nothing to be compared against and *"did LOGLO help?"*
-  is unanswerable.
+* **Cells A, C and D of the §5a 2×2.** Cell B — the trunk reference — is now
+  measured (below); the LOGLO cells are not, so *"did LOGLO help?"* is still
+  unanswered, though it is now answerable.
 
 ---
 
-## 10. Outlook — running with source terms
+## 10. The step-0d baselines (run 2026-09-15)
+
+Three runs, 50 events (`dAu_25ev_mb.h5` + `dAu_25ev_mb_2.h5`), 40/10 split, full
+grid `4 × 64 × 64 × 32 × 38`, 100 epochs, `windowing: trajectory`, scored on the
+held-out 10 events from the eval-selected checkpoint.
+
+| run | model | norm | params | RMSE | MaxError | nRMSE @0.3 |
+|---|---|---|---|---|---|---|
+| 1 | `fno` | `etau75_3d` | 302 M | 0.05001 | 0.3933 | 0.448 |
+| 2 | `causal_fno4d_tau_eta` | `none` | ~7 MB | **0.04184** | **0.2961** | **0.269** |
+| 3 | `fno` | `none` | 302 M | 0.04748 | 0.3928 | 0.871 |
+
+**The trunk result is unambiguous.** Against the *same-normalization* `fno`
+control, the causal τ/η trunk wins every metric and every field — nRMSE 2.2–3.6×
+better at every mask threshold, `fRMSE_high` 1.4–2.5× better, MaxError on ε
+**1.26 vs 5.65** — with ~160× fewer parameters, at 2× the wall time per epoch.
+That gain is the 3D factorization plus the coordinate embedding, both of which
+`LogLoTauEta` shares, so the prior for the trunk swap is good. It is *not* a
+LOGLO result: the local-patch and HF branches are untested.
+
+**The normalization result is qualified.** `etau75_3d` beats the control on nRMSE
+at every threshold (1.1–2.4×) but costs 5.3% absolute RMSE, and `cRMSE_e0` and
+`fRMSE_high` change sign between thresholds 0.1 and 0.3. D3 ("velocities must not
+degrade") is mixed: all four fields improve in nRMSE, while `vη` degrades 10.2%
+in absolute RMSE.
+
+Full detail in `PLAN_learned_norm_deviations.md` (rung 1, D3) and
+`PLAN_LogLo_CNO_deviations.md` (the trunk reference, 2×2 cell B).
+
+### Two things the scoring itself exposed
+
+**`ModelEval`'s relative metrics are unusable unmasked.** With `active_threshold`
+off — the old `config_eval.yaml` default — they read `nRMSE ≈ 700` and
+`cRMSE_e0 ≈ 10¹¹`, because the freeze-out padding divides by structural zero.
+The same failure that forced masking into the η pre-check, `rollout_gap` and the
+Tier-2 index. `model_eval.py` documents it at the top of its own file; the eval
+config now sets `active_threshold: 0.3` by default.
+
+**Masking can flip a verdict**, so quote the threshold. On raw absolute RMSE the
+control looks *better* than `etau75_3d`; masked, `etau75_3d` wins nRMSE 2×. Both
+statements are true and neither is the whole picture — which is why the write-ups
+carry a threshold scan rather than a single number.
+
+**Both `fno` runs overfit well before epoch 100**: eval l2 bottoms near epoch 30,
+then oscillates while train loss keeps falling. At 40 training events, 100 epochs
+is past the useful point.
+
+---
+
+## 11. Outlook — running with source terms
 
 The recurring question this document exists to answer precisely: *is everything in
 place to train on pairs or windows and then roll out iteratively with source

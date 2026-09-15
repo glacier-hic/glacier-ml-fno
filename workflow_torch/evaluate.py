@@ -32,7 +32,9 @@
 #   eval_input_dir   : directory for eval_input_files (local)
 #   use_train_split  : true → score the held-out val split of the training files
 #   nevents          : cap on events read (-1 = all)
-#   active_threshold : ε mask for normalized metrics (0 = off)
+#   active_threshold : ε mask (GeV/fm³) for normalized metrics; default 0.3,
+#                      0 = off.  Without it the freeze-out padding makes every
+#                      relative metric divide by structural zero (nRMSE ~ 700).
 #   eval_batch_size  : inference batch size
 #   metric_backend   : numpy | torch
 #   odir             : output dir for metrics_eval.json + figures
@@ -126,8 +128,19 @@ checkpoint_type  = eval_cfg.get('checkpoint_type', 'best')
 checkpoint_epoch = int(eval_cfg.get('checkpoint_epoch', 10))
 use_train_split  = eval_cfg.get('use_train_split', True)
 nevents          = int(eval_cfg.get('nevents', -1))
-active_threshold = eval_cfg.get('active_threshold', 0.0)
+# Default 0.3 GeV/fm^3, not 0.  Events are zero-padded past their own freeze-out,
+# so with no mask every RELATIVE metric divides by structural zero: measured
+# nRMSE ~ 700 and cRMSE_e0 ~ 1e11 on the step-0d baselines, against 0.448 and
+# 0.039 at 0.3.  model_eval.py documents this failure at the top of its own file
+# and names 0.1-0.5 as the sensible band (just above the QCD freeze-out energy
+# density ~0.3 at T_c ~ 155 MeV).  A config that omits the key used to get the
+# meaningless numbers silently.  Set it to 0 to disable the mask deliberately.
+active_threshold = eval_cfg.get('active_threshold', 0.3)
 active_threshold = float(active_threshold) if active_threshold and active_threshold > 0 else None
+print(f'active_threshold: {active_threshold if active_threshold else "OFF"}'
+      + ('' if active_threshold else
+         '  [WARN] relative metrics (nRMSE, cRMSE, vRMSE, fRMSE) will be '
+         'dominated by freeze-out padding and can read 1e11 — see model_eval.py'))
 eval_batch_size  = int(eval_cfg.get('eval_batch_size', 8))
 metric_backend   = eval_cfg.get('metric_backend', 'numpy')
 odir             = Path(eval_cfg.get('odir', './out_eval'))
@@ -360,12 +373,32 @@ evaluator = ModelEval(
 )
 summary = evaluator.summary()
 
-print('\n=== Metric summary (mean over C, η, τ) ===')
+print(f'\n=== Metric summary (mean over C, η, τ) — '
+      f'active_threshold={active_threshold if active_threshold else "OFF"}, '
+      f'active_frac={summary.get("active_frac", float("nan")):.4f} ===')
+if summary.get('active_frac', 1.0) >= 1.0 and active_threshold:
+    print('  [WARN] active_frac = 1: the mask excluded nothing.  Check that the '
+          'threshold is in the same units as channel 0 (GeV/fm^3).')
 for k, v in summary.items():
     print(f'  {k:<12} {v:.6g}')
 
+# Per-field breakdown.  summary() collapses over channels, so the D3 guard of
+# PLAN_learned_norm.md — "velocities must not degrade" — cannot be read from it.
+# rmse()/max_error()/nrmse() are all (C, neta, T); reduce over (neta, tau).
+per_field = {
+    'RMSE':     evaluator.rmse().mean(axis=(1, 2)),
+    'MaxError': evaluator.max_error().max(axis=(1, 2)),
+    'nRMSE':    evaluator.nrmse().mean(axis=(1, 2)),
+}
+print('\n=== Per-field (mean over η, τ; MaxError is a max) ===')
+print('  ' + 'metric'.ljust(10) + ''.join(n.rjust(14) for n in evaluator.channel_names))
+for name, arr in per_field.items():
+    print('  ' + name.ljust(10) + ''.join(f'{v:14.6g}' for v in arr))
+
 metrics_path = odir / 'metrics_eval.json'
 _out = dict(summary)
+_out['per_field'] = {m: {n: float(v) for n, v in zip(evaluator.channel_names, arr)}
+                     for m, arr in per_field.items()}
 if rollout_summary is not None:
     # Kept under its own key: these are per-tau drift curves, not the one-pass
     # scalars ModelEval reports, and conflating them would misread both.

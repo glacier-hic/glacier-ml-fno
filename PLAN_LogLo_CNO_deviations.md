@@ -146,12 +146,80 @@ there too.
 
 ---
 
+## Results — step 0c, the trunk reference (run 2026-09-15)
+
+`config_baseline_causal_tau_eta.yaml` against `config_baseline_none.yaml`: same
+50 events, same 40/10 split, same full grid, same `n_modes [32,32,16,16]`,
+`hidden_channels 16`, 100 epochs, `windowing: trajectory`, **same
+`normalization: none`** — so the only thing that differs is the trunk.  This is
+the A/B reference §7 Phase 0c calls "the only one LOGLO will ever have", and
+cell **B** of the §5a 2x2.  Scored on the held-out 10 events from
+`best_model_state_dict.pt`, in physical units, over a mask-threshold scan (see
+`PLAN_learned_norm_deviations.md` for why both are necessary).
+
+### The causal trunk wins on every metric, at 1/160th the size
+
+| | `fno` + none | `causal_fno4d_tau_eta` + none |
+|---|---|---|
+| parameters | 301,993,652 (1152 MB) | **~7 MB** |
+| wall time | 5967 s (56 s/epoch) | 11459 s (110 s/epoch) |
+| peak CUDA | 13.2 GB | **10.5 GB** |
+| RMSE | 0.04748 | **0.04184** |
+| MaxError | 0.3928 | **0.2961** |
+| bRMSE | 0.03149 | **0.02728** |
+
+Relative metrics across the mask threshold (fno / causal):
+
+| thr | nRMSE | cRMSE_e0 | fRMSE_high |
+|---|---|---|---|
+| 0.05 | 0.586 / **0.267** | **0.061** / 0.065 | 0.567 / **0.419** |
+| 0.1 | 0.725 / **0.284** | 0.059 / **0.058** | 0.584 / **0.389** |
+| 0.3 | 0.871 / **0.269** | 0.046 / **0.030** | 0.620 / **0.299** |
+| 0.5 | 0.825 / **0.227** | 0.030 / **0.017** | 0.638 / **0.257** |
+
+**nRMSE 2.2x-3.6x better at every threshold**, and **fRMSE_high 1.4x-2.5x
+better** — the causal trunk resolves high-k structure the joint-4D FNO does not,
+which is the direction the jet programme cares about.  Per-field it wins all four
+channels on both RMSE and nRMSE; the starkest single number is **MaxError on ε:
+1.26 against 5.65**, 4.5x lower.
+
+The one place it does not lead is `cRMSE_e0` at the two loosest thresholds, where
+the FNO is 1-6% better; from 0.3 inward the causal trunk is 1.5-1.8x better.
+
+### What this does and does not license
+
+* **It supports the trunk swap.**  The gain comes from the 3D factorization
+  (tau leaving the spectral domain) plus the tau/eta embedding, which
+  `LogLoTauEta` shares — so the prior for step 2 is good.
+* **It is not a LOGLO result.**  LOGLO adds the local-patch and HF branches on
+  top of this factorization; nothing here measures them.  Cell B is now fixed;
+  cells A, C and D are not run.
+* **The 160x parameter gap is the factorization, not the temporal conv** —
+  which is ~3.7k parameters (§5a).  A 4D weight is `(C,C,32,32,16,9)` against
+  a 3D `(C,C,32,32,9)`.
+* **The causal trunk is 2x slower per epoch** despite being far smaller: seven
+  layers of 3D FFTs per tau slice cost more than one joint 4D FFT.  Budget for
+  that when sizing step 2 — `LogLoTauEta` adds two more branches on top.
+
+### Caveats on the reference itself
+
+* **Both runs overfit before epoch 100** (eval l2 bottoms near epoch 30).  The
+  scored weights are the eval-selected ones; at 40 training events, 100 epochs is
+  past the useful point.
+* **40 training events is the binding constraint**, not the architecture.  Read
+  these as a ranking, not as achievable accuracy.
+* The comparison is `trajectory` windowing only — the one-shot task.  §5a's
+  preference for running the 2x2 in the one-step regime is untested here, and
+  D3 above records why it cannot be run at W = 1.
+
+---
+
 ## Still open
 
 - **Phase 3 (CNO local branch)** is unimplemented by design — `local_branch='cno'`
   raises rather than falling back to spectral. Entry gate G5/G6/G7; risk R2
   (the alias-free activation is an 8× volume expansion in 3D) is the reason it is
   a spike rather than a deliverable.
-- **No LOGLO training result yet.** The step-0d baselines have not been run, so
-  the 2×2 of §5a has no reference. Until they are, "did LOGLO help?" is
-  unanswerable — which is the whole reason `PLAN_next_steps.md` puts them first.
+- **No LOGLO training result yet.** Cell B of the §5a 2×2 is now fixed (above);
+  cells A, C and D are not run, so "did LOGLO help?" remains unanswered — but it
+  is now *answerable*, which it was not before.
