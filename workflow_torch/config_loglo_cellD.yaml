@@ -1,0 +1,74 @@
+# ---------------------------------------------------------------------------
+# 2x2 CELL D — both — the cell that answers the interaction question
+#   PLAN_LogLo_CNO.md §5a / PLAN_next_steps.md §4
+#
+#   python train.py --config config_loglo_cellD.yaml
+#
+# All four cells are the SAME class (LogLoTauEta) differing only in two boolean
+# flags, so the interaction term (D-C)-(B-A) is not contaminated by a code-path
+# difference.  Measured parameter deltas confirm the factors are independent:
+#   B-A = D-C = 3,696  (the temporal conv, 7*(16*16*2+16))
+#   C-A = D-B = 151,662 (the local + HFP branches)
+#
+#   C - A  = does LOGLO help?
+#   B - A  = does tau mixing help WITHOUT LOGLO?
+#   D - C  = does tau mixing help WITH LOGLO?
+#   (D-C) - (B-A) = the interaction
+#
+# Same 50 events / 40-10 split / full grid as the step-0d baselines, so these
+# slot straight into that comparison.  40 epochs, not 100: both fno baselines
+# overfit well before epoch 100 (eval l2 bottomed near epoch 30 then oscillated).
+#
+# n_modes: the first three entries are used and already resolve the same |k_eta|
+# band as a 4D fno at the same entry — see PLAN_LogLo_CNO_deviations.md D1.
+# ---------------------------------------------------------------------------
+
+data_source: local
+odir:      ./out_loglo_cellD
+model_dir: ./checkpoints_loglo_cellD
+
+input_dir: ../data
+input_files:
+  - dAu_25ev_mb.h5
+  - dAu_25ev_mb_2.h5
+
+nevents_in:  -1
+start_event:  0
+lazy: true
+
+normalization:
+  name: none              # held fixed across all four cells and the baselines
+norm_chunk_size: 64
+
+train_ratio: 0.8
+xyslice:  [null, -1]
+etaslice: [null, -1]
+tauslice: [null, null]
+
+model_type: loglo_tau_eta
+hidden_channels: 16
+n_modes: [32, 32, 16, 16]
+loglo_tau_eta:
+  patch_size: [16, 16, 8]   # divides 64/64/32 exactly, after any downsample
+  n_layers: 7
+  causal: true
+  use_local_branch: true
+  use_hfp_branch: true
+  tau_max: 12.4
+  eta_max: 4.0
+
+n_epochs: 40
+batch_size: 1
+checkpoint_freq: null     # disk: 4 cells x ~7 GB base is enough
+min_save_epoch:  null     # unconstrained best-selection
+save_last: true
+eval_interval: 2
+test_batch_sizes: [2]
+
+loader:
+  num_workers: 4
+  prefetch_factor: 2
+
+lr: 8.0e-3
+weight_decay: 1.0e-4
+log_directly: true

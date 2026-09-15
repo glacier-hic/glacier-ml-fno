@@ -455,3 +455,69 @@ def test_no_1x1_conv3d_remains():
     offenders = [n for n, mod in m.named_modules()
                  if isinstance(mod, torch.nn.Conv3d) and tuple(mod.kernel_size) == (1, 1, 1)]
     assert not offenders, f'1x1 Conv3d reintroduced at: {offenders}'
+
+
+# ---------------------------------------------------------------------------
+# the 2x2 of PLAN_LogLo_CNO.md §5a — all four cells in one class
+# ---------------------------------------------------------------------------
+CELLS = {
+    'A': dict(causal=False, use_local_branch=False, use_hfp_branch=False),
+    'B': dict(causal=True,  use_local_branch=False, use_hfp_branch=False),
+    'C': dict(causal=False, use_local_branch=True,  use_hfp_branch=True),
+    'D': dict(causal=True,  use_local_branch=True,  use_hfp_branch=True),
+}
+
+
+@pytest.mark.parametrize('cell', sorted(CELLS))
+def test_every_2x2_cell_runs(cell):
+    """A and C must differ only by a flag, as the plan assumes — and B must be
+    runnable in the same class rather than approximated by CausalFNO4DTauEta,
+    which would put a different code path inside the factorial."""
+    torch.manual_seed(0)
+    m = _model(**CELLS[cell]).eval()
+    x = torch.randn(B, C, X, Y, Z, T)
+    with torch.no_grad():
+        assert m(x).shape == (B, C, X, Y, Z, T)
+
+
+def test_branches_off_removes_their_parameters():
+    a = sum(p.numel() for p in _model(**CELLS['A']).parameters())
+    c = sum(p.numel() for p in _model(**CELLS['C']).parameters())
+    assert a < c, 'turning the branches off must remove parameters'
+    m = _model(**CELLS['A'])
+    assert m.hfp is None
+    for blk in m.blocks:
+        assert not hasattr(blk, 'local_conv')
+        assert not hasattr(blk, 'hfp_mlp')
+
+
+def test_the_two_factors_are_independent():
+    """The 2x2 only means anything if `causal` and the branches are separable:
+    the parameter delta from `causal` must be the same with branches on and off.
+    """
+    n = {k: sum(p.numel() for p in _model(**v).parameters()) for k, v in CELLS.items()}
+    assert n['B'] - n['A'] == n['D'] - n['C']          # the temporal conv
+    assert n['C'] - n['A'] == n['D'] - n['B']          # the LOGLO branches
+
+
+def test_branches_off_still_conditions_on_tau():
+    """Cell A is a 3D spatial operator WITH tau/eta conditioning — dropping the
+    branches must not silently drop the embedding too."""
+    torch.manual_seed(0)
+    m = _model(**CELLS['A']).eval()
+    x = torch.randn(B, C, X, Y, Z, T)
+    shifted = make_tau_tensor(GRID['tau_min'] + 1.0, GRID['dtau'], T)
+    with torch.no_grad():
+        assert not torch.allclose(m(x), m(x, tau=shifted))
+
+
+def test_branches_off_is_still_markovian():
+    torch.manual_seed(0)
+    m = _model(**CELLS['A']).eval()
+    x = torch.randn(B, C, X, Y, Z, T)
+    tau = make_tau_tensor(GRID['tau_min'], GRID['dtau'], T)
+    with torch.no_grad():
+        full = m(x)
+        for k in range(T):
+            assert torch.allclose(full[..., k:k + 1], m(x[..., k:k + 1], tau=tau[k:k + 1]),
+                                  atol=1e-5)
