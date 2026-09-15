@@ -147,13 +147,33 @@ class LogLoBlock(nn.Module):
     transport structure spatially — it re-injects the current state's
     high-frequency texture at each depth so successive low-mode convolutions do
     not smooth it away.
+
+    Parameters
+    ----------
+    use_local_branch, use_hfp_branch : bool
+        The two branches LOGLO adds on top of the global spectral convolution.
+        Turning both off leaves a pure 3D spatial operator, which is what the 2x2
+        of ``PLAN_LogLo_CNO.md`` §5a calls "branches off".  A disabled branch
+        builds no submodules at all, so it costs no parameters.
+    branch_sum : {'mean', 'sum'}
+        How the active branches combine before entering the residual stream.
+        ``'mean'`` (default) averages them; ``'sum'`` reproduces the paper's
+        Eq. 2.  See ``PLAN_LogLo_CNO_deviations.md`` D5 — the sum is a defect at
+        depth, not a faithful detail worth keeping as the default.
     """
 
     def __init__(self, channels, n_modes_global, patch_size, n_modes_local,
-                 init_std="torch"):
+                 init_std="torch", use_local_branch=True, use_hfp_branch=True,
+                 branch_sum="mean"):
         super().__init__()
         C = channels
         self.patch_size = tuple(int(p) for p in patch_size)
+        self.use_local_branch = bool(use_local_branch)
+        self.use_hfp_branch = bool(use_hfp_branch)
+        if branch_sum not in ("mean", "sum"):
+            raise ValueError(
+                f"branch_sum must be 'mean' or 'sum', got {branch_sum!r}")
+        self.branch_sum = branch_sum
 
         self.global_conv = SpectralConvND(C, C, [int(m) for m in n_modes_global],
                                           init_std=init_std)
@@ -164,28 +184,48 @@ class LogLoBlock(nn.Module):
         # channel per branch per block at initialization.
         self.global_gate = SoftGating(C, n_dim=3, bias=False)
 
-        self.local_conv = SpectralConvND(C, C, [int(m) for m in n_modes_local],
-                                         init_std=init_std)
-        self.local_skip = Pointwise(C, C)
-        self.local_mlp = ChannelMLPResidual(C)
-        self.local_gate = SoftGating(C, n_dim=3, bias=False)
+        if self.use_local_branch:
+            self.local_conv = SpectralConvND(
+                C, C, [int(m) for m in n_modes_local], init_std=init_std)
+            self.local_skip = Pointwise(C, C)
+            self.local_mlp = ChannelMLPResidual(C)
+            self.local_gate = SoftGating(C, n_dim=3, bias=False)
 
-        self.hfp_mlp = ChannelMLPResidual(C)
+        if self.use_hfp_branch:
+            self.hfp_mlp = ChannelMLPResidual(C)
 
     def __call__(self, z_bt, z_prime_bt, apply_activation=True):
         """(B*T, C, X, Y, Z) x2 -> (z_new, z_prime_new)."""
         y_global = nn.gelu(self.global_conv(z_bt) + self.global_skip(z_bt))
         y_global = self.global_mlp(y_global) + self.global_gate(z_bt)
 
-        patches, counts = split_patches(z_bt, self.patch_size)
-        y_patches = nn.gelu(self.local_conv(patches) + self.local_skip(patches))
-        y_local = merge_patches(y_patches, z_bt.shape[0], z_bt.shape[2:],
-                                self.patch_size, counts)
-        y_local = self.local_mlp(y_local) + self.local_gate(z_bt)
+        branches = [y_global]
+        if self.use_local_branch:
+            patches, counts = split_patches(z_bt, self.patch_size)
+            y_patches = nn.gelu(self.local_conv(patches) + self.local_skip(patches))
+            y_local = merge_patches(y_patches, z_bt.shape[0], z_bt.shape[2:],
+                                    self.patch_size, counts)
+            branches.append(self.local_mlp(y_local) + self.local_gate(z_bt))
 
-        y_hfp = self.hfp_mlp(z_prime_bt)
+        # z_prime is passed through unchanged when the HFP branch is off, so the
+        # caller's loop needs no special case.
+        y_hfp = self.hfp_mlp(z_prime_bt) if self.use_hfp_branch else z_prime_bt
+        if self.use_hfp_branch:
+            branches.append(y_hfp)
 
-        z_new = y_global + y_local + y_hfp
+        z_new = branches[0]
+        for b in branches[1:]:
+            z_new = z_new + b
+        if self.branch_sum == "mean" and len(branches) > 1:
+            # Average, not sum.  The caller adds z_new to a residual stream, so an
+            # unnormalised sum makes the per-block increment scale with the NUMBER
+            # of branches, and that compounds over n_layers: measured output std
+            # at init with n_layers=7 is 28.7 for the global branch alone against
+            # 657 with all three -- 23x, which is why the three-branch cells
+            # started at ~100x the loss and could not be compared with the others
+            # at a shared learning rate.  Exactly the identity when only the
+            # global branch is active, so single-branch runs are unaffected.
+            z_new = z_new / len(branches)
         if apply_activation:
             # The paper skips the non-linearity on the last Fourier layer
             # (arXiv:2504.04260 §2 footnote 1).

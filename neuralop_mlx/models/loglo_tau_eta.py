@@ -154,6 +154,22 @@ class LogLoTauEta(nn.Module):
         ``True`` — a dilated left-padded Conv1d per block.
     t_kernel_size, dilation_schedule : int, str
         Temporal conv parameters; used only when ``causal=True``.
+    use_local_branch, use_hfp_branch : bool
+        The two branches LOGLO adds on top of the global spectral convolution.
+        Both default True.  Turning both off leaves a pure 3D spatial operator
+        with τ/η conditioning — what ``PLAN_LogLo_CNO.md`` §5a calls "branches
+        off", and what lets all four cells of that 2x2 run inside one class.
+    branch_sum : {'mean', 'sum'}
+        How the branches combine before entering the residual stream.  ``'mean'``
+        (default) averages them; ``'sum'`` is the paper's Eq. 2 and this port's
+        original behaviour.  The sum is a defect at depth: the caller adds the
+        result to a residual stream, so an unnormalised sum makes the increment
+        scale with the branch count and compound over ``n_layers``.  Measured at
+        ``n_layers=7``: output std at init 28.7 with the global branch alone
+        against 657 with all three.  The three-branch cells then start ~100x
+        worse in loss and cannot be compared with the others at a shared learning
+        rate.  ``'mean'`` is exactly the identity when only the global branch is
+        active.  See ``PLAN_LogLo_CNO_deviations.md`` D5.
     use_delta_tau : bool
         Add 2 channels embedding the local Δτ.  A **constructor** kwarg, not a
         forward one: it changes the lift width and therefore the state dict.
@@ -190,6 +206,9 @@ class LogLoTauEta(nn.Module):
         t_kernel_size: int = 2,
         dilation_schedule: str = "double",
         use_delta_tau: bool = False,
+        use_local_branch: bool = True,
+        use_hfp_branch: bool = True,
+        branch_sum: str = "mean",
         hfp_pool: int = 4,
         hfp_noise_alpha: float = 0.025,
         use_checkpoint: bool = False,
@@ -243,6 +262,9 @@ class LogLoTauEta(nn.Module):
         self.eta_min, self.deta = eta_min, deta
         self.causal = bool(causal)
         self.use_delta_tau = bool(use_delta_tau)
+        self.use_local_branch = bool(use_local_branch)
+        self.use_hfp_branch = bool(use_hfp_branch)
+        self.branch_sum = branch_sum
         self.hfp_noise_alpha = float(hfp_noise_alpha)
         self.use_checkpoint = bool(use_checkpoint)
         self.local_branch = local_branch
@@ -252,12 +274,16 @@ class LogLoTauEta(nn.Module):
         n_coord = 4 + 2 * int(self.use_delta_tau)
         self.n_coord_channels = n_coord
 
-        self.hfp = HFPExtractor3D(pool=hfp_pool)
+        # The extractor is only built when the branch that consumes it exists.
+        self.hfp = HFPExtractor3D(pool=hfp_pool) if self.use_hfp_branch else None
         self.lift = Pointwise(in_channels + n_coord, C)
 
         self.blocks = [
             LogLoBlock(C, n_modes_spatial, patch_size, n_modes_local,
-                       init_std=init_std)
+                       init_std=init_std,
+                       use_local_branch=self.use_local_branch,
+                       use_hfp_branch=self.use_hfp_branch,
+                       branch_sum=branch_sum)
             for _ in range(n_layers)
         ]
         self.tau_biases = [TauBias(C) for _ in range(n_layers)]
@@ -392,9 +418,9 @@ class LogLoTauEta(nn.Module):
         # than passed through the pool; that keeps the lift weights shared
         # between the two streams, as the paper intends.
         x_bt, _, _ = fold_t(x)
-        x_hf_bt = self.hfp(x_bt)
+        x_hf_bt = self.hfp(x_bt) if self.use_hfp_branch else None
 
-        if self.training and self.hfp_noise_alpha > 0.0:
+        if self.use_hfp_branch and self.training and self.hfp_noise_alpha > 0.0:
             # Appendix E Eq. 11.  Reduce over (C, X, Y, Z) only: reducing over T
             # as well would mix the statistics of independent samples once T is a
             # batch axis.  ddof=1 matches torch's Tensor.std default.
@@ -407,7 +433,8 @@ class LogLoTauEta(nn.Module):
 
         coords_bt, _, _ = fold_t(coords)
         z_bt = self.lift(mx.concatenate([x_bt, coords_bt], axis=1))
-        z_prime_bt = self.lift(mx.concatenate([x_hf_bt, coords_bt], axis=1))
+        z_prime_bt = (self.lift(mx.concatenate([x_hf_bt, coords_bt], axis=1))
+                      if self.use_hfp_branch else z_bt)
 
         for i, blk in enumerate(self.blocks):
             apply_act = (i != self.n_layers - 1)

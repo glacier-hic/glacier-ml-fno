@@ -480,7 +480,10 @@ def load_loglo_from_torch(source, mlx_model, map_location="cpu"):
 
     for i, blk in enumerate(mlx_model.blocks):
         base = f"blocks.{i}"
-        for branch in ("global", "local"):
+        # A disabled branch builds no submodules on either side, so there is
+        # nothing to map and no torch key to leave unclaimed.
+        active = ["global"] + (["local"] if blk.use_local_branch else [])
+        for branch in active:
             conv = getattr(blk, f"{branch}_conv")
             _transfer_spectral_conv(state_dict, f"{base}.{branch}_conv", conv, seen)
             _transfer_pointwise(state_dict, f"{base}.{branch}_skip.lin",
@@ -496,7 +499,8 @@ def load_loglo_from_torch(source, mlx_model, map_location="cpu"):
             b = _find_weight(state_dict, [f"{base}.{branch}_gate.bias"], seen=seen)
             if b is not None and gate.bias is not None:
                 _assign(gate, "bias", b.numpy().astype(np.float32))
-        _transfer_branch_mlp(state_dict, f"{base}.hfp_mlp", blk.hfp_mlp, seen)
+        if blk.use_hfp_branch:
+            _transfer_branch_mlp(state_dict, f"{base}.hfp_mlp", blk.hfp_mlp, seen)
 
     for name in ("tau_biases", "eta_biases"):
         for i, bias in enumerate(getattr(mlx_model, name)):

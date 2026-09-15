@@ -341,3 +341,152 @@ class TestConstruction:
     def test_yaml_lists_round_trip_as_tuples(self):
         m = _build(n_modes_spatial=[8, 8, 7], patch_size=[8, 8, 4])
         assert m.n_modes_spatial == (8, 8, 7) and m.patch_size == (8, 8, 4)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Branch flags and branch combination (the §5a 2x2, and deviation D5)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+CELLS = {
+    "A_global_only": (False, False),
+    "B_local": (True, False),
+    "C_hfp": (False, True),
+    "D_all_three": (True, True),
+}
+
+
+def _cell(name, **over):
+    loc, hfp = CELLS[name]
+    return _build(use_local_branch=loc, use_hfp_branch=hfp, **over)
+
+
+class TestBranchFlags:
+    """The 2x2 of PLAN_LogLo_CNO.md §5a runs inside one class rather than
+    approximating a cell with a different model."""
+
+    @pytest.mark.parametrize("cell", list(CELLS))
+    def test_every_cell_runs(self, cell):
+        m = _cell(cell)
+        m.train(False)
+        y = m(mx.random.normal((B, C, X, Y, Z, T)))
+        mx.eval(y)
+        assert y.shape == (B, C, X, Y, Z, T)
+
+    def test_branches_off_removes_their_parameters(self):
+        n = lambda m: sum(v.size for _, v in tree_flatten(m.parameters()))
+        a, b, c, d = (n(_cell(k)) for k in CELLS)
+        assert a < b and a < c and b < d and c < d
+        # the factorial is clean: adding local costs the same with or without hfp
+        assert (b - a) == (d - c)
+        assert (c - a) == (d - b)
+
+    def test_disabled_branch_builds_no_submodules(self):
+        m = _cell("A_global_only")
+        blk = m.blocks[0]
+        assert not hasattr(blk, "local_conv") and not hasattr(blk, "hfp_mlp")
+        assert m.hfp is None
+
+    def test_branches_off_still_conditions_on_tau(self):
+        m = _cell("A_global_only")
+        m.train(False)
+        x = mx.random.normal((B, C, X, Y, Z, T))
+        a = m(x, tau=make_tau_tensor(0.58, 0.1, T))
+        b = m(x, tau=make_tau_tensor(6.0, 0.1, T))
+        mx.eval(a, b)
+        assert float(mx.max(mx.abs(a - b))) > 1e-6
+
+    def test_branches_off_is_still_markovian(self):
+        m = _cell("A_global_only")
+        m.train(False)
+        x = mx.random.normal((B, C, X, Y, Z, T))
+        full = m(x)
+        mx.eval(full)
+        tau = make_tau_tensor(GRID["tau_min"], GRID["dtau"], T)
+        for k in range(T):
+            one = m(x[..., k:k + 1], tau=tau[k:k + 1])
+            mx.eval(one)
+            assert float(mx.max(mx.abs(full[..., k:k + 1] - one))) < 1e-5, k
+
+
+class TestBranchSum:
+    """Deviation D5: the branches are averaged, not summed.
+
+    The caller adds the block output to a residual stream, so an unnormalised sum
+    makes the per-block increment scale with the *number* of branches and compound
+    over depth. That is what made the three-branch cells of the 2x2 start ~100x
+    worse in loss and be incomparable with the others at a shared learning rate —
+    an initialisation-scale artefact read as "LOGLO hurts".
+    """
+
+    @staticmethod
+    def _out_std(branch_sum, cell, n_layers=5):
+        m = _cell(cell, n_layers=n_layers, branch_sum=branch_sum)
+        m.train(False)
+        y = m(mx.random.normal((B, C, X, Y, Z, T)))
+        mx.eval(y)
+        return float(mx.std(y))
+
+    def test_summing_branches_blows_up_the_residual_stream(self):
+        one = self._out_std("sum", "A_global_only")
+        three = self._out_std("sum", "D_all_three")
+        assert three > 5 * one, f"expected a blow-up, got {one:.1f} -> {three:.1f}"
+
+    def test_mean_brings_the_cells_into_one_regime(self):
+        one = self._out_std("mean", "A_global_only")
+        three = self._out_std("mean", "D_all_three")
+        assert 0.05 < three / one < 5, f"cells mismatched: {one:.1f} vs {three:.1f}"
+
+    def test_mean_is_the_identity_for_a_single_branch(self):
+        """Exactly identity when only the global branch is active — which is why
+        cell A and B checkpoints predating the change are unaffected."""
+        a = _cell("A_global_only", branch_sum="mean")
+        b = _cell("A_global_only", branch_sum="sum")
+        b.update(a.parameters())
+        a.train(False)
+        b.train(False)
+        x = mx.random.normal((B, C, X, Y, Z, T))
+        ya, yb = a(x), b(x)
+        mx.eval(ya, yb)
+        assert float(mx.max(mx.abs(ya - yb))) == 0.0
+
+    def test_mean_is_not_the_identity_once_a_branch_is_added(self):
+        a = _cell("B_local", branch_sum="mean")
+        b = _cell("B_local", branch_sum="sum")
+        b.update(a.parameters())
+        a.train(False)
+        b.train(False)
+        x = mx.random.normal((B, C, X, Y, Z, T))
+        ya, yb = a(x), b(x)
+        mx.eval(ya, yb)
+        assert float(mx.max(mx.abs(ya - yb))) > 1e-4
+
+    def test_branch_sum_is_validated(self):
+        with pytest.raises(ValueError, match="branch_sum"):
+            _build(branch_sum="average")
+
+    def test_mean_is_the_default(self):
+        assert _build().branch_sum == "mean"
+        assert _build().blocks[0].branch_sum == "mean"
+
+    def test_branch_sum_does_not_change_the_parameter_count(self):
+        """The factorial stays clean: this is a forward-pass change only."""
+        n = lambda m: sum(v.size for _, v in tree_flatten(m.parameters()))
+        assert n(_build(branch_sum="mean")) == n(_build(branch_sum="sum"))
+
+    def test_branch_sum_round_trips_through_a_checkpoint(self, tmp_path):
+        from neuralop_mlx import Trainer
+        m = _build(branch_sum="sum")
+        m.train(False)
+        x = mx.random.normal((B, C, X, Y, Z, T))
+        before = m(x)
+        mx.eval(before)
+        Trainer(model=m, n_epochs=1, verbose=False).checkpoint(str(tmp_path), name="m")
+        back = _build(branch_sum="sum")
+        tr = Trainer(model=back, n_epochs=1, verbose=False)
+        tr.load_checkpoint(str(tmp_path), name="m")
+        back.train(False)
+        after = back(x)
+        mx.eval(after)
+        assert back.branch_sum == "sum"
+        assert float(mx.max(mx.abs(before - after))) < 1e-6

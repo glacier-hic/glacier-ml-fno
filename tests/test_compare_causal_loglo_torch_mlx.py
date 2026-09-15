@@ -166,6 +166,51 @@ class TestLogLoTauEta:
                  tau=np.linspace(0.58, 1.1, 5).astype(np.float32),
                  eta=np.linspace(-5, 5, 8).astype(np.float32))
 
+    # The 2x2 of PLAN_LogLo_CNO.md §5a, times both branch-combination modes.
+    # This is the matrix that would have caught the branch_sum divergence
+    # immediately: after torch switched its default from 'sum' to 'mean' (D5) and
+    # MLX had not, the plain parity test failed at max|Δ| = 3.8 — a gross
+    # disagreement, not numerical drift.
+    @pytest.mark.parametrize("use_local,use_hfp", [
+        (False, False), (True, False), (False, True), (True, True)],
+        ids=["A_global_only", "B_local", "C_hfp", "D_all_three"])
+    @pytest.mark.parametrize("branch_sum", ["mean", "sum"])
+    def test_forward_parity_across_the_2x2_and_branch_sum(self, use_local,
+                                                          use_hfp, branch_sum):
+        kw = dict(in_channels=4, out_channels=4, hidden_channels=8,
+                  n_modes_spatial=(8, 8, 7), patch_size=(8, 8, 4), n_layers=2,
+                  use_local_branch=use_local, use_hfp_branch=use_hfp,
+                  branch_sum=branch_sum, **GRID)
+        t = TLogLo(factorization=None, **kw)
+        m = MLogLo(**kw)
+        load_loglo_from_torch(t, m)
+        _compare(t, m, np.random.randn(1, 4, 16, 16, 8, 5).astype(np.float32))
+
+    def test_branch_sum_default_agrees_with_torch(self):
+        """Both sides must default to the same combination rule. They diverged
+        once already, silently, when torch changed its default."""
+        kw = dict(in_channels=4, out_channels=4, hidden_channels=8,
+                  n_modes_spatial=(8, 8, 7), patch_size=(8, 8, 4), n_layers=1,
+                  **GRID)
+        assert MLogLo(**kw).branch_sum == TLogLo(factorization=None, **kw).branch_sum
+
+    def test_parameter_counts_match_across_the_2x2(self):
+        """A disabled branch must cost nothing on either side, or the factorial
+        is not comparing what it claims to."""
+        from mlx.utils import tree_flatten
+        for use_local, use_hfp in [(False, False), (True, False),
+                                   (False, True), (True, True)]:
+            kw = dict(in_channels=4, out_channels=4, hidden_channels=8,
+                      n_modes_spatial=(8, 8, 7), patch_size=(8, 8, 4), n_layers=2,
+                      use_local_branch=use_local, use_hfp_branch=use_hfp, **GRID)
+            t = TLogLo(factorization=None, **kw)
+            m = MLogLo(**kw)
+            n_t = sum(p.numel() for p in t.parameters())
+            # MLX stores each complex spectral weight as two float32 arrays.
+            n_m = sum(v.size for k, v in tree_flatten(m.parameters())
+                      if not k.endswith("weight_i"))
+            assert n_t == n_m, (use_local, use_hfp, n_t, n_m)
+
     def test_transfer_from_a_checkpoint_file(self, tmp_path):
         kw = dict(in_channels=4, out_channels=4, hidden_channels=8,
                   n_modes_spatial=(8, 8, 7), patch_size=(8, 8, 4), n_layers=2,

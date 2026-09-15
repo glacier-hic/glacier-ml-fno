@@ -49,7 +49,7 @@ python -m pytest tests/test_weight_transfer.py tests/test_layers_mlx.py \
     tests/test_compare_torch_mlx.py tests/test_causal_fno_4d_mlx.py \
     tests/test_loglo_tau_eta_mlx.py tests/test_compare_causal_loglo_torch_mlx.py \
     tests/test_workflow_model_mlx.py -v
-# Expected: 193 passed
+# Expected: 219 passed
 ```
 
 (`pytest tests/` collects the whole directory, which includes data-pipeline
@@ -310,7 +310,9 @@ MLX version — the MLX constructor will raise `TypeError`.
 | TFNO Tucker checkpoint file round-trip | `test_weight_transfer.py` | Passing |
 | `CausalFNO4D` / `CausalFNO4DTauEta` forward, causality, prefix truncation, T-independence | `test_causal_fno_4d_mlx.py` | Passing (34) |
 | `LogLoTauEta` Markovian contract, η band, patch modes, HFP, gradient checkpointing | `test_loglo_tau_eta_mlx.py` | Passing (39) |
-| All three 4D models vs PyTorch, dense **and** Tucker source (rel < 1e-5) | `test_compare_causal_loglo_torch_mlx.py` | Passing (19); measured ~5e-7 |
+| All three 4D models vs PyTorch, dense **and** Tucker source (rel < 1e-5) | `test_compare_causal_loglo_torch_mlx.py` | Passing (29); measured ~5e-7 |
+| LOGLO §5a 2x2 (4 cells) x `branch_sum` {mean, sum} vs PyTorch | `test_compare_causal_loglo_torch_mlx.py` | Passing (8) |
+| `branch_sum` default and per-cell parameter counts agree with PyTorch | `test_compare_causal_loglo_torch_mlx.py` | Passing |
 | MLX model factory: every `model_type` builds, forwards, absorbs `model(**sample)` | `test_workflow_model_mlx.py` | Passing (32) |
 | `tau_grid_origin` agrees with the torch factory across all windowing modes | `test_workflow_model_mlx.py` | Passing |
 | 4D models: one training step updates every parameter; checkpoint holds every parameter | `test_training_mlx.py` | Passing |
@@ -324,7 +326,7 @@ MLX version — the MLX constructor will raise `TypeError`.
 |-------|----------|-------|
 | `CausalFNO4D` | `models/causal_fno_4d.py` | 3D spectral conv per τ + dilated **left-padded** Conv1d along τ. Causality is structural; `verify_causality()` is the guard. |
 | `CausalFNO4DTauEta` | `models/causal_fno_4d.py` | The above + 4 sinusoidal τ/η input channels and a per-block `TauBias`/`EtaBias` refresh. Accepts a per-sample `(B, T)` τ grid. |
-| `LogLoTauEta` | `models/loglo_tau_eta.py` | LOGLO trunk: global + per-patch local spectral branches + an HFP recurrent state. T is a pure batch axis unless `causal=True`. |
+| `LogLoTauEta` | `models/loglo_tau_eta.py` | LOGLO trunk: global + per-patch local spectral branches + an HFP recurrent state. T is a pure batch axis unless `causal=True`. Carries `use_local_branch` / `use_hfp_branch` (the §5a 2x2) and `branch_sum='mean'` (deviation D5 — the branches are averaged, not summed, so the residual increment does not scale with the branch count). |
 
 All three are dense-weight: `factorization='tucker'` **raises** rather than being
 silently ignored. A *trained* Tucker checkpoint still transfers exactly — the
