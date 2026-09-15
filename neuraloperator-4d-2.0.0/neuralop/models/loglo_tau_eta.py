@@ -94,6 +94,7 @@ from ..layers.embeddings import (
     TauBias,
     sinusoidal_eta_embedding,
     sinusoidal_tau_embedding,
+    to_tau_channel_layout,
 )
 from ..layers.skip_connections import SoftGating
 from .base_model import BaseModel
@@ -498,23 +499,35 @@ class LogLoTauEta(BaseModel, name="LogLoTauEta"):
 
     # -- coordinate channels ----------------------------------------------
     def _coord_channels(self, x, tau, eta):
-        """Broadcast the coordinate embeddings to (B, n_coord, X, Y, Z, T)."""
+        """Broadcast the coordinate embeddings to (B, n_coord, X, Y, Z, T).
+
+        ``tau`` may be ``(T,)`` — one grid for the batch — or ``(B, T)``, which is
+        what a per-sample window start produces (Tier 2).  eta never moves with
+        the window, so it stays ``(Z,)``.
+        """
         B, _, X, Y, Z, T = x.shape
         dtype = x.dtype
-        tau_emb = sinusoidal_tau_embedding(tau, self.tau_max).to(dtype=dtype)  # (T,2)
+        tau_emb = sinusoidal_tau_embedding(tau, self.tau_max).to(dtype=dtype)
         eta_emb = sinusoidal_eta_embedding(eta, self.eta_max).to(dtype=dtype)  # (Z,2)
 
-        chans = [tau_emb.T.view(1, 2, 1, 1, 1, T).expand(B, 2, X, Y, Z, T),
+        chans = [to_tau_channel_layout(tau_emb).expand(B, 2, X, Y, Z, T),
                  eta_emb.T.view(1, 2, 1, 1, Z, 1).expand(B, 2, X, Y, Z, T)]
         if self.use_delta_tau:
-            # Backward difference, first step repeated.  Inert on a uniform grid
-            # (R9): test it with a non-uniform tau vector.
-            dtau = torch.diff(tau, prepend=tau[:1])
+            # Backward difference along tau, first step repeated.  Inert on a
+            # uniform grid (R9): test it with a non-uniform tau vector.
+            dtau = torch.diff(tau, dim=-1, prepend=tau[..., :1])
             dtau_emb = sinusoidal_tau_embedding(dtau, self.tau_max).to(dtype=dtype)
-            chans.append(dtau_emb.T.view(1, 2, 1, 1, 1, T).expand(B, 2, X, Y, Z, T))
+            chans.append(to_tau_channel_layout(dtau_emb).expand(B, 2, X, Y, Z, T))
         return torch.cat(chans, dim=1), tau_emb, eta_emb
 
     def _resolve_grid(self, tau, eta, T, Z, device, dtype):
+        if tau is not None and tau.shape[-1] != T:
+            raise ValueError(
+                f'tau has {tau.shape[-1]} entries but x has {T} tau slices; a '
+                f'(T,) or (B, T) grid is required.')
+        if eta is not None and eta.shape[-1] != Z:
+            raise ValueError(
+                f'eta has {eta.shape[-1]} entries but x has {Z} eta slices.')
         if tau is None:
             if self.tau_min is None or self.dtau is None:
                 raise ValueError(
@@ -553,8 +566,11 @@ class LogLoTauEta(BaseModel, name="LogLoTauEta"):
         Parameters
         ----------
         x   : (B, C_in, X, Y, Z, T)
-        tau : (T,) physical proper times [fm/c].  Built from ``tau_min``/``dtau``
-              when None; no silent fallback if those were not set either.
+        tau : ``(T,)`` physical proper times [fm/c], or ``(B, T)`` when each
+              sample carries its own grid — which is what a per-sample window
+              start produces (Tier 2 of PLAN_iterative_rollout.md §8 B').  Built
+              from ``tau_min``/``dtau`` when None; no silent fallback if those
+              were not set either.
         eta : (Z,) spacetime rapidities.  Same rule via ``eta_min``/``deta``.
 
         Returns

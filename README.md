@@ -1419,6 +1419,10 @@ Because τ never enters the spectral domain, one weight set runs at any `T`
 
 ## Trajectory vs. autoregressive — two operators, two inference paths
 
+> For the LOGLO trunk specifically — every setting, all four training
+> setups, the Tier 1 / Tier 2 sampling tiers and the rollout paths in one
+> place — see [`README_Iter_LogLo.md`](README_Iter_LogLo.md).
+
 **Read this before configuring `windowing:` or interpreting an eval number.** The
 `windowing:` mode is a *data* decision — the model architecture, parameter count
 and tensor shapes are identical either way — but it changes **what operator the

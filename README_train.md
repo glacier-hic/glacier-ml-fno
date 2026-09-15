@@ -243,6 +243,12 @@ is implemented yet, so that gap is currently measured, not reduced.
 `teacher_forced` and `run_inference(…'autoregressive')` require the *true*
 trajectory as input and are diagnostics only — they cannot run in a simulation.
 
+`windowing.per_sample_start: true` (Tier 2) makes `(event, start)` the index
+space so an epoch covers every window rather than one per batch, and
+`windowing.skip_freezeout` (default true) drops windows whose target is
+freeze-out padding. Full detail, with the LOGLO settings and worked recipes, in
+[`README_Iter_LogLo.md`](README_Iter_LogLo.md).
+
 ## Model
 
 ```python

@@ -36,10 +36,20 @@ inference will meet, which is what sliding-window rollout needs.  Default
 ``'all'``, because the receptive field at ``n_layers=7`` (128 > T=38) makes
 growing-prefix the only in-distribution rollout anyway (§8 D).
 
-**Tier 1 draws one start per batch**, not per sample.  That is enough for a first
-experiment and is why ``tau`` is emitted as a batch-level key: the model's pinned
-grid cannot follow a moving start, so the collate hands it the right one.  Per
-sample starts are Tier 2 (``WindowIndexDataset``), deliberately deferred.
+**Tier 1 draws one start per batch**, not per sample -- ``per_sample_start:
+false``, the default.  That is enough for a first experiment and is why ``tau``
+is emitted as a key: the model's stored grid cannot follow a moving start, so the
+collate hands it the right one.
+
+**Tier 2** (``per_sample_start: true``) gives every sample its own start.  The
+dataset becomes ``WindowIndexDataset`` and hands the collate ``(event, s)``
+tuples; the collate stacks and normalises the whole trajectories exactly as
+before, then gathers each sample's window with ``np.take_along_axis``.  ``tau``
+is then emitted per sample, shape ``(B, W)`` rather than ``(W,)``, and the tau/eta
+embeddings accept both.  This is what makes an epoch cover every ``(event, tau)``
+pair instead of one per event, and what lets a batch mix tau values -- the ``a2``
+correlation hazard of §5a/§5b.  It is a no-op at the ``autoregressive`` end, where
+``n_starts == 1``.
 """
 
 import numpy as np
@@ -76,7 +86,8 @@ MODES = ('trajectory',) + AR_MODES
 TAU_SAFE_MODEL_TYPES = ('causal_fno4d', 'causal_fno4d_tau_eta', 'loglo_tau_eta')
 
 _DEFAULT_WINDOWING = {'mode': 'trajectory', 'window': None,
-                      'start': 'zero', 'loss_positions': 'all'}
+                      'start': 'zero', 'loss_positions': 'all',
+                      'per_sample_start': False, 'skip_freezeout': True}
 
 
 def validate_windowing(windowing, model_type):
@@ -139,12 +150,18 @@ def resolve_windowing(windowing, time_steps):
 
     mode, W = cfg['mode'], cfg['window']
     start, loss_positions = cfg['start'], cfg['loss_positions']
+    per_sample = bool(cfg['per_sample_start'])
     T = int(time_steps)
     if mode not in MODES:
         raise ValueError(f'windowing.mode must be one of {MODES}, got {mode!r}')
     if T < 2:
         raise ValueError(f'need at least 2 tau steps to build a window, got T={T}')
 
+    if per_sample and mode == 'trajectory':
+        raise ValueError(
+            "windowing.per_sample_start has no meaning for mode 'trajectory': "
+            'its input is a constant tau_0 repeat, so there is no window to '
+            'start anywhere.')
     if mode == 'trajectory':
         if W not in (None, T - 1):
             raise ValueError("windowing.window is not configurable for mode "
@@ -185,8 +202,23 @@ def resolve_windowing(windowing, time_steps):
         raise ValueError("windowing.loss_positions must be 'all' or 'last', "
                          f'got {loss_positions!r}')
 
+    n_starts = T - W
+    if per_sample and n_starts == 1:
+        # autoregressive is window(T-1): there is exactly one legal start, so
+        # Tier 2 has nothing to vary.  Say so rather than silently doing nothing.
+        raise ValueError(
+            f"windowing.per_sample_start is a no-op for mode {mode!r}: W = {W} "
+            f'leaves only one legal start (n_starts = 1).  Use mode: window with '
+            f'W < T-1, or mode: pair.')
+    if per_sample and start == 'zero':
+        raise ValueError(
+            "windowing.per_sample_start with start: 'zero' would give every "
+            'sample the same start, which is what it exists to avoid.  Set '
+            "start: 'random', or drop per_sample_start.")
     return {'mode': mode, 'window': W, 'start': start,
-            'loss_positions': loss_positions, 'n_starts': T - W}
+            'loss_positions': loss_positions, 'n_starts': n_starts,
+            'per_sample_start': per_sample,
+            'skip_freezeout': bool(cfg['skip_freezeout'])}
 
 
 class _Collate:
@@ -242,8 +274,27 @@ class _Collate:
         arr = np.ascontiguousarray(arr, dtype=np.float32)
         return torch.from_numpy(arr) if self.is_torch else arr
 
-    def __call__(self, events):
+    @staticmethod
+    def _gather(batch, starts, width):
+        """Per-sample window: sample i takes slices ``starts[i] .. +width-1``.
+
+        ``np.take_along_axis`` broadcasts the size-1 axes, so this is one
+        vectorised gather over the already-normalised batch -- the normalise-then-
+        slice order that makes a window equal slice k of the full-sequence
+        normalisation is preserved exactly.
+        """
+        idx = starts[:, None] + np.arange(width)               # (B, width)
+        return np.take_along_axis(batch, idx[:, None, None, None, None, :], axis=-1)
+
+    def __call__(self, items):
         T = self.T
+        # Tier 2 hands over (event, start) tuples; Tier 1 hands over bare events.
+        if isinstance(items[0], tuple):
+            events, starts = zip(*items)
+            starts = np.asarray(starts, dtype=np.intp)
+        else:
+            events, starts = items, None
+
         batch = np.stack(events, axis=0)                       # (B, F, nx, ny, neta, ntau)
         if self.apply_norm:
             batch = self.normalizer.transform(batch)           # one vectorised call
@@ -256,17 +307,33 @@ class _Collate:
             return {'x': self._to_backend(x), 'y': self._to_backend(y)}
 
         W = self.W
-        s = self._pick_start()
-        x = batch[..., s:s + W]
-        y = (batch[..., s + 1:s + W + 1] if self.loss_positions == 'all'
-             else batch[..., s + W:s + W + 1])
+        if starts is None:
+            # Tier 1: one start for the whole batch.
+            s = self._pick_start()
+            x = batch[..., s:s + W]
+            y = (batch[..., s + 1:s + W + 1] if self.loss_positions == 'all'
+                 else batch[..., s + W:s + W + 1])
+            tau = None if self.tau_min is None else \
+                self.tau_min + self.dtau * (s + np.arange(W))
+        else:
+            # Tier 2:每 sample its own start, gathered after normalisation.
+            if starts.max() >= self.win['n_starts'] or starts.min() < 0:
+                raise ValueError(
+                    f'window starts {starts.min()}..{starts.max()} fall outside '
+                    f"[0, {self.win['n_starts'] - 1}] for W={W}, T={T}")
+            x = self._gather(batch, starts, W)
+            y = (self._gather(batch, starts + 1, W) if self.loss_positions == 'all'
+                 else self._gather(batch, starts + W, 1))
+            # (B, W): the tau labels now differ per sample, and the tau/eta
+            # embeddings accept a batched grid for exactly this reason.
+            tau = None if self.tau_min is None else \
+                self.tau_min + self.dtau * (starts[:, None] + np.arange(W))
 
         out = {'x': self._to_backend(x), 'y': self._to_backend(y),
                'u0': self._to_backend(batch[..., :1])}
-        if self.tau_min is not None:
+        if tau is not None:
             # Input-labelled, matching _model.tau_grid_origin for the AR modes:
             # position k of x holds the real state u_{s+k}.
-            tau = self.tau_min + self.dtau * (s + np.arange(W))
             out['tau'] = self._to_backend(tau)
         return out
 

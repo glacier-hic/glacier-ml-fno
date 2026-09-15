@@ -424,10 +424,29 @@ def sinusoidal_eta_embedding(eta: torch.Tensor, eta_max: float) -> torch.Tensor:
     return torch.stack([torch.sin(math.pi * e), torch.cos(math.pi * e)], dim=-1)
 
 
+def to_tau_channel_layout(t: torch.Tensor) -> torch.Tensor:
+    """``(T, C)`` or ``(B, T, C)`` -> ``(1 | B, C, 1, 1, 1, T)``.
+
+    The batched form exists for per-sample window starts (Tier 2 of
+    ``PLAN_iterative_rollout.md`` §8 B'): once each sample in a batch is drawn at
+    its own τ, a single shared ``(T,)`` grid would label all but one of them
+    wrongly.  Both ranks are accepted so the same weights serve Tier 1 and
+    Tier 2 without a config-dependent code path.
+    """
+    if t.ndim == 2:                       # (T, C) — one grid for the whole batch
+        return t.T.contiguous().view(1, t.shape[1], 1, 1, 1, t.shape[0])
+    if t.ndim == 3:                       # (B, T, C) — per-sample grids
+        B, T, C = t.shape
+        return t.permute(0, 2, 1).contiguous().view(B, C, 1, 1, 1, T)
+    raise ValueError(
+        f'expected a (T, C) or (B, T, C) tau embedding, got shape {tuple(t.shape)}')
+
+
 class TauBias(nn.Module):
     """Per-FNO-block learned τ-embedding injection.
 
-    Projects (T, 2) → (1, C, 1, 1, 1, T) and adds it to (B, C, X, Y, Z, T).
+    Projects (T, 2) → (1, C, 1, 1, 1, T) — or (B, T, 2) → (B, C, 1, 1, 1, T) when
+    each sample carries its own τ grid — and adds it to (B, C, X, Y, Z, T).
 
     Parameters
     ----------
@@ -442,11 +461,9 @@ class TauBias(nn.Module):
     def forward(self, x: torch.Tensor, tau_emb: torch.Tensor) -> torch.Tensor:
         """
         x       : (B, C, X, Y, Z, T)
-        tau_emb : (T, 2)
+        tau_emb : (T, 2) or (B, T, 2)
         """
-        T = tau_emb.shape[0]
-        bias = self.proj(tau_emb).T.contiguous().view(1, -1, 1, 1, 1, T)
-        return x + bias
+        return x + to_tau_channel_layout(self.proj(tau_emb))
 
 
 class EtaBias(nn.Module):

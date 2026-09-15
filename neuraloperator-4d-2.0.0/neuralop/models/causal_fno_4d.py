@@ -86,6 +86,7 @@ from ..layers.embeddings import (
     EtaBias,
     sinusoidal_tau_embedding,
     sinusoidal_eta_embedding,
+    to_tau_channel_layout,
 )
 from .base_model import BaseModel
 
@@ -424,9 +425,11 @@ class CausalFNO4DTauEta(BaseModel, name="CausalFNO4DTauEta"):
         Parameters
         ----------
         x   : (B, C_in, X, Y, Z, T)
-        tau : (T,) physical proper-time values [fm/c]. When None, the physical
-              grid is built from the stored tau_min/dtau; if those were not set
-              at construction a ValueError is raised (no silent fallback).
+        tau : (T,) physical proper-time values [fm/c], or (B, T) when each
+              sample carries its own grid (a per-sample window start). When None,
+              the physical grid is built from the stored tau_min/dtau; if those
+              were not set at construction a ValueError is raised (no silent
+              fallback).
         eta : (Z,) spacetime-rapidity values. Built from eta_min/deta when None,
               with the same error if unavailable.
 
@@ -454,11 +457,17 @@ class CausalFNO4DTauEta(BaseModel, name="CausalFNO4DTauEta"):
                 )
             eta = make_eta_tensor(self.eta_min, self.deta, Z, device=device, dtype=dtype)
 
-        tau_emb = sinusoidal_tau_embedding(tau, self.tau_max).to(dtype=dtype)  # (T, 2)
+        if tau.shape[-1] != T:
+            raise ValueError(
+                f'tau has {tau.shape[-1]} entries but x has {T} tau slices; a '
+                f'(T,) or (B, T) grid is required.')
+        tau_emb = sinusoidal_tau_embedding(tau, self.tau_max).to(dtype=dtype)
         eta_emb = sinusoidal_eta_embedding(eta, self.eta_max).to(dtype=dtype)  # (Z, 2)
 
-        # Broadcast embedding channels across the spatial grid.
-        tau_ch = tau_emb.T.view(1, 2, 1, 1, 1, T).expand(B, 2, X, Y, Z, T)
+        # Broadcast embedding channels across the spatial grid.  tau_emb is
+        # (T, 2), or (B, T, 2) when each sample carries its own grid (a
+        # per-sample window start, Tier 2 of PLAN_iterative_rollout.md §8 B').
+        tau_ch = to_tau_channel_layout(tau_emb).expand(B, 2, X, Y, Z, T)
         eta_ch = eta_emb.T.view(1, 2, 1, 1, Z, 1).expand(B, 2, X, Y, Z, T)
         x_aug = torch.cat([x, tau_ch, eta_ch], dim=1)   # (B, C_in+4, X, Y, Z, T)
 

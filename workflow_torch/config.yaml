@@ -71,6 +71,26 @@ tauslice: [null, null]    # full tau range
 #                                 signal, produced under the condition inference
 #                                 meets, and the match for sliding-window
 #                                 rollout.  A genuine trade — record the choice.
+#   per_sample_start false | true
+#                  false (Tier 1) draws ONE start per batch, so an epoch sees
+#                  n_events windows and every sample in a batch shares a tau.
+#                  true (Tier 2) gives each sample its own start: the dataset
+#                  becomes (event, start), an epoch covers n_events * n_starts
+#                  windows, and a batch mixes tau.  Requires start: random, and
+#                  is rejected for trajectory/autoregressive, where there is
+#                  only one legal start.  It also defaults loader.locality_block
+#                  to n_starts so the dataset's event cache hits — measured 94.7%
+#                  hit rate and a 13x faster epoch than with the cache defeated.
+#   skip_freezeout true | false
+#                  [per_sample_start only] true (default) drops windows whose
+#                  TARGET is freeze-out padding.  Events do not share a lifetime
+#                  (ntau_freezeout 15-39 of a nominal 39) and are zero-padded to a
+#                  common tau axis, so 22% of (event, start) pairs on the smoke
+#                  grid target a structural zero that a relative loss divides by.
+#                  Untrimmed, a first Tier-2 run reported avg_loss 1.0e9; trimmed,
+#                  5.6.  It also gives validation the same trimmed index space in
+#                  deterministic order, so the val loss stops moving with the
+#                  random start.
 #
 # LEAKAGE GATE: every mode but `trajectory` puts y_k at tau index k+1 of the
 # input, so a tau-mixing model (plain fno takes a joint rfftn over all four axes
@@ -82,6 +102,15 @@ tauslice: [null, null]    # full tau range
 #windowing:
 #  mode: autoregressive
 #  loss_positions: all
+#
+# One-step (pair) training with full tau coverage:
+#windowing:
+#  mode: pair
+#  start: random
+#  per_sample_start: true
+
+# See README_Iter_LogLo.md for how the training setups and the rollout fit
+# together, and which combinations are deployable.
 
 # --- model -----------------------------------------------------------------
 model_type: fno           # fno | causal_fno4d | causal_fno4d_tau_eta | loglo_tau_eta

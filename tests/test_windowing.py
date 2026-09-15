@@ -53,7 +53,8 @@ def events():
 def test_default_is_trajectory():
     assert resolve_windowing(None, T) == {
         'mode': 'trajectory', 'window': T - 1, 'start': 'zero',
-        'loss_positions': 'all', 'n_starts': 1}
+        'loss_positions': 'all', 'n_starts': 1, 'per_sample_start': False,
+        'skip_freezeout': True}
 
 
 def test_presets_resolve_to_the_parameterized_form():
@@ -685,3 +686,236 @@ def test_data_driven_ref_refuses_to_extrapolate_past_its_table():
     shifted_normalizer(nz, T - 2, 2)                       # just fits
     with pytest.raises(ValueError, match='reference table covering'):
         shifted_normalizer(nz, T - 2, 5)                   # runs off the end
+
+
+# ---------------------------------------------------------------------------
+# Tier 2 — per-sample window starts
+# ---------------------------------------------------------------------------
+def test_tier2_index_space_is_event_times_starts(events):
+    """One epoch visits every (event, start) pair instead of one per event."""
+    from data import FluidDataset, WindowIndexDataset
+    base = FluidDataset(np.stack(events))
+    ds = WindowIndexDataset(base, n_starts=5)
+    assert len(ds) == len(base) * 5
+    pairs = set()
+    for i in range(len(ds)):
+        ev, s = ds[i]
+        assert ev.shape == events[0].shape
+        pairs.add((i // 5, s))
+    assert len(pairs) == len(base) * 5
+
+
+def test_tier2_layout_is_event_major(events):
+    """Consecutive indices must share an event, or the size-1 cache never hits."""
+    from data import FluidDataset, WindowIndexDataset
+    ds = WindowIndexDataset(FluidDataset(np.stack(events)), n_starts=4)
+    starts = [ds[i][1] for i in range(8)]
+    assert starts == [0, 1, 2, 3, 0, 1, 2, 3]
+
+
+def test_tier2_cache_collapses_reads(events):
+    """Without it an epoch decompresses every event up to n_starts times."""
+    from data import FluidDataset, WindowIndexDataset
+    base = FluidDataset(np.stack(events))
+    for cache, expect_reads in ((True, len(base)), (False, len(base) * 6)):
+        ds = WindowIndexDataset(base, n_starts=6, cache=cache)
+        for i in range(len(ds)):
+            ds[i]
+        assert ds.misses == expect_reads
+        assert ds.hits == len(ds) - expect_reads
+
+
+def test_tier2_rejects_out_of_range_index(events):
+    from data import FluidDataset, WindowIndexDataset
+    ds = WindowIndexDataset(FluidDataset(np.stack(events)), n_starts=3)
+    with pytest.raises(IndexError):
+        ds[len(ds)]
+
+
+def test_tier2_collate_gathers_per_sample_windows(events):
+    """Each sample takes its OWN window, and normalisation still runs on the full
+    trajectory first."""
+    from norm_utils import Normalizer
+    norm = Normalizer('etau75_3d', GRID, {})
+    full = norm.transform(np.stack(events))
+    coll = make_collate(norm, T, 'torch',
+                        {'mode': 'window', 'window': 2, 'start': 'random',
+                         'per_sample_start': True}, grid_params=GRID)
+    starts = [0, 4, 7]
+    out = coll(list(zip(events, starts)))
+    assert out['x'].shape == (3, C, X, Y, Z, 2)
+    for i, s in enumerate(starts):
+        assert np.allclose(out['x'][i].numpy(), full[i, ..., s:s + 2], rtol=1e-5, atol=1e-6)
+        assert np.allclose(out['y'][i].numpy(), full[i, ..., s + 1:s + 3], rtol=1e-5, atol=1e-6)
+
+
+def test_tier2_emits_a_per_sample_tau_grid(events):
+    coll = make_collate(None, T, 'torch',
+                        {'mode': 'window', 'window': 3, 'start': 'random',
+                         'per_sample_start': True}, grid_params=GRID)
+    starts = [0, 2, 8]
+    out = coll(list(zip(events, starts)))
+    assert out['tau'].shape == (3, 3)
+    for i, s in enumerate(starts):
+        assert np.allclose(out['tau'][i].numpy(),
+                           GRID['tau_min'] + GRID['dtau'] * (s + np.arange(3)), atol=1e-5)
+
+
+def test_tier2_loss_positions_last(events):
+    coll = make_collate(None, T, 'torch',
+                        {'mode': 'window', 'window': 3, 'start': 'random',
+                         'per_sample_start': True, 'loss_positions': 'last'},
+                        grid_params=GRID)
+    starts = [0, 5]
+    out = coll(list(zip(events[:2], starts)))
+    batch = np.stack(events[:2])
+    assert out['y'].shape == (2, C, X, Y, Z, 1)
+    for i, s in enumerate(starts):
+        assert np.allclose(out['y'][i].numpy(), batch[i, ..., s + 3:s + 4])
+
+
+def test_tier2_rejects_out_of_range_starts(events):
+    coll = make_collate(None, T, 'torch',
+                        {'mode': 'window', 'window': 3, 'start': 'random',
+                         'per_sample_start': True}, grid_params=GRID)
+    with pytest.raises(ValueError, match='fall outside'):
+        coll([(events[0], T)])
+
+
+@pytest.mark.parametrize('cfg,match', [
+    ({'mode': 'trajectory', 'per_sample_start': True}, 'no meaning for mode'),
+    ({'mode': 'autoregressive', 'per_sample_start': True}, 'no-op for mode'),
+    ({'mode': 'pair', 'start': 'zero', 'per_sample_start': True}, 'same start'),
+])
+def test_tier2_rejects_meaningless_combinations(cfg, match):
+    with pytest.raises(ValueError, match=match):
+        resolve_windowing(cfg, T)
+
+
+def test_tier1_is_unchanged_by_the_tier2_code_path(events):
+    """Bare events (no start) must still take the Tier-1 per-batch path."""
+    coll = make_collate(None, T, 'torch', {'mode': 'window', 'window': 3},
+                        grid_params=GRID)
+    out = coll(events)
+    assert out['x'].shape == (3, C, X, Y, Z, 3)
+    assert out['tau'].ndim == 1               # (W,), not (B, W)
+
+
+def test_batched_tau_reaches_the_embedding_per_sample():
+    """A per-sample tau must move only that sample's output — otherwise Tier 2
+    silently mislabels every row but one."""
+    import warnings
+    from neuralop.models import LogLoTauEta
+    from neuralop.models.causal_fno_4d import make_tau_tensor
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')
+        m = LogLoTauEta(in_channels=C, out_channels=C, hidden_channels=8,
+                        n_modes_spatial=(4, 4, 3), patch_size=(5, 5, 4),
+                        n_layers=1, tau_min=GRID['tau_min'], dtau=GRID['dtau'],
+                        eta_min=GRID['eta_min'], deta=GRID['deta']).eval()
+    x = torch.randn(3, C, 5, 5, 4, 2)
+    shared = make_tau_tensor(GRID['tau_min'], GRID['dtau'], 2)
+    with torch.no_grad():
+        a = m(x, tau=shared)
+        assert torch.allclose(a, m(x, tau=shared.expand(3, 2)), atol=1e-6)
+        mixed = shared.expand(3, 2).clone()
+        mixed[1] = mixed[1] + 1.0
+        b = m(x, tau=mixed)
+    changed = [k for k in range(3) if not torch.allclose(a[k], b[k], atol=1e-6)]
+    assert changed == [1]
+
+
+def test_tau_length_mismatch_raises():
+    import warnings
+    from neuralop.models import LogLoTauEta
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')
+        m = LogLoTauEta(in_channels=C, out_channels=C, hidden_channels=8,
+                        n_modes_spatial=(4, 4, 3), patch_size=(5, 5, 4),
+                        n_layers=1, tau_min=GRID['tau_min'], dtau=GRID['dtau'],
+                        eta_min=GRID['eta_min'], deta=GRID['deta']).eval()
+    with pytest.raises(ValueError, match='tau has 5 entries but x has 2'):
+        m(torch.randn(1, C, 5, 5, 4, 2), tau=torch.zeros(5))
+
+
+# ---------------------------------------------------------------------------
+# Tier 2 — freeze-out trimming
+# ---------------------------------------------------------------------------
+def _padded_events(n=4, live=(5, 3, 4, 2)):
+    """Events zero-padded past their own freeze-out, as the real ones are."""
+    rng = np.random.default_rng(0)
+    evs = []
+    for k in range(n):
+        ev = rng.random((C, X, Y, Z, T)).astype(np.float32) + 1.0
+        ev[..., live[k]:] = 0.0
+        evs.append(ev)
+    return evs, list(live)
+
+
+def test_live_tau_lengths_finds_each_events_freezeout():
+    from data import FluidDataset
+    from data.dataset import live_tau_lengths
+    evs, live = _padded_events()
+    assert list(live_tau_lengths(FluidDataset(np.stack(evs)))) == live
+
+
+def test_trimming_drops_windows_whose_target_is_padding():
+    """A window whose target lands past freeze-out trains against a structural
+    zero, which a relative loss divides by.  Measured 22% of pairs on the real
+    smoke grid; Tier 1 missed them only by drawing few starts."""
+    from data import FluidDataset, WindowIndexDataset
+    from data.dataset import live_tau_lengths
+    evs, live = _padded_events()
+    base = FluidDataset(np.stack(evs))
+    W = 1
+    untrimmed = WindowIndexDataset(base, T - W)
+    trimmed = WindowIndexDataset(base, T - W,
+                                 starts_per_event=live_tau_lengths(base) - W)
+    assert len(untrimmed) == len(base) * (T - W)
+    assert len(trimmed) == sum(l - W for l in live)
+    assert trimmed.trimmed > 0
+    # every surviving pair must have a live target
+    stacked = np.stack(evs)
+    for i in range(len(trimmed)):
+        ev, s = trimmed[i]
+        assert np.abs(ev[0, ..., s + W]).max() > 0, f'sample {i} targets padding'
+
+
+def test_trimmed_index_is_still_event_major():
+    """Ragged offsets must not break the locality the cache depends on."""
+    from data import FluidDataset, WindowIndexDataset
+    from data.dataset import live_tau_lengths
+    evs, live = _padded_events()
+    base = FluidDataset(np.stack(evs))
+    ds = WindowIndexDataset(base, T - 1, starts_per_event=live_tau_lengths(base) - 1)
+    seen = [ds[i][1] for i in range(len(ds))]
+    expected = [s for l in live for s in range(l - 1)]
+    assert seen == expected
+    ds.hits = ds.misses = 0
+    for i in range(len(ds)):
+        ds[i]
+    assert ds.misses == len(base)                 # one read per event
+
+
+def test_trimming_rejects_events_shorter_than_the_window():
+    from data import FluidDataset, WindowIndexDataset
+    evs, _ = _padded_events()
+    base = FluidDataset(np.stack(evs))
+    with pytest.raises(ValueError, match='no event offers'):
+        WindowIndexDataset(base, T - 1, starts_per_event=np.zeros(len(base)))
+
+
+def test_starts_per_event_shape_is_checked():
+    from data import FluidDataset, WindowIndexDataset
+    evs, _ = _padded_events()
+    base = FluidDataset(np.stack(evs))
+    with pytest.raises(ValueError, match='one entry per event'):
+        WindowIndexDataset(base, T - 1, starts_per_event=[1, 2])
+
+
+def test_skip_freezeout_is_on_by_default():
+    assert resolve_windowing({'mode': 'pair', 'start': 'random',
+                              'per_sample_start': True}, T)['skip_freezeout'] is True
+    assert resolve_windowing({'mode': 'pair', 'start': 'random',
+                              'per_sample_start': True,
+                              'skip_freezeout': False}, T)['skip_freezeout'] is False

@@ -14,8 +14,8 @@ from downsample import (parse_downsample_cfg, downsampled_grid_params,
                         DownsampledArrayView)
 from norm_utils import build_normalizer
 
-from .dataset import FluidDataset
-from .collate import make_collate
+from .dataset import FluidDataset, WindowIndexDataset, live_tau_lengths
+from .collate import make_collate, resolve_windowing
 
 # Normalizer names that need a data-driven ref fitted on the train split.
 _DATA_DRIVEN = ('etau75_eta_3d', 'etau75_eta_shape_3d')
@@ -133,13 +133,20 @@ def build_dataloaders(source, *, n_total, train_ratio, xyslice, etaslice, tausli
     ``normalizer.npz`` rather than refitting on the train split.  ``None``
     (default) builds + fits from ``norm_cfg`` as before.
 
-    ``windowing`` — a ``{mode, window, start, loss_positions}`` mapping
+    ``windowing`` — a ``{mode, window, start, loss_positions, per_sample_start}``
+    mapping
     (PLAN_iterative_rollout.md §8 B', Tier 1).  ``None`` (default) is
     ``mode: trajectory``, which reproduces the previous behaviour exactly.  The
     resolved parameters are available afterwards as
     ``train_loader.collate_fn.win`` — the return signature is unchanged.  The
     grid handed to the collate is the *effective* (post-downsample) one, so a
     sampled start is labelled on the grid the model actually sees.
+
+    ``per_sample_start: true`` (Tier 2) wraps the **train** dataset in a
+    :class:`WindowIndexDataset`, making ``(event, start)`` the index space so an
+    epoch covers every pair rather than one start per batch, and defaults
+    ``locality_block`` to ``n_starts`` so the dataset's event cache hits.  The
+    val loaders are left on whole events.
 
     **Call ``data.collate.validate_windowing(windowing, model_type)`` first.**
     This function does not know the model type, and an autoregressive window
@@ -166,9 +173,49 @@ def build_dataloaders(source, *, n_total, train_ratio, xyslice, etaslice, tausli
     # 4) datasets (raw reads) + collate
     train_ds = FluidDataset(source, np.arange(n_train),          xyslice, etaslice, tauslice)
     val_ds   = FluidDataset(source, np.arange(n_train, n_total), xyslice, etaslice, tauslice)
-    T = train_ds[0].shape[-1]          # full tau length of an event
+    probe = train_ds[0]                # read once, before any Tier-2 wrapping
+    T = probe.shape[-1]                # full tau length of an event
+    res = probe.shape[1]               # nx after xyslice (test_loaders key)
+    del probe
     collate = make_collate(normalizer, T, backend, windowing=windowing,
                            grid_params=grid_params, seed=collate_seed)
+
+    # 4b) Tier 2 — per-sample window starts (PLAN_iterative_rollout.md §8 B').
+    # The index space becomes (event, start), so one epoch visits every pair
+    # instead of one start per batch.  Only the TRAIN loader is wrapped: the val
+    # loaders keep whole events, so validation stays comparable to a Tier-1 run.
+    win = resolve_windowing(windowing, T)
+    if win['per_sample_start']:
+        starts = None
+        if win['skip_freezeout']:
+            # Events do not share a lifetime; a uniform index space would offer
+            # windows whose target is freeze-out padding — structural zero, which
+            # a relative loss divides by.  Measured 22% of pairs on the smoke
+            # grid.  One pass over the split, same order as fit_lazy.
+            starts = live_tau_lengths(train_ds) - win['window']
+        train_ds = WindowIndexDataset(train_ds, win['n_starts'],
+                                      starts_per_event=starts)
+        if starts is not None and train_ds.trimmed > 0:
+            print(f'[windowing] freeze-out trim (train): {len(train_ds)} of '
+                  f'{len(train_ds.base) * win["n_starts"]} (event, start) pairs kept '
+                  f'({train_ds.trimmed:.0%} dropped as padding)')
+        # Validation gets the same index space, iterated in order (shuffle=False).
+        # That makes the val loss DETERMINISTIC and padding-free: under Tier 1 it
+        # is drawn from one random start per batch, so it moves epoch to epoch for
+        # reasons that have nothing to do with the model, and a start landing past
+        # freeze-out scores against a structural zero.
+        val_starts = (live_tau_lengths(val_ds) - win['window']
+                      if win['skip_freezeout'] else None)
+        val_ds = WindowIndexDataset(val_ds, win['n_starts'],
+                                    starts_per_event=val_starts)
+        print(f'[windowing] validation: {len(val_ds)} (event, start) pairs, '
+              f'deterministic order')
+        if locality_block is None:
+            # Event-major blocking so the dataset's size-1 cache hits: without it
+            # an epoch decompresses every event up to n_starts times.  A batch is
+            # then drawn from one event's block, which varies tau (the point of
+            # Tier 2) but fixes the event -- the recorded trade.
+            locality_block = int(max(train_ds.starts_per_event.max(), 1))
 
     # 5) loaders — one torch DataLoader for BOTH backends (numpy collate for MLX)
     nw = num_workers
@@ -187,7 +234,6 @@ def build_dataloaders(source, *, n_total, train_ratio, xyslice, etaslice, tausli
     else:
         train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, **common)
 
-    res = train_ds[0].shape[1]                      # nx after xyslice (test_loaders key)
     test_loaders = {res: DataLoader(val_ds, batch_size=tb, shuffle=False, **common)
                     for tb in test_batch_sizes}
     return train_loader, test_loaders, normalizer
