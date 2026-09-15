@@ -122,7 +122,7 @@ passed via `--config`).
 | `model_type` | `fno` | architecture: `fno` (default) \| `causal_fno4d` \| `causal_fno4d_tau_eta` \| `loglo_tau_eta` — see [Causal FNO](#causal-fno--causalfno4d--causalfno4dtaueta) and [LOGLO trunk](#loglo-trunk--loglotaueta) in README.md |
 | `causal_fno4d` | _(map)_ | extra kwargs for `CausalFNO4D` / `CausalFNO4DTauEta` when `model_type` is `causal_fno4d*`; see config.yaml comments for available keys |
 | `loglo_tau_eta` | _(map)_ | extra kwargs for `LogLoTauEta` (`patch_size`, `n_layers`, `causal`, `n_modes_spatial`, …). `n_modes_spatial` defaults to the first three entries of `n_modes`, which already resolves the same η band as the 4D `fno` — the rfft halving removes redundancy, not resolution |
-| `windowing` | _(map)_ | how `x`/`y` are cut from each event: `mode` (`trajectory` default \| `autoregressive` \| `window` \| `pair`), `window`, `start`, `loss_positions`. Every mode but `trajectory` is rejected for τ-mixing model types, which could read the target out of their own input |
+| `windowing` | _(map)_ | how `x`/`y` are cut from each event: `mode` (`trajectory` default \| `autoregressive` \| `window` \| `pair`), `window`, `start`, `loss_positions`. Every mode but `trajectory` is rejected for τ-mixing model types, which could read the target out of their own input. **It also decides which operator is learned and how the model can be deployed — see below** |
 | `lr` | `8e-3` | AdamW learning rate |
 | `weight_decay` | `1e-4` | AdamW weight decay |
 | `test_batch_sizes` | `[10]` | eval batch size per test resolution |
@@ -212,6 +212,29 @@ operate only on feature 0 (energy density `ed`); velocity channels are passed
 through unchanged.
 
 ---
+
+### Windowing: which operator you are training
+
+`windowing:` changes no shapes and no weights — `trajectory` and `autoregressive`
+produce identical `x`/`y` tensors — but it changes what the model learns:
+
+* **`trajectory`** (default): every input slice is `τ₀`, so the model learns the
+  one-shot map `f(u₀, τ_k)`. Deploy with
+  `run_inference(windowing={'mode': 'trajectory'})`. **Cannot be rolled out** —
+  it has only ever seen a constant input field.
+* **`autoregressive` / `window` / `pair`**: input position `k` holds the real
+  state `u_k`, so the model learns the one-step operator `u_k → u_{k+1}`. Deploy
+  with `rollout.rollout_from_ic`, which needs only `u₀`. **Cannot do the one-shot
+  jump.**
+
+Training is teacher-forced in every mode — the inputs always come from ground
+truth, never from the model's own output. Deployment of a one-step operator is
+not, and that mismatch is the exposure bias; `rollout_gap` measures it. Nothing
+in `PLAN_iterative_rollout.md` §8 E (input noise, pushforward, unrolled training)
+is implemented yet, so that gap is currently measured, not reduced.
+
+`teacher_forced` and `run_inference(…'autoregressive')` require the *true*
+trajectory as input and are diagnostics only — they cannot run in a simulation.
 
 ## Model
 

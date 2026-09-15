@@ -486,3 +486,73 @@ def test_run_inference_rejects_a_windowed_mode():
     with pytest.raises(ValueError, match="supports windowing modes"):
         run_inference(torch.nn.Identity(), 'torch', torch.device('cpu'), events,
                       None, windowing={'mode': 'pair'})
+
+
+# ---------------------------------------------------------------------------
+# rollout_from_ic — the deployment entry point
+# ---------------------------------------------------------------------------
+def test_rollout_from_ic_needs_only_the_initial_condition(traj):
+    """The distinction that matters in a simulation: you have u_0 and nothing
+    else.  Anything that needs the true trajectory is a diagnostic."""
+    from rollout import rollout_from_ic
+    dev = torch.device('cpu')
+    ic = traj[..., :1]
+    pred = rollout_from_ic(_ExactStep(), ic, T - 1, None, dev)
+    assert pred.shape == (N, C, X, Y, Z, T - 1)
+    assert np.allclose(pred, traj[..., 1:], atol=1e-5)
+
+
+def test_growing_prefix_ignores_everything_after_the_seed(traj):
+    """Same computation, and demonstrably not a disguised teacher forcing."""
+    from rollout import rollout_from_ic
+    dev = torch.device('cpu')
+    blinded = traj.copy()
+    blinded[..., 1:] = np.nan
+    a = growing_prefix_rollout(_Drifting(0.03), traj, None, dev)
+    b = growing_prefix_rollout(_Drifting(0.03), blinded, None, dev)
+    c = rollout_from_ic(_Drifting(0.03), traj[..., :1], T - 1, None, dev)
+    assert np.allclose(a, b) and np.allclose(a, c)
+    assert np.isfinite(b).all()
+
+
+def test_teacher_forcing_cannot_run_without_the_truth(traj):
+    """The converse, stated as a test so nobody mistakes it for a deploy path."""
+    blinded = traj.copy()
+    blinded[..., 1:] = np.nan
+    out = teacher_forced(_ExactStep(), blinded, None, torch.device('cpu'))
+    assert np.isnan(out).any()
+
+
+@pytest.mark.parametrize('name', ['none', 'etau75_3d', 'cosh_etau75_3d'])
+def test_rollout_from_ic_normalizes_the_seed_correctly(traj, name):
+    """A length-1 transform is correct for the SEED only -- the normalizers index
+    their per-tau parameters positionally and the seed really is at index 0.  The
+    inverse still runs once on the assembled trajectory."""
+    from norm_utils import Normalizer
+    from rollout import rollout_from_ic
+    nz = Normalizer(name, GRID, {})
+    pos = np.abs(traj) + 1.0
+    dev = torch.device('cpu')
+    a = rollout_from_ic(_Drifting(0.02), pos[..., :1], T - 1, nz, dev,
+                        tau_min=GRID['tau_min'], dtau=GRID['dtau'])
+    b = growing_prefix_rollout(_Drifting(0.02), pos, nz, dev,
+                               tau_min=GRID['tau_min'], dtau=GRID['dtau'])
+    assert np.allclose(a, b, rtol=1e-5, atol=1e-6)
+    assert np.isfinite(a).all()
+
+
+def test_rollout_from_ic_accepts_a_5d_seed(traj):
+    from rollout import rollout_from_ic
+    dev = torch.device('cpu')
+    a = rollout_from_ic(_ExactStep(), traj[..., 0], 3, None, dev)
+    b = rollout_from_ic(_ExactStep(), traj[..., :1], 3, None, dev)
+    assert np.allclose(a, b)
+
+
+def test_rollout_from_ic_rejects_a_trajectory_as_seed(traj):
+    """Passing a whole trajectory is the mistake this signature exists to catch."""
+    from rollout import rollout_from_ic
+    with pytest.raises(ValueError, match='Pass ONE slice'):
+        rollout_from_ic(_ExactStep(), traj, 3, None, torch.device('cpu'))
+    with pytest.raises(ValueError, match='n_steps must be'):
+        rollout_from_ic(_ExactStep(), traj[..., :1], 0, None, torch.device('cpu'))

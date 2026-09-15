@@ -6,6 +6,39 @@ it is fed its own predictions instead of the truth.  That divergence *is* the
 exposure bias, and it is what any mitigation (§8 E) has to shrink.  Nothing
 measured it before this module.
 
+Which of these can you actually run in a simulation?
+-----------------------------------------------------
+Only the rollout.  In a real run you have the initial condition and nothing else,
+so the distinction is not stylistic:
+
+    function                     needs            use
+    ---------------------------  ---------------  --------------------------
+    rollout_from_ic              u_0 only         **deployment**
+    growing_prefix_rollout       u_0 only         deployment (same thing,
+                                                  seeded from a full array)
+    teacher_forced               the TRUE traj.   **diagnostic only**
+
+:func:`teacher_forced` feeds the model the real ``u_0 .. u_{T-2}`` at every
+position.  You do not have those at inference time — that is the whole problem —
+so it can never be a prediction path.  It exists for two reasons: it is the
+*training* regime (during training you do have the truth), and at evaluation it
+is the **ceiling**, answering "how well does this one-step map do when handed
+perfect history?".  A rollout alone cannot separate one-step error from
+accumulated drift; running both on the same events and subtracting does, which is
+:func:`rollout_gap`.
+
+The two training regimes lead to two different deployment paths, and they do not
+cross:
+
+    trained with `trajectory`      -> deploy eval.run_inference(trajectory)
+                                      learns f(u_0, tau_k), a direct IC -> tau_k
+                                      jump; cannot be iterated, because it only
+                                      ever saw a CONSTANT input field.
+    trained with `autoregressive`  -> deploy rollout_from_ic
+    / `window` / `pair`               learns u_k -> u_{k+1}, which you iterate;
+                                      cannot do the one-shot jump, because it
+                                      never saw a constant input either.
+
 Why growing prefix and not a sliding window
 -------------------------------------------
 With ``n_layers=7`` the causal trunk's temporal receptive field is
@@ -48,7 +81,8 @@ and bypasses the normalizer: precedent, not foundation.
 import numpy as np
 import torch
 
-__all__ = ['growing_prefix_rollout', 'teacher_forced', 'rollout_gap']
+__all__ = ['rollout_from_ic', 'growing_prefix_rollout', 'teacher_forced',
+           'rollout_gap']
 
 
 def _as_batch(events):
@@ -60,52 +94,76 @@ def _as_batch(events):
 
 
 @torch.no_grad()
-def growing_prefix_rollout(model, events, normalizer, device, *, n_steps=None,
-                           batch_size=1, tau_min=None, dtau=None,
-                           progress=None):
-    """Roll the model forward from tau_0 alone, feeding it its own output.
+def rollout_from_ic(model, u0, n_steps, normalizer, device, *,
+                    batch_size=1, tau_min=None, dtau=None, progress=None):
+    """Predict ``n_steps`` forward from the initial condition alone.
+
+    **This is the deployment entry point.**  It is the only function here that a
+    real simulation can call, because it is the only one whose input is what a
+    real simulation has: ``u_0``, and afterwards the model's own predictions.
 
     Seed with ``u_0``, call the model, take output ``[..., -1:]``, append, repeat
-    — so step ``k`` runs on a length-``k+1`` prefix of real-then-predicted
-    slices.
+    — so step ``k`` runs on a length-``k+1`` prefix of one real slice followed by
+    ``k`` predicted ones.
 
     Parameters
     ----------
     model : torch.nn.Module
-        Maps ``(B, C, X, Y, Z, W) -> (B, C, X, Y, Z, W)``.  Must be tau-safe
-        (causal or Markovian); rolling a tau-mixing model is meaningless.
-    events : ndarray
-        ``(N, C, X, Y, Z, T)`` **raw** (unnormalised) events.
+        Maps ``(B, C, X, Y, Z, W) -> (B, C, X, Y, Z, W)``, trained with an
+        autoregressive windowing mode.  Must be tau-safe (causal or Markovian);
+        rolling a tau-mixing model corresponds to no training-time computation.
+        A ``trajectory``-trained model must **not** be rolled: it only ever saw a
+        constant input field, so a predicted ``u_k`` is out of distribution.
+    u0 : ndarray
+        ``(N, C, X, Y, Z, 1)`` or ``(N, C, X, Y, Z)`` — **raw** (unnormalised)
+        initial condition, at the physical time ``tau_min``.
+    n_steps : int
+        How many steps to predict.  The result covers
+        ``tau_min + dtau, ..., tau_min + n_steps*dtau``.
     normalizer : Normalizer | None
-        Applied to the whole event before rolling, and inverted once on the
-        assembled trajectory.
-    n_steps : int | None
-        Number of steps to predict (default ``T - 1``, the whole trajectory).
+        Applied to the seed, and inverted once on the assembled trajectory.
     tau_min, dtau : float, optional
-        Physical grid.  When given, each call passes the prefix's tau labels as
-        ``tau=``, so a model with tau embeddings sees the right coordinates at
-        every prefix length instead of a grid pinned to one W.
+        Physical grid, with ``tau_min`` the time of the seed.  When given, each
+        call passes the prefix's own tau labels as ``tau=``, so a model with tau
+        embeddings sees the right coordinates at every prefix length rather than
+        a grid pinned to one window width.
 
     Returns
     -------
-    (N, C, X, Y, Z, n_steps) ndarray in **physical** units — the predicted
-    trajectory, excluding the seed slice, aligned with ``events[..., 1:]``.
+    (N, C, X, Y, Z, n_steps) ndarray in **physical** units, excluding the seed.
+
+    Examples
+    --------
+    >>> pred = rollout_from_ic(model, ic, n_steps=37, normalizer=nz,
+    ...                        device=dev, tau_min=0.58, dtau=0.1)
+    >>> pred.shape[-1]
+    37
     """
-    raw = _as_batch(events)
-    N, C, X, Y, Z, T = raw.shape
-    n_steps = (T - 1) if n_steps is None else int(n_steps)
-    if not 1 <= n_steps <= T - 1:
-        raise ValueError(f'n_steps must satisfy 1 <= n <= T-1 = {T - 1}, got {n_steps}')
+    u0 = np.asarray(u0, dtype=np.float32)
+    if u0.ndim == 5:
+        u0 = u0[..., None]
+    if u0.ndim != 6 or u0.shape[-1] != 1:
+        raise ValueError(
+            f'u0 must be (N, C, X, Y, Z, 1) or (N, C, X, Y, Z); got {u0.shape}.  '
+            f'Pass ONE slice — the initial condition — not a trajectory.')
+    n_steps = int(n_steps)
+    if n_steps < 1:
+        raise ValueError(f'n_steps must be >= 1, got {n_steps}')
 
-    norm = raw if normalizer is None or getattr(normalizer, 'name', 'none') == 'none' \
-        else np.asarray(normalizer.transform(raw), dtype=np.float32)
+    use_norm = normalizer is not None and getattr(normalizer, 'name', 'none') != 'none'
+    # A length-1 transform is correct HERE and only here: the normalizers index
+    # their per-tau parameters positionally, and the seed really is at tau index
+    # 0, so slice 0 of a length-1 array and of the full trajectory agree.  The
+    # same shortcut applied at step k would be silently wrong, which is why the
+    # inverse below runs once on the assembled trajectory instead.
+    seed = np.asarray(normalizer.transform(u0), dtype=np.float32) if use_norm else u0
 
+    N, C, X, Y, Z, _ = seed.shape
     out = np.empty((N, C, X, Y, Z, n_steps), dtype=np.float32)
     model.eval()
     for lo in range(0, N, batch_size):
         hi = min(lo + batch_size, N)
-        # prefix starts as the seed slice u_0 and grows by one predicted slice
-        prefix = torch.from_numpy(np.ascontiguousarray(norm[lo:hi, ..., :1])).to(device)
+        prefix = torch.from_numpy(np.ascontiguousarray(seed[lo:hi])).to(device)
         for k in range(n_steps):
             kwargs = {}
             if tau_min is not None and dtau is not None:
@@ -119,24 +177,62 @@ def growing_prefix_rollout(model, events, normalizer, device, *, n_steps=None,
                 progress(lo, k)
         del prefix
 
-    if normalizer is not None and getattr(normalizer, 'name', 'none') != 'none':
+    if use_norm:
         # Invert once on the assembled trajectory: a single-slice inverse is
         # silently wrong for several normalizer variants (they derive tau
         # positionally, so every slice would be treated as tau_0).
-        seeded = np.concatenate([norm[..., :1], out], axis=-1)
-        out = np.asarray(normalizer.inverse(seeded), dtype=np.float32)[..., 1:]
+        out = np.asarray(normalizer.inverse(np.concatenate([seed, out], axis=-1)),
+                         dtype=np.float32)[..., 1:]
     return out
+
+
+@torch.no_grad()
+def growing_prefix_rollout(model, events, normalizer, device, *, n_steps=None,
+                           batch_size=1, tau_min=None, dtau=None,
+                           progress=None):
+    """Roll forward from ``events[..., :1]`` — the evaluation-shaped wrapper.
+
+    Identical computation to :func:`rollout_from_ic`, which it delegates to; it
+    only takes a whole ``(N, C, X, Y, Z, T)`` array so it lines up with the
+    ground truth an evaluation already holds, and defaults ``n_steps`` to
+    ``T - 1``.  **Everything after slice 0 is ignored** — pass ``NaN`` there and
+    the result is unchanged — so this is still a rollout in the honest sense, not
+    a disguised teacher forcing.
+
+    Use :func:`rollout_from_ic` in a simulation, where allocating a full-length
+    array just to say "predict T-1 steps" would be the wrong signature.
+
+    Returns
+    -------
+    (N, C, X, Y, Z, n_steps) ndarray in **physical** units, aligned with
+    ``events[..., 1:1+n_steps]``.
+    """
+    raw = _as_batch(events)
+    T = raw.shape[-1]
+    n_steps = (T - 1) if n_steps is None else int(n_steps)
+    if not 1 <= n_steps <= T - 1:
+        raise ValueError(f'n_steps must satisfy 1 <= n <= T-1 = {T - 1}, got {n_steps}')
+    return rollout_from_ic(model, raw[..., :1], n_steps, normalizer, device,
+                           batch_size=batch_size, tau_min=tau_min, dtau=dtau,
+                           progress=progress)
 
 
 @torch.no_grad()
 def teacher_forced(model, events, normalizer, device, *, n_steps=None,
                    batch_size=1, tau_min=None, dtau=None):
-    """One pass on the true prefix — the reference the rollout is compared to.
+    """One pass on the true prefix — **a diagnostic, not a prediction path.**
 
     ``x = u_0..u_{T-2}`` in one call, so every position is conditioned on real
-    history.  This is the ``windowing: autoregressive`` training task evaluated
-    without any feedback, and the difference from
-    :func:`growing_prefix_rollout` on the same events is the exposure bias.
+    history.  That history is exactly what a simulation does not have, so this
+    can never be deployed; feed it an initial condition alone and the output is
+    all NaN.  It is here as the *ceiling*: how well the one-step map does when
+    handed perfect history.  Subtracting it from a rollout on the same events is
+    what separates one-step error from accumulated drift — see
+    :func:`rollout_gap`.
+
+    It is also the ``windowing: autoregressive`` training task evaluated without
+    feedback, which is why the gap to the rollout is precisely the train/deploy
+    mismatch.
     """
     raw = _as_batch(events)
     N, C, X, Y, Z, T = raw.shape

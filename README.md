@@ -1409,3 +1409,87 @@ with torch.no_grad():
 
 Because τ never enters the spectral domain, one weight set runs at any `T`
 — `T = 1` for a single rollout step, `T = 38` for a whole trajectory.
+
+---
+
+## Trajectory vs. autoregressive — two operators, two inference paths
+
+**Read this before configuring `windowing:` or interpreting an eval number.** The
+`windowing:` mode is a *data* decision — the model architecture, parameter count
+and tensor shapes are identical either way — but it changes **what operator the
+model learns**, and therefore how you can run it afterwards.
+
+### What the collate feeds
+
+With `τ_min = 0.58`, `dτ = 0.1`, writing each pair as `(x → y)`:
+
+| mode | `x` shape | pairs |
+|---|---|---|
+| `trajectory` (default) | `(B,C,X,Y,Z,T−1)` | `(0.58→0.68), (0.58→0.78), (0.58→0.88), …` |
+| `autoregressive` | `(B,C,X,Y,Z,T−1)` | `(0.58→0.68), (0.68→0.78), (0.78→0.88), …` |
+| `window(W)` | `(B,C,X,Y,Z,W)` | `W` adjacent pairs from a common start `s` |
+| `pair` | `(B,C,X,Y,Z,1)` | one adjacent pair `(τ_k → τ_k+dτ)` |
+
+`trajectory` and `autoregressive` have **identical shapes** and identical `y`.
+Only the *content* of `x` differs: the initial condition repeated, versus the
+true prefix. `window` and `pair` are the same adjacent pairing, shorter.
+
+### The two operators
+
+- **`trajectory` learns `f(u₀, τ_k)`** — a direct jump from the initial
+  condition to time `τ_k`. Every input position is `τ₀`; the τ embedding is what
+  tells the model which output time is being asked for.
+- **`autoregressive` / `window` / `pair` learn `u_k → u_{k+1}`** — a one-step
+  operator. `autoregressive` is simply `T−1` such problems supervised in one
+  pass (for the Markovian `LogLoTauEta` they are *exactly* independent; for the
+  causal trunk the prefix-truncation identity makes position `k` the same
+  computation a rollout performs at step `k`).
+
+**They do not cross.** A `trajectory`-trained model cannot be rolled out: it only
+ever saw a *constant* input field, so handing it a predicted `u_k` is out of
+distribution. An `autoregressive`-trained model cannot do the one-shot jump, for
+the mirror-image reason.
+
+### Which inference path can actually run in a simulation
+
+In a real run you have `u₀` and, after that, only the model's own output. That
+makes the distinction load-bearing:
+
+| path | calls | `x` per call | needs | role |
+|---|---|---|---|---|
+| `run_inference(windowing={'mode':'trajectory'})` | 1 | `(N,C,X,Y,Z,T−1)`, `u₀` repeated | **`u₀` only** | deployment, for a trajectory-trained model |
+| `rollout.rollout_from_ic` | `n_steps` | `(N,C,X,Y,Z,k+1)` — **grows** | **`u₀` only** | deployment, for a one-step operator |
+| `rollout.growing_prefix_rollout` | `T−1` | same, seeded from `events[..., :1]` | **`u₀` only** | the same rollout, eval-shaped |
+| `rollout.teacher_forced` = `run_inference(…'autoregressive')` | 1 | `(N,C,X,Y,Z,T−1)`, the **true** prefix | the whole true trajectory | **diagnostic only** |
+
+Feed the last row an initial condition and nothing else and its output is all
+`NaN` — it is structurally incapable of being a prediction path. It exists
+because it is the *training* regime (during training you do have the truth) and
+because at evaluation it is the **ceiling**: how well the one-step map does when
+handed perfect history. A rollout alone cannot separate one-step error from
+accumulated drift; subtracting the two on the same events does, which is
+`rollout_gap`. That difference **is** the exposure bias.
+
+The rollout's τ dimension is not fixed — it runs `1, 2, … n_steps`, feeding back
+`output[..., -1:]` each time. That is fine because these models are
+T-independent, and it is why the rollout passes each prefix's own τ vector rather
+than a grid pinned to one window width.
+
+### In a simulation
+
+```python
+from rollout import rollout_from_ic
+
+pred = rollout_from_ic(model, ic, n_steps=37, normalizer=nz, device=dev,
+                       tau_min=0.58, dtau=0.1)      # ic: (N, 4, X, Y, Z, 1)
+# -> (N, 4, X, Y, Z, 37), physical units, covering tau_min + dtau … + 37*dtau
+```
+
+Growing prefix rather than a sliding window because the causal trunk's temporal
+receptive field at `n_layers=7` is `1 + Σ2^k = 128 > T = 38`: a shorter window
+would put the causal conv's left zero-padding where it never sat during
+training. For the Markovian `LogLoTauEta` the question is moot — each slice is
+independent, so a length-1 call per step is equivalent and cheaper.
+
+Cost is `~T²/2` slice-passes, since each of the `n_steps` calls processes a
+longer prefix. That is why `rollout:` is opt-in in `config_eval.yaml`.
