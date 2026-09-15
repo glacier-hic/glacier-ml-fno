@@ -155,7 +155,7 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
 
     if model_type == 'loglo_tau_eta':
         from neuralop.models import LogLoTauEta
-        from neuralop.models.loglo_tau_eta import eta_matched_n_modes
+        from neuralop.models.loglo_tau_eta import eta_band_limit
         if sample_x_shape is None or grid_params is None:
             raise ValueError(
                 "model_type 'loglo_tau_eta' requires sample_x_shape and grid_params")
@@ -164,20 +164,28 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
         tau_origin = tau_grid_origin(grid_params['tau_min'], grid_params['dtau'],
                                      windowing_mode)
 
-        # G10.  `n_modes` in the YAML is the 4D reference (x, y, eta, tau), where
-        # rfftn halves TAU.  A 3D spatial operator halves ETA instead, so passing
-        # the first three entries straight through would quietly drop eta
-        # resolution from n_modes[2] to n_modes[2]//2+1 and make any FNO-vs-LOGLO
-        # comparison partly a measurement of eta under-resolution.  Match it by
-        # default; an explicit n_modes_spatial in the loglo block still wins.
+        # The first three entries, exactly as the causal branches take them.
+        #
+        # PLAN_LogLo_CNO.md §3.5 prescribes doubling the third entry (32 -> 31)
+        # to "match" a 4D FNO's eta resolution, on the grounds that rfftn halves
+        # the last axis -- tau in 4D, eta here.  That is wrong, and this code
+        # used to implement it.  The halving removes the REDUNDANT half of a real
+        # field's spectrum, and SpectralConv's setter applies it so that
+        # n_modes = n means |k| <= n//2 on every axis.  Measured by feeding pure
+        # eta-waves: 4D (32,32,16,16) and 3D (32,32,16) both retain |k_eta| <= 8,
+        # while (32,32,31) retains <= 15 -- nearly double, which would confound
+        # the comparison it was meant to protect.  See
+        # PLAN_LogLo_CNO_deviations.md.
         if 'n_modes_spatial' in loglo_cfg:
             n_modes_spatial = tuple(loglo_cfg.pop('n_modes_spatial'))
             log(f'loglo n_modes_spatial (explicit): {n_modes_spatial}')
         else:
-            n_modes_spatial = eta_matched_n_modes(n_modes)
-            log(f'loglo n_modes_spatial: {n_modes_spatial} — eta-matched to '
-                f'n_modes={list(n_modes)[:3]} (G10); pass n_modes_spatial under '
-                f'loglo_tau_eta to override')
+            n_modes_spatial = tuple(n_modes[:3])
+            log(f'loglo n_modes_spatial: {n_modes_spatial} (first 3 of '
+                f'n_modes={list(n_modes)})')
+        log(f'loglo eta band limit: |k_eta| <= {eta_band_limit(n_modes_spatial)} '
+            f'(a 4D fno at n_modes[2]={n_modes[2]} retains '
+            f'|k_eta| <= {eta_band_limit(int(n_modes[2]))})')
 
         model = LogLoTauEta(
             in_channels=4, out_channels=4,

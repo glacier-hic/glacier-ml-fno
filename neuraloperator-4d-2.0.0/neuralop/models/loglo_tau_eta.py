@@ -37,20 +37,36 @@ temporal conv is the one configuration that leaks, so it is never offered.
 it interact with the LOGLO branches?" stays measurable rather than assumed — the
 2×2 of ``PLAN_LogLo_CNO.md`` §5a and ``PLAN_next_steps.md`` §4.
 
-Two traps this file handles explicitly
---------------------------------------
-1. **η modes, not τ modes, are the ones halved.**  ``rfftn`` halves the *last*
-   axis, which is τ in a joint-4D FNO but **η** in a 3D per-slice operator.  At
-   the same nominal ``n_modes`` a 4D FNO with ``(32,32,16,16)`` keeps 16 η modes
-   while a 3D branch with ``(32,32,16)`` keeps 9.  Pass ``(32,32,31)`` to match
-   (gate G10).  :func:`eta_matched_n_modes` computes it, and the constructor warns
-   when the η count comes out below the 4D reference.
-2. **"All modes in the patch" means the patch size itself.**
-   ``SpectralConv.n_modes`` is the *total* mode count centred on DC and the
-   setter halves the last axis itself, so passing ``(Px//2, Py//2, Pz//2+1)`` —
-   as the draft did — halves twice and keeps 6.7x fewer modes than intended,
-   leaving the local branch band-limited to roughly what the global branch
-   already covers.  ``n_modes_local`` defaults to ``patch_size``.
+One trap this file handles, and one non-trap worth writing down
+---------------------------------------------------------------
+**The trap: "all modes in the patch" means the patch size itself.**
+``SpectralConv.n_modes`` is the *total* mode count centred on DC and the setter
+halves the last axis itself, so passing ``(Px//2, Py//2, Pz//2+1)`` — as the
+draft did — halves twice and keeps 6.7x fewer modes than intended, leaving the
+local branch band-limited to roughly the content the global branch already
+covers.  ``n_modes_local`` therefore defaults to ``patch_size``.
+
+**The non-trap: the rfft halving does not cost η resolution.**
+``rfftn`` stores ``N//2+1`` coefficients on its last axis rather than ``N``, and
+that axis is τ in a joint-4D FNO but η here.  It is tempting to read that as a
+loss of η resolution — ``PLAN_LogLo_CNO.md`` §3.5 does, and prescribes
+``(32,32,31)`` to "match" a 4D ``(32,32,16,16)``.  It is not a loss.  The halving
+removes the *redundant* half of a real field's spectrum (``F(-k) = conj(F(k))``),
+and ``SpectralConv``'s setter applies it precisely so that ``n_modes = n`` means
+the same retained band, ``|k| <= n // 2``, on **every** axis
+(``spectral_convolution.py:405-411``).  Measured by feeding pure η-waves and
+finding where the response dies:
+
+    4D (32,32,16,16)  stores 16 η coeffs  ->  retains |k_eta| <= 8
+    3D (32,32,16)     stores  9 η coeffs  ->  retains |k_eta| <= 8   <- already matched
+    3D (32,32,31)     stores 16 η coeffs  ->  retains |k_eta| <= 15  <- nearly DOUBLE
+
+So pass the 4D config's first three entries straight through; that is what
+``workflow_torch/_model.py`` does.  Use :func:`eta_band_limit` to check an
+equivalence rather than guessing from the stored count.  (The 16x parameter
+difference between the two is real, but it is the τ axis leaving the spectral
+domain — a factor 9 — times the 16/9 of storing η's redundant half; none of it
+is η resolution.)  See ``PLAN_LogLo_CNO_deviations.md``.
 
 Usage
 -----
@@ -58,7 +74,7 @@ Usage
 
     model = LogLoTauEta(
         in_channels=4, out_channels=4, hidden_channels=16,
-        n_modes_spatial=(32, 32, 31),     # (32,32,16) stored — matches 4D eta
+        n_modes_spatial=(32, 32, 16),     # same |k| band as a 4D (32,32,16,16)
         patch_size=(16, 16, 8),
         tau_min=0.58, dtau=0.1, eta_min=-5.0, deta=0.3125,
     )
@@ -66,8 +82,6 @@ Usage
 """
 
 from __future__ import annotations
-
-import warnings
 
 import torch
 import torch.nn as nn
@@ -85,7 +99,7 @@ from ..layers.skip_connections import SoftGating
 from .base_model import BaseModel
 from .causal_fno_4d import make_eta_tensor, make_tau_tensor
 
-__all__ = ['LogLoTauEta', 'eta_matched_n_modes']
+__all__ = ['LogLoTauEta', 'eta_band_limit']
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -93,24 +107,28 @@ __all__ = ['LogLoTauEta', 'eta_matched_n_modes']
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def eta_matched_n_modes(n_modes_4d):
-    """Spatial modes that keep a 4D FNO's η resolution in a 3D operator (G10).
+def eta_band_limit(n_modes):
+    """Highest ``|k|`` a ``SpectralConv`` retains on an axis asked for ``n`` modes.
 
-    ``rfftn`` halves the last axis.  In ``FNO(n_modes=(mx, my, mz, mt))`` that
-    axis is τ, so all ``mz`` η modes survive.  In a 3D spatial operator it is η,
-    so ``n_modes_spatial=(mx, my, mz)`` stores only ``mz // 2 + 1``.  Asking for
-    ``2 * mz - 1`` restores the original count.
+    The same on every axis, whether or not the rfft lands on it: a full-FFT axis
+    keeps ``n`` signed coefficients spanning ``-n/2 .. n/2-1``, and the rfft axis
+    keeps ``n//2+1`` non-negative ones spanning ``0 .. n/2``.  Both are
+    ``|k| <= n // 2``.
 
-    >>> eta_matched_n_modes((32, 32, 16, 16))
-    (32, 32, 31)
+    Use it to check that a 3D spatial config resolves the same η wavelengths as a
+    4D one, instead of comparing stored coefficient counts, which differ by the
+    redundant half and say nothing about resolution:
+
+    >>> eta_band_limit(16)          # 4D (32,32,16,16), eta is a full-FFT axis
+    8
+    >>> eta_band_limit(16)          # 3D (32,32,16), eta is the rfft axis
+    8
+    >>> eta_band_limit(31)          # 3D (32,32,31) -- nearly twice the band
+    15
     """
-    mx, my, mz = tuple(n_modes_4d)[:3]
-    return (int(mx), int(my), 2 * int(mz) - 1)
-
-
-def _stored_eta_modes(n_modes_spatial):
-    """How many η modes a 3D SpectralConv actually keeps for this request."""
-    return int(n_modes_spatial[2]) // 2 + 1
+    if not isinstance(n_modes, int):
+        n_modes = int(tuple(n_modes)[2])
+    return int(n_modes) // 2
 
 
 def _fold_t(x):
@@ -297,9 +315,9 @@ class LogLoTauEta(BaseModel, name="LogLoTauEta"):
     hidden_channels : int
         Latent width C.
     n_modes_spatial : tuple of int, length 3
-        Global-branch modes over (X, Y, Z).  **The third entry is halved by the
-        rfft** — see :func:`eta_matched_n_modes` and trap 1 in the module
-        docstring.
+        Global-branch modes over (X, Y, Z).  The third entry is *stored* halved
+        by the rfft but resolves the same ``|k_eta| <= n // 2`` a 4D FNO does for
+        the same entry — see :func:`eta_band_limit` and the module docstring.
     patch_size : tuple of int, length 3
         Local-branch patch (Px, Py, Pz).  Must divide the grid exactly.
     local_branch : {'spectral', 'cno'}
@@ -461,23 +479,10 @@ class LogLoTauEta(BaseModel, name="LogLoTauEta"):
             self.temporal_convs = None
             self.temporal_receptive_field = 1
 
-        self._warn_eta_resolution()
-
-    # -- construction-time diagnostics ------------------------------------
-    def _warn_eta_resolution(self):
-        """Trap 1: an odd third entry is the sign the caller knows about G10."""
-        kept = _stored_eta_modes(self.n_modes_spatial)
-        if self.n_modes_spatial[2] % 2 == 0:
-            warnings.warn(
-                f'n_modes_spatial={self.n_modes_spatial} keeps only {kept} eta '
-                f'modes: rfftn halves the LAST axis, which is eta for a 3D '
-                f'spatial operator (it is tau for a joint-4D FNO).  A 4D FNO at '
-                f'n_modes=(..., {self.n_modes_spatial[2]}, mt) keeps '
-                f'{self.n_modes_spatial[2]}.  Pass '
-                f'{eta_matched_n_modes(self.n_modes_spatial)} to match it '
-                f'(gate G10) — otherwise an FNO-vs-LOGLO comparison partly '
-                f'measures eta under-resolution rather than architecture.',
-                stacklevel=3)
+        #: Highest |k_eta| this configuration resolves.  Recorded rather than
+        #: warned about: it equals a 4D FNO's for the same n_modes entry, so
+        #: there is nothing to correct for -- see the module docstring.
+        self.eta_band_limit = eta_band_limit(self.n_modes_spatial)
 
     def _check_grid(self, X, Y, Z):
         """Divisibility guard — the draft had none anywhere, and a bad patch size

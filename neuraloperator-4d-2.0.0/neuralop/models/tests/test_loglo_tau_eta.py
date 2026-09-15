@@ -2,10 +2,14 @@
 
 Grouped by what they protect:
 
-* **the two traps** the module docstring names — the rfft halving the η axis
-  rather than τ (G10), and "all modes in the patch" meaning the patch size
-  itself.  Both are silent when wrong: the model trains, it is simply
+* **the trap** the module docstring names — "all modes in the patch" meaning the
+  patch size itself.  It is silent when wrong: the model trains, it is simply
   band-limited somewhere nobody looked.
+* **the non-trap next to it** — that the rfft halving costs no η resolution.
+  ``test_eta_band_is_identical_in_3d_and_4d`` measures the retained band
+  directly, by feeding pure η-waves, rather than trusting either the plan or a
+  stored coefficient count.  An earlier version of this file asserted the
+  opposite, because ``PLAN_LogLo_CNO.md`` §3.5 does.
 * **the Markovian contract** — with ``causal=False`` T must be a *pure* batch
   axis.  Not "approximately independent": exactly independent, because that is
   what makes the model leak-proof under autoregressive windowing and what makes
@@ -23,7 +27,7 @@ from neuralop.layers.spectral_convolution import SpectralConv
 from neuralop.models import LogLoTauEta
 from neuralop.models.causal_fno_4d import (make_eta_tensor, make_tau_tensor,
                                            verify_causality)
-from neuralop.models.loglo_tau_eta import eta_matched_n_modes
+from neuralop.models.loglo_tau_eta import eta_band_limit
 
 B, C, X, Y, Z, T = 1, 4, 16, 16, 8, 5
 PATCH = (8, 8, 4)
@@ -48,32 +52,79 @@ def model():
 
 
 # ---------------------------------------------------------------------------
-# trap 1 — rfftn halves the ETA axis in a 3D operator, not tau (G10)
+# the rfft halving costs no eta resolution (contra PLAN_LogLo_CNO.md §3.5)
 # ---------------------------------------------------------------------------
-def test_eta_matched_n_modes_restores_the_4d_count():
-    assert eta_matched_n_modes((32, 32, 16, 16)) == (32, 32, 31)
-    # the property that matters: request -> stored count
-    assert SpectralConv(8, 8, n_modes=(32, 32, 16)).n_modes[2] == 9
-    assert SpectralConv(8, 8, n_modes=(32, 32, 31)).n_modes[2] == 16
+def _retained_wavenumbers(conv, ndim, nx=16, ny=16, nz=32, nt=6, tol=1e-4):
+    """Which eta wavenumbers actually survive: feed pure cos(2*pi*k*z/nz) waves
+    and see where the response dies.  The bias is subtracted, since SpectralConv
+    returns a nonzero constant for a zero input and that would read as signal."""
+    z = torch.arange(nz).float()
+    zero = (torch.zeros(1, 4, nx, ny, nz) if ndim == 3
+            else torch.zeros(1, 4, nx, ny, nz, nt))
+    with torch.no_grad():
+        base = conv(zero)
+        kept = []
+        for k in range(nz // 2 + 1):
+            w = torch.cos(2 * torch.pi * k * z / nz)
+            x = (w.view(1, 1, 1, 1, nz).expand(1, 4, nx, ny, nz) if ndim == 3
+                 else w.view(1, 1, 1, 1, nz, 1).expand(1, 4, nx, ny, nz, nt))
+            if (conv(x.contiguous()) - base).abs().max().item() > tol:
+                kept.append(k)
+    return kept
 
 
-def test_even_third_mode_entry_warns():
-    """Halving eta resolution silently would make any FNO-vs-LOGLO comparison
-    partly a measurement of eta under-resolution."""
-    with pytest.warns(UserWarning, match='eta modes'):
+def test_eta_band_is_identical_in_3d_and_4d():
+    """The measurement that settles it.
+
+    rfftn stores N//2+1 coefficients on its last axis instead of N -- tau in a
+    joint-4D FNO, eta in a 3D spatial one.  That is the redundant half of a real
+    field's spectrum, not a truncation, and SpectralConv's setter applies it so
+    that n_modes = n means |k| <= n//2 on EVERY axis.  So a 3D operator given a
+    4D config's first three entries resolves exactly the same eta wavelengths.
+
+    PLAN_LogLo_CNO.md §3.5 says otherwise (it compares stored coefficient counts,
+    16 vs 9) and prescribes doubling the entry.  This test exists because that
+    prescription was implemented before it was measured.
+    """
+    torch.manual_seed(0)
+    four_d = _retained_wavenumbers(SpectralConv(4, 4, n_modes=(8, 8, 16, 6)), 4)
+    three_d = _retained_wavenumbers(SpectralConv(4, 4, n_modes=(8, 8, 16)), 3)
+    assert max(three_d) == max(four_d) == 8
+    assert three_d == four_d
+
+    # ... and the "matched" form of the plan nearly doubles the band instead
+    doubled = _retained_wavenumbers(SpectralConv(4, 4, n_modes=(8, 8, 31)), 3)
+    assert max(doubled) == 15
+
+
+def test_eta_band_limit_matches_the_measurement():
+    for n in (8, 16, 31):
+        conv = SpectralConv(4, 4, n_modes=(8, 8, n))
+        assert eta_band_limit((8, 8, n)) == max(_retained_wavenumbers(conv, 3))
+    assert eta_band_limit(16) == eta_band_limit((8, 8, 16)) == 8
+
+
+def test_stored_count_differs_but_band_does_not():
+    """The distinction the plan missed: stored coefficients are bookkeeping."""
+    assert SpectralConv(8, 8, n_modes=(32, 32, 16)).n_modes[2] == 9      # rfft axis
+    assert SpectralConv(8, 8, n_modes=(32, 32, 16, 16)).n_modes[2] == 16  # full axis
+    assert eta_band_limit((32, 32, 16)) == eta_band_limit(16) == 8        # same band
+
+
+def test_model_records_its_eta_band(model):
+    assert model.eta_band_limit == eta_band_limit(N_MODES)
+
+
+def test_no_warning_on_an_even_third_entry():
+    """The old warning told users to double the entry, which was wrong advice."""
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
         LogLoTauEta(in_channels=C, out_channels=C, hidden_channels=8,
                     n_modes_spatial=(8, 8, 8), patch_size=PATCH, n_layers=1, **GRID)
 
 
-def test_odd_third_mode_entry_is_silent():
-    with warnings.catch_warnings():
-        warnings.simplefilter('error')
-        LogLoTauEta(in_channels=C, out_channels=C, hidden_channels=8,
-                    n_modes_spatial=(8, 8, 7), patch_size=PATCH, n_layers=1, **GRID)
-
-
 # ---------------------------------------------------------------------------
-# trap 2 — "all modes in the patch" is the patch size itself
+# the real trap — "all modes in the patch" is the patch size itself
 # ---------------------------------------------------------------------------
 def test_local_branch_keeps_every_patch_mode(model):
     """n_modes is the TOTAL count centred on DC and SpectralConv halves the last

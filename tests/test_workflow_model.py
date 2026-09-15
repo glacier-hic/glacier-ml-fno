@@ -167,16 +167,21 @@ def test_embedding_grid_defaults_are_backward_compatible(tmp_path):
 # ---------------------------------------------------------------------------
 # loglo_tau_eta wire-up
 # ---------------------------------------------------------------------------
-def test_loglo_eta_matches_the_4d_mode_count_by_default():
-    """G10.  `n_modes` in the YAML is the 4D reference, where rfftn halves TAU;
-    a 3D spatial operator halves ETA instead.  Passing the first three entries
-    through unchanged would drop eta resolution by nearly half, silently, and
-    make an fno-vs-LOGLO comparison partly a measurement of that."""
-    from neuralop.models.loglo_tau_eta import eta_matched_n_modes
+def test_loglo_takes_the_first_three_n_modes_entries():
+    """Same as the causal branches, and it already matches the 4D eta band.
+
+    An earlier version applied PLAN_LogLo_CNO.md §3.5's prescription of doubling
+    the third entry to "match" 4D eta resolution.  That was wrong: the rfft
+    halving removes the redundant half of a real spectrum, not resolution, so
+    `n_modes = n` retains |k| <= n//2 on every axis.  Doubling nearly doubled the
+    eta band instead -- confounding the comparison it was meant to protect.
+    Measured in neuralop/models/tests/test_loglo_tau_eta.py.
+    """
+    from neuralop.models.loglo_tau_eta import eta_band_limit
     model = _build('loglo_tau_eta', n_modes=[4, 4, 2, 2])
-    assert model.n_modes_spatial == eta_matched_n_modes([4, 4, 2, 2]) == (4, 4, 3)
-    # eta modes actually stored must equal the 4D reference's third entry
-    assert tuple(model.blocks[0].global_conv.n_modes)[2] == 2
+    assert model.n_modes_spatial == (4, 4, 2)
+    # the band, not the stored count, is what has to match the 4D reference
+    assert model.eta_band_limit == eta_band_limit(2) == 1
 
 
 def test_loglo_explicit_n_modes_spatial_wins():

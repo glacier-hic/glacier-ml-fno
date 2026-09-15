@@ -1338,19 +1338,9 @@ the LOGLO branches?"* stays measurable rather than assumed. A *non-causal*
 temporal convolution is never offered: it is the one configuration that leaks
 under teacher-forced autoregression.
 
-### Two traps worth knowing before the first run
+### One trap, and one thing that looks like a trap but isn't
 
-**1. `rfftn` halves the η axis here, not τ.** In a joint-4D FNO the last axis is
-τ, so `n_modes=(32,32,16,16)` keeps all 16 η modes. In a 3D spatial operator the
-last axis is η, so `n_modes_spatial=(32,32,16)` keeps only 9. Passing a 4D
-config's first three entries straight through therefore cuts η resolution by
-nearly half, silently, and any `FNO`-vs-LOGLO comparison then partly measures η
-under-resolution rather than architecture. `workflow_torch/_model.py` applies
-`eta_matched_n_modes` by default — `[32,32,16,16]` becomes `(32,32,31)`, which
-stores `(32,32,16)` — and the constructor warns if you pass an even third entry
-yourself.
-
-**2. "All modes in the patch" means `patch_size`.** `SpectralConv.n_modes` is the
+**The trap: "all modes in the patch" means `patch_size`.** `SpectralConv.n_modes` is the
 *total* count centred on DC, and the setter halves the last axis itself. Passing
 `(Px//2, Py//2, Pz//2+1)` halves twice and keeps 6.7× fewer modes than intended,
 leaving the local branch band-limited to roughly what the global branch already
@@ -1361,12 +1351,32 @@ ablation escape hatch, not a fallback.
 `downsample.spatial_factor` — checked at every forward with an error naming the
 axis.
 
+**The non-trap: the rfft halving costs no η resolution.** `rfftn` stores
+$N/2+1$ coefficients on its last axis rather than $N$, and that axis is τ in a
+joint-4D FNO but η here. It is tempting to read that as lost η resolution — it
+isn't. The halving removes the *redundant* half of a real field's spectrum
+($F(-k) = \overline{F(k)}$), and `SpectralConv`'s setter applies it precisely so
+that `n_modes = n` means the same retained band, $|k| \le n/2$, on **every**
+axis. Measured by feeding pure η-waves and finding where the response dies:
+
+| config | stored η coefficients | retained band |
+|---|---|---|
+| 4D `(32,32,16,16)` | 16 | $\lvert k_\eta\rvert \le 8$ |
+| 3D `(32,32,16)` | 9 | $\lvert k_\eta\rvert \le 8$ |
+| 3D `(32,32,31)` | 16 | $\lvert k_\eta\rvert \le 15$ |
+
+So pass the 4D config's first three entries straight through — which is what
+`workflow_torch/_model.py` does — and use `eta_band_limit` to check an
+equivalence rather than comparing stored counts. `PLAN_LogLo_CNO.md` §3.5 says
+otherwise and prescribes `(32,32,31)`; that prescription nearly doubles the η
+band instead of matching it. See `PLAN_LogLo_CNO_deviations.md`.
+
 ### PyTorch — training
 
 ```yaml
 model_type: loglo_tau_eta
 hidden_channels: 16
-n_modes: [32, 32, 16, 16]     # eta-matched to (32,32,31) automatically
+n_modes: [32, 32, 16, 16]     # first 3 entries used; same eta band as the 4D fno
 loglo_tau_eta:
   patch_size: [16, 16, 8]
   n_layers: 7
@@ -1383,7 +1393,7 @@ from neuralop.models.causal_fno_4d import make_tau_tensor, make_eta_tensor
 
 model = LogLoTauEta(
     in_channels=4, out_channels=4, hidden_channels=16,
-    n_modes_spatial=(32, 32, 31),    # NOT (32,32,16) — see trap 1
+    n_modes_spatial=(32, 32, 16),    # same |k_eta| band as a 4D (32,32,16,16)
     patch_size=(16, 16, 8),
     n_layers=7, factorization="tucker", rank=0.05,
     tau_max=12.4, eta_max=4.0,

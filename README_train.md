@@ -121,7 +121,7 @@ passed via `--config`).
 | `n_modes` | `[32,32,16,16]` | Fourier modes per spatial/time dimension `[x, y, η, τ]`; for `causal_fno4d*` only the first 3 entries are used |
 | `model_type` | `fno` | architecture: `fno` (default) \| `causal_fno4d` \| `causal_fno4d_tau_eta` \| `loglo_tau_eta` — see [Causal FNO](#causal-fno--causalfno4d--causalfno4dtaueta) and [LOGLO trunk](#loglo-trunk--loglotaueta) in README.md |
 | `causal_fno4d` | _(map)_ | extra kwargs for `CausalFNO4D` / `CausalFNO4DTauEta` when `model_type` is `causal_fno4d*`; see config.yaml comments for available keys |
-| `loglo_tau_eta` | _(map)_ | extra kwargs for `LogLoTauEta` (`patch_size`, `n_layers`, `causal`, `n_modes_spatial`, …). `n_modes_spatial` defaults to the η-matched form of `n_modes`, because `rfftn` halves η rather than τ in a 3D spatial operator |
+| `loglo_tau_eta` | _(map)_ | extra kwargs for `LogLoTauEta` (`patch_size`, `n_layers`, `causal`, `n_modes_spatial`, …). `n_modes_spatial` defaults to the first three entries of `n_modes`, which already resolves the same η band as the 4D `fno` — the rfft halving removes redundancy, not resolution |
 | `windowing` | _(map)_ | how `x`/`y` are cut from each event: `mode` (`trajectory` default \| `autoregressive` \| `window` \| `pair`), `window`, `start`, `loss_positions`. Every mode but `trajectory` is rejected for τ-mixing model types, which could read the target out of their own input |
 | `lr` | `8e-3` | AdamW learning rate |
 | `weight_decay` | `1e-4` | AdamW weight decay |

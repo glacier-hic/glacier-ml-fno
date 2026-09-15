@@ -96,11 +96,13 @@ n_modes: [32, 32, 16, 16] # [x, y, eta, tau]; causal_* and loglo use the first 3
 # high-frequency branches, applied per tau slice.  T is a pure batch axis, so it
 # is Markovian by default and safe under any windowing mode.
 #
-# n_modes_spatial defaults to the eta-matched form of `n_modes` above: rfftn
-# halves the LAST axis, which is tau for the 4D fno but ETA here, so
-# [32,32,16,16] becomes (32,32,31) and keeps the same 16 eta modes.  Passing the
-# first three entries straight through would silently drop eta to 9 and make an
-# fno-vs-LOGLO comparison partly a measurement of eta under-resolution (G10).
+# n_modes_spatial defaults to the first three entries of `n_modes` above, which
+# already resolves the same eta band as the 4D fno: rfftn halves the LAST axis
+# (tau in 4D, eta here), but that removes the REDUNDANT half of a real spectrum,
+# so n_modes = n means |k| <= n//2 on every axis.  Measured: 4D (32,32,16,16)
+# and 3D (32,32,16) both retain |k_eta| <= 8.  PLAN_LogLo_CNO.md §3.5 prescribes
+# (32,32,31) to "match"; that retains |k_eta| <= 15 -- nearly double.  See
+# PLAN_LogLo_CNO_deviations.md.
 #
 # patch_size must divide the grid exactly, AFTER any downsample.spatial_factor.
 #loglo_tau_eta:
@@ -114,7 +116,7 @@ n_modes: [32, 32, 16, 16] # [x, y, eta, tau]; causal_* and loglo use the first 3
 #  eta_max: 4.0
 #  hfp_noise_alpha: 0.025
 #  use_checkpoint: false
-#  n_modes_spatial: [32, 32, 31]   # explicit override of the eta-matched default
+#  n_modes_spatial: [32, 32, 16]   # explicit override of the n_modes[:3] default
 
 # --- training --------------------------------------------------------------
 n_epochs: 1
