@@ -289,6 +289,41 @@ Note `n_layers` is **spatial depth only** when `causal: false`; there is no
 temporal receptive field, so the RF-vs-rollout-window constraint that binds
 `CausalFNO4D` (RF = 2⁷ = 128 > T = 38) does not apply.
 
+#### `causal: true` constrains which windows you may train on
+
+The temporal conv uses left-only padding, so with a **length-1 input every
+history tap multiplies a padding zero** and the dilated Conv1d reduces *exactly*
+to a pointwise channel map, `W_last @ x + b` (verified to 1e-6). `causal: true`
+with `mode: pair` therefore buys you a Markovian model with
+`n_layers·(C·C·K + C)` extra parameters doing channel mixing — if that is what
+you want, `causal: false` says it honestly and cheaply.
+
+It then breaks at deployment. A model trained at W = 1 has never seen a real
+prefix, and growing-prefix rollout supplies one at every step. Measured on an
+untrained net, last-position output with no history versus a full prefix:
+
+```
+tau index 1: 0.356    tau index 3: 0.480    tau index 5: 0.712    tau index 7: 0.756
+```
+
+What matters is that **training and deployment agree on how much real history the
+conv sees**. Two consistent pairings:
+
+| train | deploy | why it holds |
+|---|---|---|
+| `autoregressive` (W = T−1) | growing-prefix rollout | training position `k` sees `k` real slices and rollout step `k` sees `k` real slices — the prefix-truncation identity |
+| `window(W)`, `start: random` | sliding window of the **same** W | the left padding consistently means "unknown prior history" in both |
+
+At `n_layers: 7` the receptive field is 128 > T = 38, so the taps can never be
+filled and the first row is the only in-distribution choice. A genuine windowed
+variant wants `n_layers ≤ 5` (RF = 32 < 38). **Do not** train at some W and
+deploy with a growing prefix unless W = T−1.
+
+`build_model` warns when `causal: true` meets W = 1, and notes the case
+`W < receptive_field`. Summary: **for pair or short-window training use
+`causal: false`**; `causal: true` exists to answer the τ-mixing question of the
+2×2, and that experiment belongs at `autoregressive`.
+
 ### `hfp_pool`, `hfp_noise_alpha`
 
 The high-frequency branch extracts `x − trilinear(AvgPool3d(x))` **once, before
@@ -415,10 +450,12 @@ windowing:
 `T−1` supervised steps per forward pass. Deploy with `rollout_from_ic`; measure
 the drift with `rollout: {enabled: true}` in the eval config.
 
-**C. One-step (pair) training with full τ coverage.**
+**C. One-step (pair) training with full τ coverage.** Requires `causal: false`.
 
 ```yaml
 model_type: loglo_tau_eta
+loglo_tau_eta:
+  causal: false            # mandatory here — see "causal: true constrains…"
 windowing:
   mode: pair
   start: random
@@ -426,9 +463,10 @@ windowing:
   # skip_freezeout: true   # the default; drops windows whose target is padding
 ```
 Every live `(event, τ)` pair once per epoch, batches that mix τ. Deploy with
-`rollout_from_ic`. This is the natural regime for the Markovian trunk — note a
-*causal* trunk is inert here, since at `W = 1` every temporal conv sees only left
-padding.
+`rollout_from_ic`. This is the natural regime for the Markovian trunk. With
+`causal: true` the temporal conv degenerates to a pointwise map at `W = 1` and
+the model is then out of distribution under growing-prefix rollout — `build_model`
+warns.
 
 **D. Short windows, supervised on the last position.**
 

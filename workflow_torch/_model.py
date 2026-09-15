@@ -58,6 +58,40 @@ def tau_grid_origin(tau_min, dtau, windowing_mode='trajectory'):
         f"Must be 'trajectory' or one of {_AR_MODES}.")
 
 
+def _warn_causal_window(window, receptive_field, windowing_mode, log):
+    """Flag a causal temporal conv that will not see the history it is for.
+
+    With left-only padding and a length-1 input, every history tap multiplies a
+    padding zero, so the dilated causal Conv1d reduces *exactly* to a pointwise
+    channel map ``W_last @ x + b`` — the temporal stage is inert and the model is
+    Markovian with extra parameters.  Worse, a model trained that way has never
+    seen a real prefix, and growing-prefix rollout hands it one at every step:
+    measured 36-76% relative difference at the last position between "no history"
+    and "full prefix" on an untrained net.
+
+    Train and deployment have to agree on how much real history the conv sees.
+    Two consistent pairings: ``autoregressive`` (W = T-1) with growing-prefix
+    rollout, or ``window(W)`` with random starts and a sliding window of the same
+    W.  Training at one W and rolling a growing prefix is a mismatch unless
+    W = T-1.
+    """
+    if window <= 1:
+        log('[WARN] causal=True with a window of 1: the temporal conv sees only '
+            'left padding, so it degenerates exactly to a pointwise channel map '
+            'and the model is Markovian with ~n_layers*(C*C*K + C) extra '
+            'parameters.  Use causal=False for one-step training, or a window '
+            '> 1 if tau mixing is the point.  A model trained here is also out '
+            'of distribution under growing-prefix rollout, which supplies real '
+            'history it never saw.')
+    elif window < receptive_field:
+        log(f'[NOTE] causal=True with window {window} < temporal receptive field '
+            f'{receptive_field}: the deeper taps always see left padding.  That '
+            f'is self-consistent only if deployment uses the SAME window — a '
+            f'sliding window of {window}, not a growing prefix.  Train with '
+            f'start: random so the padding consistently means "unknown prior '
+            f'history", or use mode: autoregressive with growing-prefix rollout.')
+
+
 def build_model(model_type, *, n_modes, hidden_channels, device,
                 sample_x_shape=None, grid_params=None, causal_cfg=None,
                 loglo_cfg=None, model_dir=None, save_embedding=False, log=print,
@@ -198,6 +232,9 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
         log(f'LogLoTauEta patch_size={model.patch_size} '
             f'n_modes_local={model.n_modes_local} causal={model.causal} '
             f'temporal_receptive_field={model.temporal_receptive_field}')
+        if model.causal:
+            _warn_causal_window(n_tau, model.temporal_receptive_field,
+                                windowing_mode, log)
         log(f'tau grid ({windowing_mode}): origin={tau_origin:g} '
             f'dtau={float(grid_params["dtau"]):g} n_tau={n_tau}')
         if save_embedding and model_dir is not None:
