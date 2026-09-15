@@ -1,0 +1,81 @@
+# ---------------------------------------------------------------------------
+# BASELINE 3 of 3 — the `none` CONTROL for ladder rung 1.
+#
+#   python train.py --config config_baseline_none.yaml
+#
+# Identical to config_baseline_etau75.yaml in EVERY key but one:
+# `normalization.name: none`.  That is the whole point — rung 1 asks "does
+# etau75_3d help?", which is a comparison, and a comparison needs two runs
+# differing in exactly one thing.
+#
+# Nothing in the tree could serve as that control: every committed `name: none`
+# + `model_type: fno` config sits at the smoke setting `nevents_in: 10`, and the
+# one checkpoint present was 10 events for 1 epoch.  Comparing against it would
+# vary three things at once (events, epochs, normalization).
+# config_baseline_causal_tau_eta.yaml is `none` but also changes model_type, so
+# it is the trunk reference, not this control.
+#
+# READ THE VERDICT IN PHYSICAL UNITS, NOT FROM THE LOSS CURVES.  Training loss is
+# computed in NORMALISED space, and LpLoss is a relative norm — invariant to a
+# global scale but not to the per-(eta, tau) reweighting etau75_3d applies.
+# Normalising divides out the tau^(-4/3) falloff, so late-tau slices (tiny raw
+# amplitudes) contribute comparably to early-tau ones and the normalised loss
+# weights late tau far more heavily.  The two runs' losses are in different
+# units.  Score both through evaluate.py -> ModelEval, which inverts the
+# normalizer and compares physical fields.  That is also where the D3 guard comes
+# from: per-field errors, with velocities not allowed to degrade.
+#
+# This separates the loss reweighting from any learned part of the envelope —
+# "gap 7" in PLAN_learned_norm_deviations.md.
+#
+# What to record when it finishes, into PLAN_learned_norm_deviations.md:
+#   * ModelEval metrics against config_baseline_etau75.yaml, in physical units
+#   * per-field errors — velocities must not degrade (D3)
+# ---------------------------------------------------------------------------
+
+data_source: local
+
+odir:      ./out_baseline_none
+model_dir: ./checkpoints_baseline_none
+
+input_dir: ../data
+input_files:
+  - dAu_25ev_mb.h5
+  - dAu_25ev_mb_2.h5
+
+nevents_in:  -1           # all 50 events across both files
+start_event:  0
+lazy: true
+
+# --- the one key this baseline exists to set -------------------------------
+normalization:
+  name: none              # THE one key that differs from config_baseline_etau75
+norm_chunk_size: 64
+
+# --- data preparation ------------------------------------------------------
+train_ratio: 0.8          # the 8/2 split
+xyslice:  [null, -1]
+etaslice: [null, -1]
+tauslice: [null, null]
+
+# --- model (unchanged from config.yaml — this ablates normalization only) ---
+model_type: fno
+hidden_channels: 16
+n_modes: [32, 32, 16, 16]
+
+# --- training --------------------------------------------------------------
+n_epochs: 100             # the knob; raise until the curve flattens
+batch_size: 1
+checkpoint_freq: 25
+min_save_epoch:  10
+save_last: true
+eval_interval: 2
+test_batch_sizes: [2]
+
+loader:
+  num_workers: 4
+  prefetch_factor: 2
+
+lr: 8.0e-3
+weight_decay: 1.0e-4
+log_directly: true
