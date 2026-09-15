@@ -82,7 +82,7 @@ Relevant only to `window` and `pair`; `autoregressive` has one legal start
 | | Tier 1 (`per_sample_start: false`, default) | Tier 2 (`per_sample_start: true`) |
 |---|---|---|
 | index space | `n_events` | `n_events × n_starts` |
-| start drawn | one per **batch** | one per **sample** |
+| how starts are chosen | **drawn** — one per batch, from `start: random` | **enumerated** — every legal start, once per epoch |
 | τ within a batch | all identical | mixed |
 | epoch coverage | `n_events` windows | every live `(event, start)` pair |
 | `tau` key shape | `(W,)` | `(B, W)` |
@@ -101,6 +101,19 @@ data allows, and every sample in a batch shares a τ — the `a₂` correlation
 hazard of `PLAN_iterative_rollout.md` §5a/§5b. Tier 1 is still correct, just
 under-sampled; it is the right choice for a first look, and the wrong one for a
 real pair-training run.
+
+### Enumerated, not sampled — so there is no `start` key
+
+Tier 1 *samples*: `start: random` draws one start per batch. Tier 2 *enumerates*:
+`(event, start)` is the index space, so every legal start is visited exactly once
+per epoch and nothing is drawn — the collate's RNG is never even built. `start`
+is therefore **rejected** under `per_sample_start` rather than silently ignored,
+because accepting it would imply sampling where there is none.
+
+What is still random is the **order**: `BlockBatchSampler` permutes the event
+blocks each epoch, while τ runs ascending within an event. So a batch is `B`
+consecutive τ values of one event — τ varies (the point of Tier 2), the event
+does not (the trade recorded below).
 
 ### How Tier 2 works, and why the cache is not optional
 
@@ -475,8 +488,7 @@ loglo_tau_eta:
   causal: false            # mandatory here — see "causal: true constrains…"
 windowing:
   mode: pair
-  start: random
-  per_sample_start: true
+  per_sample_start: true   # enumerates every (event, tau) pair; no `start` key
   # skip_freezeout: true   # the default; drops windows whose target is padding
 ```
 Every live `(event, τ)` pair once per epoch, batches that mix τ. Deploy with
@@ -491,8 +503,8 @@ warns.
 windowing:
   mode: window
   window: 4
-  start: random
-  per_sample_start: true
+  per_sample_start: true   # every start enumerated; drop it and use
+                           # `start: random` for the Tier-1 sampler instead
   loss_positions: last
 ```
 The sliding-window rollout match, and the only windowed setup safe for a τ-mixing

@@ -739,7 +739,7 @@ def test_tier2_collate_gathers_per_sample_windows(events):
     norm = Normalizer('etau75_3d', GRID, {})
     full = norm.transform(np.stack(events))
     coll = make_collate(norm, T, 'torch',
-                        {'mode': 'window', 'window': 2, 'start': 'random',
+                        {'mode': 'window', 'window': 2,
                          'per_sample_start': True}, grid_params=GRID)
     starts = [0, 4, 7]
     out = coll(list(zip(events, starts)))
@@ -751,7 +751,7 @@ def test_tier2_collate_gathers_per_sample_windows(events):
 
 def test_tier2_emits_a_per_sample_tau_grid(events):
     coll = make_collate(None, T, 'torch',
-                        {'mode': 'window', 'window': 3, 'start': 'random',
+                        {'mode': 'window', 'window': 3,
                          'per_sample_start': True}, grid_params=GRID)
     starts = [0, 2, 8]
     out = coll(list(zip(events, starts)))
@@ -763,7 +763,7 @@ def test_tier2_emits_a_per_sample_tau_grid(events):
 
 def test_tier2_loss_positions_last(events):
     coll = make_collate(None, T, 'torch',
-                        {'mode': 'window', 'window': 3, 'start': 'random',
+                        {'mode': 'window', 'window': 3,
                          'per_sample_start': True, 'loss_positions': 'last'},
                         grid_params=GRID)
     starts = [0, 5]
@@ -776,7 +776,7 @@ def test_tier2_loss_positions_last(events):
 
 def test_tier2_rejects_out_of_range_starts(events):
     coll = make_collate(None, T, 'torch',
-                        {'mode': 'window', 'window': 3, 'start': 'random',
+                        {'mode': 'window', 'window': 3,
                          'per_sample_start': True}, grid_params=GRID)
     with pytest.raises(ValueError, match='fall outside'):
         coll([(events[0], T)])
@@ -785,7 +785,8 @@ def test_tier2_rejects_out_of_range_starts(events):
 @pytest.mark.parametrize('cfg,match', [
     ({'mode': 'trajectory', 'per_sample_start': True}, 'no meaning for mode'),
     ({'mode': 'autoregressive', 'per_sample_start': True}, 'no-op for mode'),
-    ({'mode': 'pair', 'start': 'zero', 'per_sample_start': True}, 'same start'),
+    ({'mode': 'pair', 'start': 'zero', 'per_sample_start': True}, 'has no effect'),
+    ({'mode': 'pair', 'start': 'random', 'per_sample_start': True}, 'has no effect'),
 ])
 def test_tier2_rejects_meaningless_combinations(cfg, match):
     with pytest.raises(ValueError, match=match):
@@ -914,10 +915,9 @@ def test_starts_per_event_shape_is_checked():
 
 
 def test_skip_freezeout_is_on_by_default():
-    assert resolve_windowing({'mode': 'pair', 'start': 'random',
+    assert resolve_windowing({'mode': 'pair',
                               'per_sample_start': True}, T)['skip_freezeout'] is True
-    assert resolve_windowing({'mode': 'pair', 'start': 'random',
-                              'per_sample_start': True,
+    assert resolve_windowing({'mode': 'pair', 'per_sample_start': True,
                               'skip_freezeout': False}, T)['skip_freezeout'] is False
 
 
@@ -940,7 +940,7 @@ def test_causal_with_window_one_is_refused(model_type, model_cfg):
     collapses and the interaction term measures nothing — a vacuous result that
     looks like a real one.
     """
-    for cfg in ({'mode': 'pair', 'start': 'random'},
+    for cfg in ({'mode': 'pair'},
                 {'mode': 'window', 'window': 1}):
         with pytest.raises(ValueError, match='degenerates exactly to a pointwise'):
             validate_windowing(cfg, model_type, model_cfg)
@@ -948,9 +948,8 @@ def test_causal_with_window_one_is_refused(model_type, model_cfg):
 
 def test_markovian_loglo_at_window_one_is_fine():
     """causal: false is the correct way to say "one-step"."""
-    validate_windowing({'mode': 'pair', 'start': 'random'}, 'loglo_tau_eta',
-                       {'causal': False})
-    validate_windowing({'mode': 'pair', 'start': 'random'}, 'loglo_tau_eta', {})
+    validate_windowing({'mode': 'pair'}, 'loglo_tau_eta', {'causal': False})
+    validate_windowing({'mode': 'pair'}, 'loglo_tau_eta', {})
 
 
 @pytest.mark.parametrize('cfg', [
@@ -964,7 +963,7 @@ def test_causal_with_a_real_window_is_fine(cfg):
 
 def test_inert_causal_can_be_opted_into():
     """The one legitimate use is ablating the extra pointwise parameters."""
-    validate_windowing({'mode': 'pair', 'start': 'random'}, 'loglo_tau_eta',
+    validate_windowing({'mode': 'pair'}, 'loglo_tau_eta',
                        {'causal': True, 'allow_inert_causal': True})
 
 
@@ -977,3 +976,23 @@ def test_the_degeneracy_is_real_not_asserted():
     lhs = conv(F.pad(z, ((2 - 1) * 4, 0)))
     rhs = torch.einsum('oi,nit->not', conv.weight[..., -1], z) + conv.bias[None, :, None]
     assert torch.allclose(lhs, rhs, atol=1e-6)
+
+
+def test_tier2_enumerates_rather_than_samples():
+    """Tier 2 visits every legal start once per epoch; nothing is drawn, so the
+    Tier-1 `start` key is rejected rather than silently ignored."""
+    win = resolve_windowing({'mode': 'pair', 'per_sample_start': True}, T)
+    assert win['start'] == 'enumerated'
+    for given in ('random', 'zero'):
+        with pytest.raises(ValueError, match='has no effect with'):
+            resolve_windowing({'mode': 'pair', 'start': given,
+                               'per_sample_start': True}, T)
+
+
+def test_tier2_never_draws_a_start(events):
+    """The collate's RNG must stay unbuilt on the Tier-2 path."""
+    coll = make_collate(None, T, 'torch',
+                        {'mode': 'pair', 'per_sample_start': True}, grid_params=GRID)
+    coll._rng = None
+    coll([(events[0], 0), (events[1], 4)])
+    assert coll._rng is None

@@ -41,7 +41,12 @@ false``, the default.  That is enough for a first experiment and is why ``tau``
 is emitted as a key: the model's stored grid cannot follow a moving start, so the
 collate hands it the right one.
 
-**Tier 2** (``per_sample_start: true``) gives every sample its own start.  The
+**Tier 2** (``per_sample_start: true``) **enumerates** the starts rather than
+sampling them: ``WindowIndexDataset`` makes ``(event, start)`` the index space, so
+every legal start is visited exactly once per epoch and ``start`` -- a Tier 1 key
+naming the one start a batch shares -- is rejected as having no effect.  What is
+still shuffled is the *order*: ``BlockBatchSampler`` permutes the event blocks,
+while tau runs in ascending order within an event.  The
 dataset becomes ``WindowIndexDataset`` and hands the collate ``(event, s)``
 tuples; the collate stacks and normalises the whole trajectories exactly as
 before, then gathers each sample's window with ``np.take_along_axis``.  ``tau``
@@ -249,6 +254,7 @@ def resolve_windowing(windowing, time_steps):
         raise ValueError(f'window W must satisfy 1 <= W <= T-1 = {T - 1}, got {W}')
     if start not in ('zero', 'random'):
         raise ValueError(f"windowing.start must be 'zero' or 'random', got {start!r}")
+    # (per_sample_start resolves start to the 'enumerated' sentinel below.)
     if loss_positions not in ('all', 'last'):
         raise ValueError("windowing.loss_positions must be 'all' or 'last', "
                          f'got {loss_positions!r}')
@@ -261,11 +267,22 @@ def resolve_windowing(windowing, time_steps):
             f"windowing.per_sample_start is a no-op for mode {mode!r}: W = {W} "
             f'leaves only one legal start (n_starts = 1).  Use mode: window with '
             f'W < T-1, or mode: pair.')
-    if per_sample and start == 'zero':
-        raise ValueError(
-            "windowing.per_sample_start with start: 'zero' would give every "
-            'sample the same start, which is what it exists to avoid.  Set '
-            "start: 'random', or drop per_sample_start.")
+    if per_sample:
+        # Tier 2 ENUMERATES the starts -- WindowIndexDataset makes (event, start)
+        # the index space, so every legal start is visited once per epoch and no
+        # start is ever drawn.  `start` is a Tier 1 key: it picks the single start
+        # a batch shares.  Requiring or accepting it here would imply sampling
+        # where there is enumeration, so it is rejected rather than ignored.
+        if 'start' in (windowing or {}):
+            raise ValueError(
+                f"windowing.start ({start!r}) has no effect with "
+                f'per_sample_start: true.  Tier 2 enumerates every legal start -- '
+                f'the dataset becomes (event, start) with '
+                f'n_events x {n_starts} entries and each is visited once per '
+                f'epoch -- so nothing is sampled.  Remove windowing.start, or '
+                f'remove per_sample_start to go back to one drawn start per '
+                f'batch.')
+        start = 'enumerated'
     return {'mode': mode, 'window': W, 'start': start,
             'loss_positions': loss_positions, 'n_starts': n_starts,
             'per_sample_start': per_sample,
@@ -416,10 +433,10 @@ def make_collate(normalizer, time_steps, backend, windowing=None,
         Base seed for the start sampler; each DataLoader worker offsets it.
     """
     win = resolve_windowing(windowing, time_steps)
-    if win['start'] == 'random' and grid_params is None:
+    if win['start'] != 'zero' and grid_params is None:
         raise ValueError(
-            "windowing.start 'random' needs grid_params (tau_min/dtau): the tau "
-            "grid moves with the start, and a model with a pinned tau embedding "
-            "would silently read the wrong tau for every batch.")
+            f"windowing.start {win['start']!r} needs grid_params (tau_min/dtau): "
+            "the tau grid moves with the start, and a model with a stored tau "
+            "embedding would silently read the wrong tau for every batch.")
     return _Collate(normalizer, time_steps, backend, win=win,
                     grid_params=grid_params, seed=seed)
