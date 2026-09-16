@@ -267,12 +267,115 @@ the FNO is 1-6% better; from 0.3 inward the causal trunk is 1.5-1.8x better.
 
 ---
 
+## Results — step 2, the §5a 2×2 (run 2026-09-15)
+
+Four `LogLoTauEta` runs, 40 epochs each, `normalization: none`, 40/10 event
+split, `hidden_channels: 16`, `n_modes: [32,32,16,16]`, `lr: 8e-3`,
+`trajectory` windowing.  The cells differ in exactly two binary flags:
+
+| | `use_local_branch`/`use_hfp_branch` off | on |
+|---|---|---|
+| `causal: false` | **A** — 1.5221 | **C** — 1.3106 |
+| `causal: true`  | **B** — 0.8768 | **D** — 0.9137 |
+
+(eval `l2`, best over the 40 epochs; train `H1` final: A 2.2224, B 1.4877,
+C 1.8773, D 1.5939.)
+
+### Verdict: causal dominates, and the branches are redundant once it is on
+
+| effect | eval l2 | eval H1 |
+|---|---|---|
+| causal, branches off (B−A) | **−0.6453** | −0.6499 |
+| causal, branches on (D−C)  | **−0.3969** | −0.2632 |
+| branches, causal off (C−A) | −0.2115 | −0.3145 |
+| branches, causal on (D−B)  | **+0.0369** | +0.0722 |
+| interaction (D−C)−(B−A)    | **+0.2484** | +0.3867 |
+
+The interaction is large and positive, i.e. strongly **sub-additive**.  The two
+mechanisms are substitutes, not complements: both supply fine-scale / high-
+frequency capacity along the axis the Markovian trunk is weakest on, and once
+the causal temporal conv is present the local + HFP branches add nothing
+measurable (D−B = +0.037 l2, i.e. slightly *worse*) while costing **2.8× the
+epoch time** (123 s → 341 s) and requiring gradient checkpointing to fit
+(44.9 → 13.9 GB, D4/D5 notes).
+
+**Cell B is the pick among the LOGLO variants.**  `use_local_branch` and
+`use_hfp_branch` do not earn their cost in this regime.
+
+### In physical units the ranking changes, and the causal FNO wins
+
+All seven runs scored through `ModelEval` on the same held-out 10 events,
+`active_threshold: 0.3` GeV/fm³ (`active_frac` 0.0096 for every row):
+
+| run | nRMSE | RMSE | MELR | vRMSE | fRMSE_high |
+|---|---|---|---|---|---|
+| **CausalFNO4DTauEta** | **0.2692** | 0.0418 | **0.0078** | **51.9** | **0.299** |
+| LOGLO B (causal)      | 0.4100 | 0.0430 | 0.0488 | 67.1 | 0.508 |
+| LOGLO D (causal+br.)  | 0.4206 | 0.0454 | 0.0348 | 113.3 | 0.472 |
+| FNO etau75            | 0.4483 | 0.0500 | 0.1081 | 77.1 | 0.515 |
+| FNO none              | 0.8708 | 0.0475 | 0.1496 | 72.0 | 0.620 |
+| LOGLO C (branches)    | 0.9530 | 0.0751 | 0.2367 | 129.4 | 1.030 |
+| LOGLO A (Markovian)   | 1.5217 | 0.0819 | 0.2853 | 247.6 | 1.522 |
+
+Two rankings **flip** between the training metric and the masked physical one,
+which is the whole reason this second scoring exists:
+
+1. **CausalFNO4DTauEta vs LOGLO B** were a near-tie on eval l2 (0.8894 vs
+   0.8768, B nominally ahead).  In physical units the causal FNO is ahead by
+   **34%** on nRMSE and by **6×** on MELR.  The relative-L2 training metric does
+   not resolve these two.
+2. **FNO etau75 vs FNO none**: etau75 was *worse* on eval l2 (1.0163 vs 0.9434)
+   and is *better* on masked nRMSE (0.448 vs 0.871).  This is the documented
+   reason the normalization rungs of `PLAN_learned_norm_deviations.md` may only
+   be compared in physical units — the relative loss is computed in each run's
+   own normalized space and is not a common currency.
+
+The consistent finding across both metrics is the **bottom** of the table:
+LOGLO A, the only genuinely τ-unmixed model here, is last by a wide margin, and
+adding the LOGLO branches (C) does not rescue it.  A plain 4D FNO already mixes
+τ — its `rfftn` runs over all four axes — so it is not a no-τ-mixing control;
+it lands between A and B.  What the 2×2 measures is therefore *how* to mix τ,
+and the answer is that any τ mixing recovers most of the ground (0.27–0.87
+nRMSE) while none at all costs 1.52.
+
+### Caveats on this 2×2
+
+* **The LOGLO-vs-baseline rows are budget-confounded.**  The cells ran 40
+  epochs, the three baselines 100, and the scored checkpoint is `best` over the
+  whole run in both cases, so the baselines were selected from a 2.5× larger
+  pool.  On an equal-budget read of the training metric (best over epochs ≤ 38)
+  FNO none is 0.9697 and CausalFNO4DTauEta 0.8894, so the gap narrows but the
+  ordering holds.  `checkpoint_freq` was `null`, so no epoch-40 baseline
+  checkpoint exists to score directly — closing this needs a re-run, not a
+  re-score.  **The 2×2 itself is not confounded**: all four cells ran 40 epochs.
+* **`active_frac` is 0.0096.**  The 0.3 GeV/fm³ mask retains ~1% of grid cells,
+  so every relative metric above describes a small hot core, not the whole
+  volume.  The mask is identical for all seven rows, so the comparison is fair,
+  but the absolute values are not "accuracy on the event".
+* **n = 1 per configuration.**  No seed replicates, so the +0.037 D−B
+  difference is inside the noise this design can resolve; the −0.645 B−A is not.
+* **`trajectory` windowing only**, as with the step-0c reference.  The causal
+  advantage is expected to be *largest* here, because `x = repeat(u_0, T−1)`
+  means every τ slice of the input is identical and a Markovian trunk must
+  reconstruct the whole flow map from a scalar τ embedding alone.  Under `pair`
+  or `window` training each position carries a distinct, informative `u_k` and
+  that handicap largely disappears — so this result does **not** transfer
+  automatically to the one-step regime §5a actually prefers.
+* **`causal: true` is not free at deployment.**  It breaks the Markovian
+  property: output k depends on the prefix, it is refused at W = 1 (D3), and
+  inference must use growing-prefix rollout rather than a fixed-cost one-step
+  operator.  That cost is not in any number above.
+
+---
+
 ## Still open
 
 - **Phase 3 (CNO local branch)** is unimplemented by design — `local_branch='cno'`
   raises rather than falling back to spectral. Entry gate G5/G6/G7; risk R2
   (the alias-free activation is an 8× volume expansion in 3D) is the reason it is
   a spike rather than a deliverable.
-- **No LOGLO training result yet.** Cell B of the §5a 2×2 is now fixed (above);
-  cells A, C and D are not run, so "did LOGLO help?" remains unanswered — but it
-  is now *answerable*, which it was not before.
+- **The one-step (`pair`/`window`) 2×2 is unrun.** §5a prefers the 2×2 in the
+  one-step regime; what is reported above is the `trajectory` version, and the
+  caveats say why the two need not agree. D3 records why W = 1 excludes the
+  causal cells, so the one-step version is a 2×2 over the branch flags only.
+- **No equal-budget LOGLO-vs-baseline number.** See the budget caveat above.
