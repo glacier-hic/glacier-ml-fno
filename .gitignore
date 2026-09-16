@@ -19,3 +19,4 @@ eval_model/*/
 workflow*/*/
 *-gcs.json
 .claude/settings.local.json
+.vscode/settings.json
