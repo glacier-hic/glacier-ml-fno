@@ -124,7 +124,9 @@ Tests: `FNO4d/tests/test_jet_source_kernel.py`, `test_jet_source_deposit.py`.
   - **`src/hydro/MusicWrapper.cc`**
     - **New XML flags** (default 0, so X-SCAPE behaviour is unchanged):
       - `<Hydro><MUSIC><combine_liquefier_with_dynamic_sources>`
-      - `<source_tau_max_from_droplets>`: replaces the constructor's `set_source_tau_max(1000.0)` (:48). Otherwise a sourced run never finds its freeze-out surface or exits early (`evolve.cpp:324,397`) and runs to 30 fm (~29 GB store).
+      - `<source_tau_max_from_droplets>`: replaces the constructor's `set_source_tau_max(1000.0)` (:48).
+        - That value disables MUSIC's early exit after freeze-out (`evolve.cpp:397`) whenever the X-SCAPE adapter is MUSIC's source pointer, **with or without droplets**. The run then continues to `Total_evolution_time_tau` (30 fm in `build_gpu/music_input`, ~29 GB store). Freeze-out surface finding is not gated.
+        - With strings alone, the background still stops, because the string source sets its own τ_max. With the composite, τ_max = max(strings, 1000) unless this flag is on.
       - `<pass_thinned_evolution_every_N>`: in `dump_hydro_only` mode, also fill `bulk_info` every N frames so energy loss can read the background.
     - **In the `InitializeHydroEnergyProfile` branches** (:370-395):
       - call `set_hydro_dtau` in every branch;
@@ -181,6 +183,61 @@ Tests: `FNO4d/tests/test_jet_source_kernel.py`, `test_jet_source_deposit.py`.
 - G5.4: the rollout `src` accumulator = `window_source` to 1e-12.
 - G5.5: the FV `--selftest` still passes.
 - G5.6: FV vs MUSIC wake centroid and energy for one parton (informational).
+
+## Variant: backgrounds without MCGlauber strings
+
+Use this path when the initial state creates no MUSIC-internal sources:
+- 3D TRENTo (`TrentoInitial` with nonzero `--eta-max`, `TrentoInitial.cc:198`) or `InitialFromFile`,
+- with NullPreDynamics or FreestreamMilne (MUSIC profile 42).
+
+For these, `generate_hydro_source_terms()` (`MusicWrapper.cc:390`) creates nothing, so the liquefier stays MUSIC's only source.
+
+**Cost:** the existing dAu MCGlauber data (`data/dAu_*.h5`) cannot be paired, so new background events are needed. P1, P5 and the HDF5 schema are unchanged.
+
+### C++ changes in this variant
+
+No change to X-SCAPE core or music4gpu is required. The only required C++ is PyJetscape binding code.
+
+| Item | Status | Note |
+|---|---|---|
+| `bind_liquefier.cc`: `Droplet`; `add_a_droplet`, `add_droplets_numpy`, `droplets_numpy`, `ClearTask`; `CausalLiquefier` ctor + `set_parameters` | **Required** | js-contrib only |
+| `add_a_liquefier` / `get_liquefier` on FluidDynamics | **Required** | C++ getter exists (`FluidDynamics.h:860`) |
+| `.def` for `set_dump_hydro_only`, `set_skip_surface` | **Required** | C++ setters exist (`MusicWrapper.h:268,275`); XML settings are not per instance |
+| `get_source_numpy` binding | Recommended | Only for G2.2 |
+| Composite source, `set_combine_hydro_sources` (music4gpu) | Dropped | No string source to combine with |
+| `get_qcd_string_list_numpy` | Dropped | IC fingerprint from `get_entropy_density_numpy` (already bound) |
+| `source_tau_max_from_droplets` | Workaround | See "Stop time" below |
+| `get_native_evolution_on_grid_numpy` | Workaround | Existing `get_native_evolution_numpy` on each instance + `loc_libs/downsample.py`. The new binding would only save memory and match FastRootBulkWriter bit for bit |
+| dtau / beastMode abort in `MusicWrapper.cc` | Workaround | Check in Python: liquefier `dtau` (XML) = `Delta_Tau` in `music_input`, and `beastMode` ≠ 2 |
+| Active-droplet filter in `HydroSourceJETSCAPE` | Optional | Only matters for replay with many droplets; the GPU build still fills the source on the CPU for every cell × droplet × RK stage |
+| `MUSIC_SOURCE_AUDIT` | Optional | G4.4 checks ΔE from the stored fields instead |
+| `pass_thinned_evolution_every_N` | Optional | In `two_stage` mode, store the background evolution the normal way instead (~3.5× memory) |
+
+### Stop time
+
+- For every non-string profile, MUSIC's source pointer is the X-SCAPE adapter with `source_tau_max = 1000` (`MusicWrapper.cc:48`), even with zero droplets.
+- The early exit after freeze-out (`evolve.cpp:397`) requires τ > source_tau_max. So **background and jet runs both** continue to `Total_evolution_time_tau` (30 fm in `build_gpu/music_input`). Surface finding is not affected.
+- Pairing stays symmetric; the cost is only time and memory.
+- **Workaround:** set `Total_evolution_time_tau` in `music_input` just past the later of the longest expected freeze-out and the latest τ_dep. Find each run's freeze-out in Python (first frame with max T < T_freeze) to fill `ntau_freezeout[_jet]`, and zero-pad after it as in the existing data.
+
+### Phase changes
+
+- **P2:** only the required and recommended bindings above.
+- **P3:** skipped.
+- **P4:**
+  - `parton` pipeline: TRENTo (3D) → NullPreDynamics/FreestreamMilne → MUSIC → PairGrabber → MUSIC_jet (+liquefier) → PairCollector. `PairGrabber` reads `get_native_evolution_numpy(tau_stride)`, resamples to the FNO grid, then calls `clear_hydro_info_from_memory()`.
+  - Add droplets before `ExecPerEvent`. For profile 42, MUSIC enables sources only if droplets exist when `Advance` is built (`advance.cpp:686-692`).
+  - Keep `Include_QS` off: the GPU path refuses to run with sources when it is on (`advance.cpp:344`).
+  - `replay`: fingerprint = sha256 of the entropy density.
+- **Order:** P0 (TRENTo reference event with `MUSIC_PACK_DUMP`) → P1 → P2 (reduced) → P4. P5 runs in parallel after P1.
+
+### Gate changes
+
+- **Dropped:** G3.1 and G3.3–G3.6 (no MUSIC C++ changes).
+- **Kept:** G3.2 (two instances, 0 droplets, bit-identical stores). Run it before P4.
+- **G4.2:** Python resampling of the first hydro agrees with FastRootBulkWriter `grid` output to float32 tolerance, not bit for bit.
+- **G4.4** also stands in for the audit: ideal ΔE (jet − bg) in the first frame after deposit = `music_injection_norm`·E within 3%.
+- **New:** background and jet runs have the same number of frames (both stop at `Total_evolution_time_tau`).
 
 ## Paired HDF5 schema (`arr` stays the background, so existing loaders keep working)
 
