@@ -57,9 +57,11 @@ loglo_tau_eta:
   tau_max: 12.4
   eta_max: 4.0
   # Cell D is the memory-heaviest of the four: 44.9 GB peak activations at this
-  # grid, which killed the first attempt on a 121 GB unified-memory machine
-  # shared with the DataLoader.  Gradient checkpointing brings it to 13.9 GB for
-  # +31% time (6.41 -> 8.40 s/sample).  It recomputes activations rather than
+  # grid on a 121 GB unified-memory machine.  Gradient checkpointing brings it to
+  # 13.9 GB for +31% time (6.41 -> 8.40 s/sample).  The first attempt without it
+  # was stopped, but NOT by an OOM: Claude Code's background-command memory
+  # guard stopped it (see README_unified_memory.md), so this is headroom, not a
+  # demonstrated requirement.  It recomputes activations rather than
   # storing them, so the weights, the architecture and the result are unchanged
   # — this is a compute-only difference from cells A/B/C, and it is disabled at
   # eval, so inference is untouched.

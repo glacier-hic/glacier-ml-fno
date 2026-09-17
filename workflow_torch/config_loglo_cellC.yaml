@@ -56,13 +56,14 @@ loglo_tau_eta:
   use_hfp_branch: true
   tau_max: 12.4
   eta_max: 4.0
-  # 39.9 GB of activations without this, on a 121 GB unified-memory machine whose
-  # RAM is also holding ~56 GB of page cache — enough to trigger an OOM kill mid
-  # run.  Checkpointing gives 11.5 GB for +32% time (4.87 -> 6.42 s/sample).  It
-  # recomputes activations rather than storing them, so weights, architecture and
-  # result are unchanged, and it is disabled at eval.  Cells A and B are small
-  # enough not to need it; that difference is compute-only and does not affect
-  # the comparison.
+  # 39.9 GB of activations without this on a 121 GB unified-memory machine;
+  # checkpointing gives 11.5 GB for +32% time (4.87 -> 6.42 s/sample).  The run
+  # without it was stopped mid-run, but NOT by an OOM: Claude Code's background-
+  # command memory guard stopped it (see README_unified_memory.md), so this is
+  # headroom, not a demonstrated requirement.  It recomputes activations rather
+  # than storing them, so weights, architecture and result are unchanged, and it
+  # is disabled at eval.  Cells A and B are small enough not to need it; that
+  # difference is compute-only and does not affect the comparison.
   use_checkpoint: true
 
 n_epochs: 40

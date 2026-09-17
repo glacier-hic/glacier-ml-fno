@@ -940,6 +940,7 @@ FNO4d/
 ├── README_eval_metric.md        # ModelEval metric suite — math, diagnostics, API reference
 ├── README_mlx.md                # MLX port overview — setup, differences from PyTorch stack
 ├── PORTING_NOTES.md             # technical notes for continuing the neuralop → MLX port
+├── README_unified_memory.md     # GB10 unified memory — page cache, DataLoader, the 2x2 run stops
 ├── install.sh                   # install into current env (inherits system packages)
 ├── install_full.sh              # create a fresh isolated env (conda or virtualenv)
 ├── install_kernel.sh            # register active env as a Jupyter kernel
