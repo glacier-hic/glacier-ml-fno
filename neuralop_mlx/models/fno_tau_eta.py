@@ -102,7 +102,11 @@ class FNOTauEta(nn.Module):
         self.deta = deta
         self.n_layers = n_layers
 
-        self._fno = FNO(
+        # NOTE: `fno`, not `_fno` — mlx.nn.Module.parameters() omits attributes whose
+        # name starts with an underscore, so the previous `self._fno` made this entire
+        # trunk invisible to parameters(), nn.value_and_grad, optimizer.update() and
+        # Trainer.checkpoint(): only the tau/eta projections would ever train.
+        self.fno = FNO(
             n_modes=n_modes,
             in_channels=in_channels + 4,
             out_channels=out_channels,
@@ -119,8 +123,14 @@ class FNOTauEta(nn.Module):
         x: mx.array,
         tau: mx.array = None,
         eta: mx.array = None,
+        **kwargs,
     ) -> mx.array:
         """Forward pass.
+
+        ``**kwargs`` absorbs the extra sample keys the Trainer forwards when it
+        calls ``model(**sample)`` — ``y`` above all. Without it every batch raises
+        TypeError before a single training step completes, which is why the torch
+        models grew the same absorption.
 
         Parameters
         ----------
@@ -167,7 +177,7 @@ class FNOTauEta(nn.Module):
         x_aug = mx.concatenate([x, tau_ch, eta_ch], axis=1)  # (B, C_in+4, …)
 
         # Replicate FNO.__call__ with per-block bias injection.
-        fno = self._fno
+        fno = self.fno
 
         if fno.positional_embedding is not None:
             x_aug = fno.positional_embedding(x_aug)

@@ -6,5 +6,5 @@ See directories for more details and first draft code, documentation etc.
 |---|---|:---:|
 | [EtaTauEmeddingFNO/](EtaTauEmeddingFNO/) | Draft: eta/tau coordinate embedding for FNO | ✅ |
 | [CausalFNO4d/](CausalFNO4d/) | Draft: causal FNO in 4D torch with eta/tau embedding (mlx,cpp)| ✅  (❌)|
-| [CausalLogLo4d/](CausalLogLo4d/) | Draft: causal log-locality variant | ❌ |
+| [CausalLogLo4d/](CausalLogLo4d/) | Draft: causal log-locality variant — **ported** to `neuralop.models.LogLoTauEta`, which adds the τ/η embedding the draft lacks | ✅ |
 | [PinoLoss/](PinoLoss/) | Draft: PINO physics-informed loss | ❌ |

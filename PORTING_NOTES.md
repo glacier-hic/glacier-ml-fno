@@ -11,7 +11,7 @@ concrete patterns to follow.
 
 ## 1. Current state
 
-### Ported and tested (48 tests, all passing)
+### Ported and tested (183 tests, all passing)
 
 | Component | MLX file | PyTorch source |
 |-----------|----------|---------------|
@@ -25,6 +25,21 @@ concrete patterns to follow.
 | `Trainer` | `training/trainer.py` | `training/trainer.py` |
 | `AdamW` | `training/adamw.py` | `training/adamw.py` |
 | `load_from_torch` | `weight_transfer.py` | — (new) |
+| `FNOTauEta` | `models/fno_tau_eta.py` | `models/fno_tau_eta.py : FNOTauEta` |
+| `TauBias`, `EtaBias`, `to_tau_channel_layout` | `layers/embeddings.py` | `layers/embeddings.py` |
+| `SoftGating` (torch-layout) | `layers/skip_connections.py` | `layers/skip_connections.py : SoftGating` |
+| `CausalTemporalConv1d` | `layers/causal_temporal.py` | — (extracted from `causal_fno_4d.py`) |
+| `CausalFNO4D`, `CausalFNO4DTauEta` | `models/causal_fno_4d.py` | `models/causal_fno_4d.py` |
+| `LogLoBlock`, `HFPExtractor3D`, `Pointwise` | `layers/loglo_block.py` | `models/loglo_tau_eta.py` |
+| `LogLoTauEta` | `models/loglo_tau_eta.py` | `models/loglo_tau_eta.py : LogLoTauEta` |
+| `CombinedTemporalLoss` | `training/losses.py` | `loc_libs/LossFn.py` |
+| `build_model` (MLX factory) | `workflow_mlx/_model.py` | `workflow_torch/_model.py` |
+
+TFNO **inference** is also supported: `weight_transfer._get_complex_weight`
+reconstructs Tucker factors into a dense tensor via `tl.tucker_to_tensor`, so any
+`factorization='tucker'` checkpoint loads into the dense MLX `SpectralConvND`
+exactly (measured ~5e-7 relative on all three 4D models). Only *training* a
+factorized model is unavailable.
 
 ### Not ported
 
@@ -215,17 +230,24 @@ out  = real.astype(mx.complex64) + (imag * 1j).astype(mx.complex64)
 This pattern must be applied to **every complex-valued parameter** in any
 future spectral layer.
 
-### 3d. `mx.interpolate` does not exist
+### 3d. Interpolation — `nn.Upsample` exists and matches torch
 
-MLX 0.31.2 has no `F.interpolate` equivalent. This blocks:
-- `output_scaling_factor` in FNOBlocks / UNO
-- `resample()` used by UNO between layers of different resolution
+**Superseded.** This section used to say MLX had no `F.interpolate` equivalent.
+`mlx.nn.Upsample` does exist, with modes `nearest` / `linear` / `cubic`, and
+`mode='linear'` on three spatial dimensions *is* trilinear. Measured against
+`F.interpolate(..., mode='trilinear', align_corners=False)`: **max abs diff
+2.4e-07**, on both pool-divisible and non-divisible grids. This is what
+`layers/loglo_block.py : HFPExtractor3D` uses.
 
-Workaround options (in order of preference):
-1. Spectral truncation / zero-padding in Fourier space (lossless for bandlimited signals)
-2. `mx.fft.irfftn` at a different `s=` to change output resolution (already done in SpectralConvND)
-3. Manual bilinear interpolation via `mx.einsum` (complex but feasible for 2D)
-4. Wait for MLX to add `mx.interpolate`
+Two caveats:
+- It is **channels-last**, like every MLX conv and pool, so a channels-first
+  tensor needs a transpose on each side.
+- It takes a **`scale_factor`, not a target size**. To reproduce
+  `F.interpolate(x, size=(X, Y, Z))`, compute per-axis float scale factors from
+  the pooled shape and assert the result — see `HFPExtractor3D.__call__`.
+
+`output_scaling_factor` / UNO's `resample` remain unported, but are no longer
+*blocked*.
 
 ### 3e. `nn.ModuleList` / `nn.ModuleDict` — not needed
 
@@ -245,6 +267,81 @@ whose value is a plain `dict`, not a `Tensor`. Filter before processing:
 ```python
 sd = {k: v for k, v in pt_model.state_dict().items() if isinstance(v, torch.Tensor)}
 ```
+
+### 3g. `mx.checkpoint` silently zeroes parameter gradients — use `mlx.nn.utils.checkpoint`
+
+Wrapping an `nn.Module` in `mx.checkpoint` and taking `nn.value_and_grad` returns
+an **identical loss and exactly zero gradients for every parameter**. `mx.checkpoint`
+differentiates only with respect to its callable's *inputs*, and a module's
+parameters are closure-captured. Measured: plain `|grad| = 15.141274`,
+`mx.checkpoint` `|grad| = 0.000000`, both at `loss = -7.908530`.
+
+```python
+from mlx.nn.utils import checkpoint     # correct
+z, zp = checkpoint(block)(z, zp, apply_activation)
+```
+
+`mlx.nn.utils.checkpoint` threads `module.trainable_parameters()` explicitly and
+matches the non-checkpointed path exactly. A model built on `mx.checkpoint` trains
+to nothing while looking perfectly healthy, so
+`tests/test_loglo_tau_eta_mlx.py::test_checkpointed_gradients_match` guards it.
+
+### 3h. `mx.std` defaults to `ddof=0`; `torch.Tensor.std` defaults to `ddof=1`
+
+Anything ported from a `tensor.std(...)` call needs `mx.std(..., ddof=1)` or it is
+quietly biased. Measured on the same 200 samples: torch `1.0267692`, `mx.std`
+default `1.0241989`, `mx.std(ddof=1)` `1.0267690`.
+
+### 3i. `parameters()` omits attributes whose name starts with `_`
+
+`mlx.nn.Module.parameters()` filters underscore-prefixed attributes. Storing a
+submodule as `self._fno` therefore hides that entire subtree from `parameters()`,
+`nn.value_and_grad`, `optimizer.update()` **and** `Trainer.checkpoint()` — the
+model trains only its remaining parameters and checkpoints only those, with no
+error anywhere. This was a live bug in `models/fno_tau_eta.py` (fixed: the trunk
+is now `self.fno`, taking the model from 4 visible parameter tensors to 30).
+
+Use a leading underscore for caches and config (`self._n_modes`, `self._einsum_eq`)
+and **never** for a submodule. `tests/test_training_mlx.py::Test4DModelTraining`
+asserts the checkpoint tensor count equals the parameter count, which is the
+check that catches it.
+
+### 3j. `SpectralConvND` fresh init is 48x smaller than torch's
+
+`layers/spectral_convolution.py` historically used `sqrt(2 / (in_channels *
+prod(n_modes)))`; torch uses `sqrt(2 / (in + out))` split across real/imag, plus a
+**random** bias where MLX used zeros. Measured at `C=16, n_modes=(32,32,16)`:
+torch real-part std `0.17692`, MLX `0.00368` — a factor of **48**.
+
+Irrelevant when weights are loaded from a checkpoint, decisive when training from
+scratch, where it presents as "MLX just converges more slowly". `SpectralConvND`
+now takes `init_std="mlx"` (the historical default, unchanged for existing
+models/checkpoints) or `init_std="torch"`. All three 4D models default to
+`"torch"`.
+
+### 3k. A permissive weight transfer can hide an architecture divergence
+
+MLX `nn.Linear` takes its shape from its `weight` array, so assigning a
+differently-shaped array **silently rebuilds the layer**. `model.update()` behaves
+the same way. A transfer written as `layer.weight = mx.array(w)` therefore repairs
+a shape mismatch instead of reporting one.
+
+That is how `models/fno.py` sized its projection MLP as
+`out_channels * projection_channel_ratio` while torch uses
+`projection_channel_ratio * hidden_channels` — at the hydro config a 32->8->4 head
+against torch's 32->64->4 — without a single test failing: every transfer quietly
+made the MLX model torch-shaped, checkpoint loads did the same, and the native
+tests only assert output shape, which holds at any projection width. Only training
+an MLX model from scratch saw the narrow head.
+
+Both are fixed: the formula matches torch, and `weight_transfer._assign` asserts
+shapes by default (`strict=True`) so a genuine mismatch raises instead of being
+absorbed. `tests/test_weight_transfer.py::TestProjectionWidthParity` asserts the
+architecture **directly**, not through a transfer — that is the only way this
+class of divergence is observable.
+
+**Rule: never verify an architecture through a weight transfer.** Compare
+constructed shapes.
 
 ---
 
@@ -490,6 +587,39 @@ mlx_layer.alpha = mx.array(w.reshape(-1))  # shape (C,)
 # PT: (C, 1, 1, ...) → MLX: (1, C, 1, 1, ...)
 mlx_layer.bias = mx.array(pt_bias.reshape(mlx_layer.bias.shape))
 ```
+
+**Conv1d — the only real layout permute in the file.** MLX convolutions are
+channels-last, so a temporal `Conv1d` kernel transposes:
+```python
+# PT: (out, in, K) → MLX: (out, K, in)
+mlx_conv.weight = mx.array(w.transpose(0, 2, 1))
+```
+
+**Conv3d(kernel_size=1) → nn.Linear.** A 1x1x1 conv is a pure channel mix; squeeze
+the trailing singleton axes rather than porting it as an MLX `Conv3d` (which would
+need the same transpose *plus* a weight reshape, for nothing):
+```python
+# PT: (out, in, 1, 1, 1) → MLX Linear: (out, in)
+while w.ndim > 2 and w.shape[-1] == 1:
+    w = w[..., 0]
+```
+
+**`nn.Sequential` index shift.** A torch `Sequential(Pointwise, GELU, Pointwise)`
+stores its Linears at `net.0` and `net.**2**` — the activation occupies index 1. An
+MLX plain list gives `0`/`1`, so the naive mapping copies the first stage into both
+slots and the forward is quietly wrong. `layers/loglo_block.py` names the stages
+`fc1`/`fc2` so the mapping `net.0→fc1`, `net.2→fc2` cannot be misread, and
+`test_branch_mlp_stages_are_not_swapped` asserts they differ.
+
+**`SoftGating` with the torch layout.** The `(C,)` `alpha` of `SoftGatingSkip` needs
+a reshape on every call and on transfer. `layers/skip_connections.py : SoftGating`
+keeps torch's `(1, C, 1, ..., 1)`, so the transfer is a straight copy and
+`bias is None` round-trips — which `LogLoBlock` is regression-tested on.
+
+**Fail on unclaimed keys.** The original helpers skip silently when a key is
+missing (`if w is not None`), so a mismatched architecture transfers *partially*
+and the model runs, and is wrong. The 4D loaders track every key they consume and
+raise listing the leftovers (`_report_unused`), and `_assign` asserts shapes.
 
 ---
 

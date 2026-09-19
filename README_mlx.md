@@ -44,9 +44,16 @@ This makes `import neuralop_mlx` available anywhere in the environment.
 ### 3. Verify
 
 ```bash
-python -m pytest tests/ -v
-# Expected: 57 passed
+python -m pytest tests/test_weight_transfer.py tests/test_layers_mlx.py \
+    tests/test_fno_model_mlx.py tests/test_training_mlx.py \
+    tests/test_compare_torch_mlx.py tests/test_causal_fno_4d_mlx.py \
+    tests/test_loglo_tau_eta_mlx.py tests/test_compare_causal_loglo_torch_mlx.py \
+    tests/test_workflow_model_mlx.py -v
+# Expected: 219 passed
 ```
+
+(`pytest tests/` collects the whole directory, which includes data-pipeline
+scripts that parse their own argv and abort collection. List the MLX files.)
 
 ---
 
@@ -235,6 +242,30 @@ Values can be numpy arrays or `mx.array`; the Trainer converts numpy to
 | `model.state_dict()` / `torch.save` | `trainer.checkpoint(...)` | MLX saves safetensors |
 | loading a `.pt` / `.pth` checkpoint | `load_from_torch(path, mlx_model)` | automatic layout conversion |
 
+### `projection_channel_ratio` changed meaning (bug fix)
+
+The MLX `FNO` used to size its projection MLP as
+`out_channels * projection_channel_ratio`; PyTorch uses
+`projection_channel_ratio * hidden_channels`. At `hidden=32, out=4, ratio=2` that
+built a `32 -> 8 -> 4` head where PyTorch builds `32 -> 64 -> 4`.
+
+It is now `hidden_channels * projection_channel_ratio`, matching PyTorch. Transfers
+and checkpoint loads were never affected — they overwrote the projection weights
+with PyTorch's, and MLX `nn.Linear` adopts the shape of whatever array it is given
+— so this only changes models **trained from scratch in MLX**, which now have the
+wider (correct) head.
+
+To rebuild a model the way a pre-fix version of this file did — for example to
+load an MLX-native checkpoint trained back then — pass the width explicitly:
+
+```python
+FNO(..., hidden_channels=32, out_channels=4, projection_channel_ratio=2,
+    projection_channels=round(4 * 2))   # the old 32 -> 8 -> 4 head
+```
+
+`lifting_channel_ratio` was already correct; it now uses `int()` rather than
+`round()` so fractional ratios match PyTorch exactly too.
+
 ### Constructor arguments present in PyTorch FNO but not in MLX FNO
 
 These PyTorch-only features are **not implemented** (all default to their
@@ -277,6 +308,45 @@ MLX version — the MLX constructor will raise `TypeError`.
 | TFNO Tucker weights at very low rank (0.1) → MLX inference parity | `test_weight_transfer.py` | Passing |
 | TFNO Tucker weights → MLX gradient flow (no NaN) | `test_weight_transfer.py` | Passing |
 | TFNO Tucker checkpoint file round-trip | `test_weight_transfer.py` | Passing |
+| `CausalFNO4D` / `CausalFNO4DTauEta` forward, causality, prefix truncation, T-independence | `test_causal_fno_4d_mlx.py` | Passing (34) |
+| `LogLoTauEta` Markovian contract, η band, patch modes, HFP, gradient checkpointing | `test_loglo_tau_eta_mlx.py` | Passing (39) |
+| All three 4D models vs PyTorch, dense **and** Tucker source (rel < 1e-5) | `test_compare_causal_loglo_torch_mlx.py` | Passing (29); measured ~5e-7 |
+| LOGLO §5a 2x2 (4 cells) x `branch_sum` {mean, sum} vs PyTorch | `test_compare_causal_loglo_torch_mlx.py` | Passing (8) |
+| `branch_sum` default and per-cell parameter counts agree with PyTorch | `test_compare_causal_loglo_torch_mlx.py` | Passing |
+| MLX model factory: every `model_type` builds, forwards, absorbs `model(**sample)` | `test_workflow_model_mlx.py` | Passing (32) |
+| `tau_grid_origin` agrees with the torch factory across all windowing modes | `test_workflow_model_mlx.py` | Passing |
+| 4D models: one training step updates every parameter; checkpoint holds every parameter | `test_training_mlx.py` | Passing |
+| MLX FNO lifting/projection widths equal PyTorch's, asserted on the constructed model | `test_weight_transfer.py` | Passing (10) |
+| A transfer copies weights without reshaping the target model | `test_weight_transfer.py` | Passing |
+| A mismatched architecture raises instead of transferring partially | `test_weight_transfer.py` | Passing |
+
+### The 4D model family
+
+| Model | MLX file | Notes |
+|-------|----------|-------|
+| `CausalFNO4D` | `models/causal_fno_4d.py` | 3D spectral conv per τ + dilated **left-padded** Conv1d along τ. Causality is structural; `verify_causality()` is the guard. |
+| `CausalFNO4DTauEta` | `models/causal_fno_4d.py` | The above + 4 sinusoidal τ/η input channels and a per-block `TauBias`/`EtaBias` refresh. Accepts a per-sample `(B, T)` τ grid. |
+| `LogLoTauEta` | `models/loglo_tau_eta.py` | LOGLO trunk: global + per-patch local spectral branches + an HFP recurrent state. T is a pure batch axis unless `causal=True`. Carries `use_local_branch` / `use_hfp_branch` (the §5a 2x2) and `branch_sum='mean'` (deviation D5 — the branches are averaged, not summed, so the residual increment does not scale with the branch count). |
+
+All three are dense-weight: `factorization='tucker'` **raises** rather than being
+silently ignored. A *trained* Tucker checkpoint still transfers exactly — the
+loaders densify the factors — so this affects training from scratch only. At the
+production config (`hidden_channels=16`, `n_modes_spatial=(32,32,16)`,
+`patch_size=(16,16,8)`, `n_layers=7`) a dense `LogLoTauEta` carries ~17.5x the
+parameters of a `rank=0.05` torch one (~150 MB of weights, plus ~300 MB of AdamW
+state). Scale `hidden_channels` / `n_modes_spatial` down for MLX training runs.
+
+```python
+from neuralop_mlx import LogLoTauEta, load_loglo_from_torch
+
+model = LogLoTauEta(
+    in_channels=4, out_channels=4, hidden_channels=16,
+    n_modes_spatial=(32, 32, 16), patch_size=(16, 16, 8),
+    tau_min=0.58, dtau=0.1, eta_min=-5.0, deta=0.3125,
+)
+load_loglo_from_torch("best_model.pt", model)   # Tucker densified on the way in
+y = model(x)                                    # (B, 4, X, Y, Z, T) -> same
+```
 
 ---
 

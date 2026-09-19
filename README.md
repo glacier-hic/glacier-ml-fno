@@ -940,6 +940,7 @@ FNO4d/
 ├── README_eval_metric.md        # ModelEval metric suite — math, diagnostics, API reference
 ├── README_mlx.md                # MLX port overview — setup, differences from PyTorch stack
 ├── PORTING_NOTES.md             # technical notes for continuing the neuralop → MLX port
+├── README_unified_memory.md     # GB10 unified memory — page cache, DataLoader, the 2x2 run stops
 ├── install.sh                   # install into current env (inherits system packages)
 ├── install_full.sh              # create a fresh isolated env (conda or virtualenv)
 ├── install_kernel.sh            # register active env as a Jupyter kernel
@@ -1294,3 +1295,285 @@ from neuralop.models.causal_fno_4d import verify_causality
 ok = verify_causality(model, shape=(1, 4, 8, 8, 8, 32))
 assert ok
 ```
+
+---
+
+## LOGLO trunk — `LogLoTauEta`
+
+### Physical motivation
+
+`CausalFNO4D` fixes the τ axis; `LogLoTauEta` addresses what is still wrong on
+the *spatial* axes. A global spectral convolution truncates to the lowest
+$(m_x, m_y, m_\eta)$ modes, so everything above the cutoff is discarded outright
+— and a jet wake is exactly a localized, high-$k$ transverse structure. At the
+production setting `n_modes: [32,32,16,16]` there is no mechanism by which such
+a structure can propagate.
+
+LOGLO (arXiv:2504.04260) adds two parallel branches to each layer:
+
+- **local** — a spectral convolution on non-overlapping spatial patches, keeping
+  **every** mode inside each patch. A 16×16×8 patch resolves wavelengths the
+  global branch never sees, at a fraction of a full-resolution convolution's
+  cost.
+- **high-frequency propagation** — the residual $x - \mathrm{smooth}(x)$,
+  extracted once before lifting and re-injected at every depth, so successive
+  low-mode convolutions do not gradually smooth away the texture.
+
+### Markovian in τ by default
+
+The model's I/O is `(B, C, X, Y, Z, T)`, but **T is a pure batch axis**: folded
+in at lifting, never mixed, unfolded at projection. Each τ slice is computed
+independently, which means
+
+- it is **leak-proof under any windowing mode** — output position $k$ cannot see
+  input position $k+1$, because it cannot see any other position;
+- **one-step rollout is exactly the training computation**, which is what the
+  jet programme needs;
+- there is no temporal receptive field, so the RF-vs-rollout-window constraint
+  that binds `CausalFNO4D` (RF $= 2^7 = 128 > T$) does not apply.
+
+`causal=True` restores the dilated left-padded temporal convolution of
+`CausalFNO4D`. It costs ~3.7k parameters across 7 layers at `hidden_channels=16`
+— cheap enough that the question *"does τ mixing help, and does it interact with
+the LOGLO branches?"* stays measurable rather than assumed. A *non-causal*
+temporal convolution is never offered: it is the one configuration that leaks
+under teacher-forced autoregression.
+
+### One trap, and one thing that looks like a trap but isn't
+
+**The trap: "all modes in the patch" means `patch_size`.** `SpectralConv.n_modes` is the
+*total* count centred on DC, and the setter halves the last axis itself. Passing
+`(Px//2, Py//2, Pz//2+1)` halves twice and keeps 6.7× fewer modes than intended,
+leaving the local branch band-limited to roughly what the global branch already
+covers. `n_modes_local` defaults to `patch_size`; an explicit value is an
+ablation escape hatch, not a fallback.
+
+`patch_size` must divide the grid exactly, **after** any
+`downsample.spatial_factor` — checked at every forward with an error naming the
+axis.
+
+**The non-trap: the rfft halving costs no η resolution.** `rfftn` stores
+$N/2+1$ coefficients on its last axis rather than $N$, and that axis is τ in a
+joint-4D FNO but η here. It is tempting to read that as lost η resolution — it
+isn't. The halving removes the *redundant* half of a real field's spectrum
+($F(-k) = \overline{F(k)}$), and `SpectralConv`'s setter applies it precisely so
+that `n_modes = n` means the same retained band, $|k| \le n/2$, on **every**
+axis. Measured by feeding pure η-waves and finding where the response dies:
+
+| config | stored η coefficients | retained band |
+|---|---|---|
+| 4D `(32,32,16,16)` | 16 | $\lvert k_\eta\rvert \le 8$ |
+| 3D `(32,32,16)` | 9 | $\lvert k_\eta\rvert \le 8$ |
+| 3D `(32,32,31)` | 16 | $\lvert k_\eta\rvert \le 15$ |
+
+So pass the 4D config's first three entries straight through — which is what
+`workflow_torch/_model.py` does — and use `eta_band_limit` to check an
+equivalence rather than comparing stored counts. `PLAN_LogLo_CNO.md` §3.5 says
+otherwise and prescribes `(32,32,31)`; that prescription nearly doubles the η
+band instead of matching it. See `PLAN_LogLo_CNO_deviations.md`.
+
+### PyTorch — training
+
+```yaml
+model_type: loglo_tau_eta
+hidden_channels: 16
+n_modes: [32, 32, 16, 16]     # one key shared with model_type: fno.  LOGLO reads
+                              # only the first 3 -- tau is not in its spectral
+                              # domain, so the 4th is inert -- and those 3 already
+                              # resolve the same eta band as the 4D fno.  Keeping
+                              # the 4th lets you flip model_type without editing
+                              # this, which is what keeps the A/B controlled.
+loglo_tau_eta:
+  patch_size: [16, 16, 8]
+  n_layers: 7
+  causal: false               # true restores the temporal conv
+  tau_max: 12.4
+  eta_max: 4.0
+```
+
+### PyTorch — inference
+
+```python
+from neuralop.models import LogLoTauEta
+from neuralop.models.causal_fno_4d import make_tau_tensor, make_eta_tensor
+
+model = LogLoTauEta(
+    in_channels=4, out_channels=4, hidden_channels=16,
+    n_modes_spatial=(32, 32, 16),    # same |k_eta| band as a 4D (32,32,16,16)
+    patch_size=(16, 16, 8),
+    n_layers=7, factorization="tucker", rank=0.05,
+    tau_max=12.4, eta_max=4.0,
+)
+model.eval()
+
+tau = make_tau_tensor(tau_min=0.58, dtau=0.1,    n_tau=38, device=device)
+eta = make_eta_tensor(eta_min=-5.0, deta=0.3125, n_eta=32, device=device)
+
+with torch.no_grad():
+    pred = model(x, tau=tau, eta=eta)   # (B, 4, X, Y, Z, T)
+```
+
+Because τ never enters the spectral domain, one weight set runs at any `T`
+— `T = 1` for a single rollout step, `T = 38` for a whole trajectory.
+
+---
+
+## Trajectory vs. autoregressive — two operators, two inference paths
+
+> For the LOGLO trunk specifically — every setting, all four training
+> setups, the Tier 1 / Tier 2 sampling tiers and the rollout paths in one
+> place — see [`README_Iter_LogLo.md`](README_Iter_LogLo.md).
+
+**Read this before configuring `windowing:` or interpreting an eval number.** The
+`windowing:` mode is a *data* decision — the model architecture, parameter count
+and tensor shapes are identical either way — but it changes **what operator the
+model learns**, and therefore how you can run it afterwards.
+
+### What the collate feeds
+
+With `τ_min = 0.58`, `dτ = 0.1`, writing each pair as `(x → y)`:
+
+| mode | `x` shape | pairs |
+|---|---|---|
+| `trajectory` (default) | `(B,C,X,Y,Z,T−1)` | `(0.58→0.68), (0.58→0.78), (0.58→0.88), …` |
+| `autoregressive` | `(B,C,X,Y,Z,T−1)` | `(0.58→0.68), (0.68→0.78), (0.78→0.88), …` |
+| `window(W)` | `(B,C,X,Y,Z,W)` | `W` adjacent pairs from a common start `s` |
+| `pair` | `(B,C,X,Y,Z,1)` | one adjacent pair `(τ_k → τ_k+dτ)` |
+
+`trajectory` and `autoregressive` have **identical shapes** and identical `y`.
+Only the *content* of `x` differs: the initial condition repeated, versus the
+true prefix. `window` and `pair` are the same adjacent pairing, shorter.
+
+### The two operators
+
+- **`trajectory` learns `f(u₀, τ_k)`** — a direct jump from the initial
+  condition to time `τ_k`. Every input position is `τ₀`; the τ embedding is what
+  tells the model which output time is being asked for.
+- **`autoregressive` / `window` / `pair` learn `u_k → u_{k+1}`** — a one-step
+  operator. `autoregressive` is simply `T−1` such problems supervised in one
+  pass (for the Markovian `LogLoTauEta` they are *exactly* independent; for the
+  causal trunk the prefix-truncation identity makes position `k` the same
+  computation a rollout performs at step `k`).
+
+**They do not cross.** A `trajectory`-trained model cannot be rolled out: it only
+ever saw a *constant* input field, so handing it a predicted `u_k` is out of
+distribution. An `autoregressive`-trained model cannot do the one-shot jump, for
+the mirror-image reason.
+
+### The model cannot tell you which mode it is in
+
+This is a warning, not a reassurance. There is **no branch on the windowing mode
+anywhere in the model code** — no layer added or removed, no parameter changed,
+identical shapes and identical state-dict keys. The mode reaches the model
+through two *inputs* only: the values sitting in `x`, and the τ numbers handed to
+the embedding. (For `fno` and `causal_fno4d`, which carry no coordinate
+embedding, literally nothing differs. For `FNOTauEta`, `CausalFNO4DTauEta` and
+`LogLoTauEta` one scalar of grid metadata — `tau_min`, output-labelled vs
+input-labelled — is chosen by the mode at construction and rides into the
+checkpoint. That is metadata, not architecture.)
+
+The consequence: **feed a trajectory-trained model an autoregressive batch and
+nothing complains.** The shapes fit, the forward runs, plausible numbers come
+out — for a task the model never learned. There is no shape error to catch it and
+no runtime check inside the model that could.
+
+So every guard is external, and there are three:
+
+| guard | catches | fires at |
+|---|---|---|
+| `data.validate_windowing(windowing, model_type)` | a τ-mixing model under an AR window — the leakage trap | config load, before any data is read |
+| `training_utils.verify_embedding_grid(...)` | a rebuilt τ grid that disagrees with the checkpoint's | model build, on resume and eval |
+| `evaluate.py`'s training-mode → eval-mode mapping | one-pass metrics scored on the wrong task | eval |
+
+If you add a new entry point that builds a model or runs inference, it needs the
+same three. The model will not tell you.
+
+### Which inference path can actually run in a simulation
+
+In a real run you have `u₀` and, after that, only the model's own output. That
+makes the distinction load-bearing:
+
+| path | calls | `x` per call | needs | role |
+|---|---|---|---|---|
+| `run_inference(windowing={'mode':'trajectory'})` | 1 | `(N,C,X,Y,Z,T−1)`, `u₀` repeated | **`u₀` only** | deployment, for a trajectory-trained model |
+| `rollout.rollout_from_ic` | `n_steps` | `(N,C,X,Y,Z,k+1)` — **grows** | **`u₀` only** | deployment, for a one-step operator |
+| `rollout.growing_prefix_rollout` | `T−1` | same, seeded from `events[..., :1]` | **`u₀` only** | the same rollout, eval-shaped |
+| `rollout.teacher_forced` = `run_inference(…'autoregressive')` | 1 | `(N,C,X,Y,Z,T−1)`, the **true** prefix | the whole true trajectory | **diagnostic only** |
+
+Feed the last row an initial condition and nothing else and its output is all
+`NaN` — it is structurally incapable of being a prediction path. It exists
+because it is the *training* regime (during training you do have the truth) and
+because at evaluation it is the **ceiling**: how well the one-step map does when
+handed perfect history. A rollout alone cannot separate one-step error from
+accumulated drift; subtracting the two on the same events does, which is
+`rollout_gap`. That difference **is** the exposure bias.
+
+The rollout's τ dimension is not fixed — it runs `1, 2, … n_steps`, feeding back
+`output[..., -1:]` each time. That is fine because these models are
+T-independent, and it is why the rollout passes each prefix's own τ vector rather
+than a grid pinned to one window width.
+
+### In a simulation
+
+```python
+from rollout import rollout_from_ic
+
+pred = rollout_from_ic(model, ic, n_steps=37, normalizer=nz, device=dev,
+                       tau_min=0.58, dtau=0.1)      # ic: (N, 4, X, Y, Z, 1)
+# -> (N, 4, X, Y, Z, 37), physical units, covering tau_min + dtau … + 37*dtau
+```
+
+Growing prefix rather than a sliding window because the causal trunk's temporal
+receptive field at `n_layers=7` is `1 + Σ2^k = 128 > T = 38`: a shorter window
+would put the causal conv's left zero-padding where it never sat during
+training. For the Markovian `LogLoTauEta` the question is moot — each slice is
+independent, so a length-1 call per step is equivalent and cheaper.
+
+Cost is `~T²/2` slice-passes, since each of the `n_steps` calls processes a
+longer prefix. That is why `rollout:` is opt-in in `config_eval.yaml`.
+
+### Starting anywhere, and modifying the state mid-rollout
+
+`rollout_from_ic` seeds from *any* state, not just the true initial condition —
+including a previous prediction you have edited. Two arguments make that correct
+rather than approximately correct:
+
+* **`tau_index0`** — the seed's index in the normalizer's τ grid. Every
+  normalizer here indexes its per-τ factors **positionally**, so a seed at τ_k
+  handed over without this is treated as τ₀. Measured error: 12–18% at τ indices
+  5–15, growing with the index, and silent. `tau_index0` routes every transform
+  and the final inverse through `norm_utils.shifted_normalizer`, which shifts
+  `tau_min` and slices a data-driven `ref` — verified exact against the
+  full-trajectory result for `etau75_3d`, `cosh_etau75_3d` and `etau75_eta_3d`.
+  Running a data-driven `ref` past its last column raises rather than clamping.
+* **`perturb(u_phys, step, tau) -> u_phys`** — called on each newly predicted
+  slice, **in physical units at that slice's own τ**, before it is fed back. This
+  is the seam for injecting a source mid-rollout. It costs one correctly-shifted
+  single-slice inverse + transform per step, so it is opt-in; without it the
+  rollout stays in normalised space and inverts once at the end.
+
+```python
+def inject(u_phys, step, tau):
+    if step == 3:
+        u_phys[:, 0] += deposit          # energy density at this tau
+    return u_phys
+
+pred = rollout_from_ic(model, state_k, n_steps=25, normalizer=nz, device=dev,
+                       tau_min=1.78, dtau=0.1,       # physical tau of the seed
+                       tau_index0=12,                # its index in the norm grid
+                       perturb=inject)
+```
+
+`tau_min` and `tau_index0` are independent: the first labels the model's τ
+embedding, the second the normalizer's per-τ factors. Set both when restarting
+mid-trajectory.
+
+`perturb` fires once per **batch chunk** per step, so with `batch_size=1` it is
+called once per event per step; pass `batch_size=N` if a source must see all
+events together.
+
+This is the rollout *mechanics* for the jet programme
+(`PLAN_jet_source.md` Step 4's `inject_source` seam). The *physics* of that step
+— Milne source components, injection in conservative variables, momentum
+projection, Landau matching, the wake head — is a separate body of work and none
+of it exists yet.

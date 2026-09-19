@@ -1,0 +1,12 @@
+# Scoring for step-0d baseline: none
+# Physical units via ModelEval — the ONLY channel in which the normalised and
+# un-normalised runs are comparable (see config_baseline_none.yaml's header).
+train_config: ./config_baseline_none.yaml
+model_dir:    ./checkpoints_baseline_none
+checkpoint_type: best          # eval-selected weights (~epoch 30), not last
+use_train_split: true          # the same held-out 10 events for all three
+nevents: -1
+eval_batch_size: 2
+metric_backend: numpy
+odir: ./out_eval_baseline_none
+save_figures: true

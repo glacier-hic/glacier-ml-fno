@@ -32,7 +32,9 @@
 #   eval_input_dir   : directory for eval_input_files (local)
 #   use_train_split  : true → score the held-out val split of the training files
 #   nevents          : cap on events read (-1 = all)
-#   active_threshold : ε mask for normalized metrics (0 = off)
+#   active_threshold : ε mask (GeV/fm³) for normalized metrics; default 0.3,
+#                      0 = off.  Without it the freeze-out padding makes every
+#                      relative metric divide by structural zero (nRMSE ~ 700).
 #   eval_batch_size  : inference batch size
 #   metric_backend   : numpy | torch
 #   odir             : output dir for metrics_eval.json + figures
@@ -84,7 +86,10 @@ from downsample import parse_downsample_cfg, downsampled_grid_params, Downsample
 from data import build_source
 from eval import run_inference, compute_grid_coords, load_torch_model
 from model_eval import ModelEval
-from _model import build_model
+from training_utils import verify_embedding_grid
+from data import validate_windowing
+from rollout import growing_prefix_rollout, teacher_forced, rollout_gap
+from _model import build_model, tau_grid_origin
 
 gcs_key_file      = eval_cfg.get('gcs_key_file', None)
 gcs_show_progress = eval_cfg.get('gcs_show_progress', None)
@@ -103,6 +108,13 @@ hidden_channels = train_cfg['hidden_channels']
 n_modes         = train_cfg['n_modes']
 model_type      = train_cfg.get('model_type', 'fno')
 causal_cfg      = train_cfg.get('causal_fno4d', {})
+loglo_cfg       = train_cfg.get('loglo_tau_eta', {})
+# Windowing comes from the TRAINING config — it decides the tau-grid labeling,
+# so evaluating under a different one reads coordinates the weights never saw.
+windowing       = train_cfg.get('windowing')
+validate_windowing(windowing, model_type,
+                   loglo_cfg if model_type == 'loglo_tau_eta' else causal_cfg)
+windowing_mode  = (windowing or {}).get('mode', 'trajectory')
 train_ratio     = train_cfg.get('train_ratio', 0.8)
 xyslice         = _slice(train_cfg.get('xyslice',  [None, -1]))
 etaslice        = _slice(train_cfg.get('etaslice', [None, None]))
@@ -116,12 +128,30 @@ checkpoint_type  = eval_cfg.get('checkpoint_type', 'best')
 checkpoint_epoch = int(eval_cfg.get('checkpoint_epoch', 10))
 use_train_split  = eval_cfg.get('use_train_split', True)
 nevents          = int(eval_cfg.get('nevents', -1))
-active_threshold = eval_cfg.get('active_threshold', 0.0)
+# Default 0.3 GeV/fm^3, not 0.  Events are zero-padded past their own freeze-out,
+# so with no mask every RELATIVE metric divides by structural zero: measured
+# nRMSE ~ 700 and cRMSE_e0 ~ 1e11 on the step-0d baselines, against 0.448 and
+# 0.039 at 0.3.  model_eval.py documents this failure at the top of its own file
+# and names 0.1-0.5 as the sensible band (just above the QCD freeze-out energy
+# density ~0.3 at T_c ~ 155 MeV).  A config that omits the key used to get the
+# meaningless numbers silently.  Set it to 0 to disable the mask deliberately.
+active_threshold = eval_cfg.get('active_threshold', 0.3)
 active_threshold = float(active_threshold) if active_threshold and active_threshold > 0 else None
+print(f'active_threshold: {active_threshold if active_threshold else "OFF"}'
+      + ('' if active_threshold else
+         '  [WARN] relative metrics (nRMSE, cRMSE, vRMSE, fRMSE) will be '
+         'dominated by freeze-out padding and can read 1e11 — see model_eval.py'))
 eval_batch_size  = int(eval_cfg.get('eval_batch_size', 8))
 metric_backend   = eval_cfg.get('metric_backend', 'numpy')
 odir             = Path(eval_cfg.get('odir', './out_eval'))
 save_figures     = eval_cfg.get('save_figures', True)
+# rollout scoring (PLAN_iterative_rollout.md §8 D / §9) — off by default because
+# it costs ~T^2/2 per-slice passes on top of the one-pass evaluation.
+rollout_cfg      = eval_cfg.get('rollout', {}) or {}
+do_rollout       = bool(rollout_cfg.get('enabled', False))
+rollout_events   = int(rollout_cfg.get('n_events', 4))
+rollout_steps    = rollout_cfg.get('n_steps')
+rollout_batch    = int(rollout_cfg.get('batch_size', 1))
 local_data_dir   = eval_cfg.get('local_data_dir', './cache/eval_data')
 overwrite_cache  = eval_cfg.get('overwrite_cache', False)
 
@@ -195,12 +225,21 @@ print(f'data_test shape: {data_test.shape}')
 # normalizer (loaded — must match the trained model)
 # ---------------------------------------------------------------------------
 norm_path = model_dir / 'normalizer.npz'
-if norm_path.exists():
-    normalizer = Normalizer.load(str(norm_path))
-    print(f'normalizer:      {normalizer}')
-else:
-    normalizer = None
-    print('normalizer:      none found — evaluating on raw data')
+if not norm_path.exists():
+    # 0c: never score raw data against a model trained on normalised data —
+    # the old silent fallback (normalizer = None) produced wrong numbers with no
+    # warning.  train.py writes normalizer.npz unconditionally, including for
+    # ``name: none``, so a missing file means the wrong model_dir, not an
+    # un-normalised run.  Matches loc_libs/eval.py, which already fails loudly.
+    raise FileNotFoundError(
+        f"no normalizer at {norm_path} — refusing to evaluate.\n"
+        f"workflow_torch/train.py saves normalizer.npz for every run (including "
+        f"normalization.name 'none'), so this means model_dir points somewhere "
+        f"other than the run's checkpoint directory, or the file was not copied "
+        f"alongside the checkpoint.  Scoring raw data against a model trained on "
+        f"normalised data is silently wrong, so there is no fallback.")
+normalizer = Normalizer.load(str(norm_path))
+print(f'normalizer:      {normalizer}')
 
 # ---------------------------------------------------------------------------
 # device + model
@@ -213,7 +252,16 @@ sample_x_shape = (1,) + tuple(data_test.shape[1:-1]) + (data_test.shape[-1] - 1,
 model = build_model(
     model_type, n_modes=n_modes, hidden_channels=hidden_channels, device=device,
     sample_x_shape=sample_x_shape, grid_params=grid_params,
-    causal_cfg=causal_cfg, save_embedding=False, log=print)
+    causal_cfg=causal_cfg, loglo_cfg=loglo_cfg, save_embedding=False, log=print,
+    windowing_mode=windowing_mode)
+
+if model_type in ('causal_fno4d_tau_eta', 'loglo_tau_eta'):
+    verify_embedding_grid(
+        model_dir, windowing_mode=windowing_mode,
+        tau_origin=tau_grid_origin(grid_params['tau_min'], grid_params['dtau'],
+                                   windowing_mode),
+        dtau=grid_params['dtau'], eta_min=grid_params['eta_min'],
+        deta=grid_params['deta'])
 
 # resolve checkpoint file
 if checkpoint_type == 'best':
@@ -234,14 +282,80 @@ print(f'model:           {n_params:,} params loaded from {ckpt_path.name}')
 # ---------------------------------------------------------------------------
 # batched inference (shared pipeline) + physical-unit reconstruction
 # ---------------------------------------------------------------------------
-print('Running batched inference ...')
+# The one-pass metrics must score the model on the task it was trained for.
+# A windowed/pair-trained model is still a one-step operator and is T-independent,
+# so teacher forcing over the whole trajectory (= `autoregressive`) is its natural
+# one-pass score; a trajectory-trained model keeps the IC-repeat input.
+eval_windowing_mode = 'trajectory' if windowing_mode == 'trajectory' else 'autoregressive'
+if eval_windowing_mode != windowing_mode:
+    print(f"one-pass inference: scoring a '{windowing_mode}'-trained model with "
+          f"'{eval_windowing_mode}' windowing (teacher forcing over the full "
+          f"trajectory) — a short window cannot be assembled into one")
+    if model_type.startswith('causal'):
+        print('  [WARN] this model mixes tau causally and was trained on windows '
+              'shorter than the trajectory, so its temporal conv now sees real '
+              'history where training gave it left padding.  Treat the one-pass '
+              'numbers with care and prefer the rollout curve.')
+print(f'Running batched inference (windowing: {eval_windowing_mode}) ...')
 model_out_phys, y_true_phys = run_inference(
-    model, 'torch', device, data_test, normalizer, batch_size=eval_batch_size)
+    model, 'torch', device, data_test, normalizer, batch_size=eval_batch_size,
+    windowing={'mode': eval_windowing_mode})
 print(f'pred:  {model_out_phys.shape}\ntrue:  {y_true_phys.shape}')
 
 coords = compute_grid_coords(data_test, grid_params)
 eta_coords     = coords['eta_coords']
 tau_out_coords = coords['tau_out_coords']
+
+# ---------------------------------------------------------------------------
+# rollout vs teacher forcing (PLAN_iterative_rollout.md §8 D, gate §9)
+# ---------------------------------------------------------------------------
+# The headline number: how far the model drifts when fed its own predictions.
+# A teacher-forced curve that stays flat while the rollout curve climbs with tau
+# IS the exposure bias, and its size is the budget §8 E has to work with.
+rollout_summary = None
+if do_rollout:
+    from data.collate import TAU_SAFE_MODEL_TYPES
+    if model_type not in TAU_SAFE_MODEL_TYPES:
+        raise ValueError(
+            f"rollout.enabled with model_type {model_type!r} is meaningless: it "
+            f"mixes tau non-causally, so feeding it a growing prefix does not "
+            f"correspond to any training-time computation.  Tau-safe types: "
+            f"{TAU_SAFE_MODEL_TYPES}.")
+    n_ev = min(rollout_events, data_test.shape[0])
+    ev = np.ascontiguousarray(data_test[:n_ev])
+    n_st = None if rollout_steps is None else int(rollout_steps)
+    print(f'\nRollout: {n_ev} event(s), growing prefix '
+          f'({"full trajectory" if n_st is None else f"{n_st} steps"}) ...')
+    _t_roll = perf_counter()
+    pred_roll = growing_prefix_rollout(
+        model, ev, normalizer, device, n_steps=n_st, batch_size=rollout_batch,
+        tau_min=grid_params['tau_min'], dtau=grid_params['dtau'])
+    pred_tf = teacher_forced(
+        model, ev, normalizer, device, n_steps=n_st, batch_size=rollout_batch,
+        tau_min=grid_params['tau_min'], dtau=grid_params['dtau'])
+    truth = ev[..., 1:1 + pred_roll.shape[-1]]
+    gap = rollout_gap(pred_roll, pred_tf, truth)
+    print(f'  done in {perf_counter() - _t_roll:.1f}s')
+    _n_all = len(gap['rollout'])
+    _last = gap['last_step_reported']
+    print(f"  tau steps reported: {gap['n_steps_reported']}/{_n_all} "
+          f"(the rest are past freeze-out, where the truth is structurally zero "
+          f"and a relative error would divide by it)")
+    print(f'  per-tau relative error of the volume-averaged e (channel 0):')
+    print(f'    {"k":>4}{"tau":>9}{"live":>7}{"teacher":>12}{"rollout":>12}{"gap":>12}')
+    _tau_roll = grid_params['tau_min'] + grid_params['dtau'] * (1 + np.arange(_n_all))
+    for k in range(_last + 1):
+        if k % max(1, (_last + 1) // 10) == 0 or k == _last:
+            print(f"    {k:>4}{_tau_roll[k]:>9.3f}{gap['live_frac'][k]:>7.0%}"
+                  f"{gap['teacher'][k]:>12.4g}{gap['rollout'][k]:>12.4g}"
+                  f"{gap['gap'][k]:>12.4g}")
+    print(f"  final gap (k={_last}): {gap['final_gap']:.4g}   "
+          f"mean gap: {gap['mean_gap']:.4g}")
+    rollout_summary = {k: (v.tolist() if isinstance(v, np.ndarray) else v)
+                       for k, v in gap.items()}
+    rollout_summary['n_events'] = int(n_ev)
+    rollout_summary['tau'] = _tau_roll.tolist()
+    del ev, pred_roll, pred_tf, truth
 
 # data_test is unused past this point; free the raw array (~several GB) before
 # the metric/figure phase, which allocates sizable spectral temporaries.
@@ -259,13 +373,38 @@ evaluator = ModelEval(
 )
 summary = evaluator.summary()
 
-print('\n=== Metric summary (mean over C, η, τ) ===')
+print(f'\n=== Metric summary (mean over C, η, τ) — '
+      f'active_threshold={active_threshold if active_threshold else "OFF"}, '
+      f'active_frac={summary.get("active_frac", float("nan")):.4f} ===')
+if summary.get('active_frac', 1.0) >= 1.0 and active_threshold:
+    print('  [WARN] active_frac = 1: the mask excluded nothing.  Check that the '
+          'threshold is in the same units as channel 0 (GeV/fm^3).')
 for k, v in summary.items():
     print(f'  {k:<12} {v:.6g}')
 
+# Per-field breakdown.  summary() collapses over channels, so the D3 guard of
+# PLAN_learned_norm.md — "velocities must not degrade" — cannot be read from it.
+# rmse()/max_error()/nrmse() are all (C, neta, T); reduce over (neta, tau).
+per_field = {
+    'RMSE':     evaluator.rmse().mean(axis=(1, 2)),
+    'MaxError': evaluator.max_error().max(axis=(1, 2)),
+    'nRMSE':    evaluator.nrmse().mean(axis=(1, 2)),
+}
+print('\n=== Per-field (mean over η, τ; MaxError is a max) ===')
+print('  ' + 'metric'.ljust(10) + ''.join(n.rjust(14) for n in evaluator.channel_names))
+for name, arr in per_field.items():
+    print('  ' + name.ljust(10) + ''.join(f'{v:14.6g}' for v in arr))
+
 metrics_path = odir / 'metrics_eval.json'
+_out = dict(summary)
+_out['per_field'] = {m: {n: float(v) for n, v in zip(evaluator.channel_names, arr)}
+                     for m, arr in per_field.items()}
+if rollout_summary is not None:
+    # Kept under its own key: these are per-tau drift curves, not the one-pass
+    # scalars ModelEval reports, and conflating them would misread both.
+    _out['rollout'] = rollout_summary
 with open(metrics_path, 'w') as f:
-    json.dump(summary, f, indent=2)
+    json.dump(_out, f, indent=2)
 print(f'\nsummary → {metrics_path}')
 
 # ---------------------------------------------------------------------------

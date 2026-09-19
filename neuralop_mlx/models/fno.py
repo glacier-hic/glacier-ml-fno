@@ -31,7 +31,14 @@ class FNO(nn.Module):
     lifting_channel_ratio : float, default 2
         Lifting MLP hidden width = hidden_channels * lifting_channel_ratio.
     projection_channel_ratio : float, default 2
-        Projection MLP hidden width = out_channels * projection_channel_ratio.
+        Projection MLP hidden width = hidden_channels * projection_channel_ratio,
+        matching the PyTorch FNO. (Before this was fixed, the MLX port used
+        out_channels * ratio, giving a much narrower head whenever
+        out_channels < hidden_channels.)
+    projection_channels : int, optional
+        Explicit projection MLP hidden width; overrides the ratio. Pass
+        round(out_channels * projection_channel_ratio) to reproduce a model built
+        by a pre-fix version of this file.
     positional_embedding : str or None
         "grid" to append coordinate grids, None to skip.
     non_linearity : callable, default nn.gelu
@@ -50,6 +57,7 @@ class FNO(nn.Module):
         n_layers: int = 4,
         lifting_channel_ratio: float = 2,
         projection_channel_ratio: float = 2,
+        projection_channels: int = None,
         positional_embedding: str = "grid",
         non_linearity=None,
         fno_skip: str = "linear",
@@ -80,7 +88,9 @@ class FNO(nn.Module):
             lift_in = in_channels
 
         # Lifting MLP
-        lift_hidden = round(hidden_channels * lifting_channel_ratio)
+        # int(), not round(), to match neuralop/models/fno.py:219 exactly — the
+        # two differ on fractional ratios (ratio=1.5, hidden=33 -> 49 vs 50).
+        lift_hidden = int(lifting_channel_ratio * hidden_channels)
         self.lifting = ChannelMLP(
             in_channels=lift_in,
             out_channels=hidden_channels,
@@ -102,8 +112,27 @@ class FNO(nn.Module):
             channel_mlp_dropout=channel_mlp_dropout,
         )
 
-        # Projection MLP
-        proj_hidden = round(out_channels * projection_channel_ratio)
+        # Projection MLP.
+        #
+        # The ratio is taken w.r.t. HIDDEN channels, matching
+        # neuralop/models/fno.py:222 ("init lifting and projection channels using
+        # ratios w.r.t hidden channels").  This package previously used
+        # out_channels * ratio, which at the hydro config (hidden=32, out=4,
+        # ratio=2) built a 32->8->4 head where torch builds 32->64->4 — an 8x
+        # narrower output head.  It was invisible because load_from_torch
+        # overwrites the Linear weights with torch's, and MLX nn.Linear takes its
+        # shape from the weight, so a transferred model silently became
+        # torch-shaped; only training from scratch in MLX saw the narrow head.
+        #
+        # `projection_channels` overrides the ratio.  Pass
+        # round(out_channels * projection_channel_ratio) to reconstruct a model
+        # built by a pre-fix version of this file, e.g. to load an MLX-native
+        # checkpoint trained back then.
+        if projection_channels is None:
+            proj_hidden = int(projection_channel_ratio * hidden_channels)
+        else:
+            proj_hidden = int(projection_channels)
+        self.projection_channels = proj_hidden
         self.projection = ChannelMLP(
             in_channels=hidden_channels,
             out_channels=out_channels,

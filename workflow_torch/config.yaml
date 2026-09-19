@@ -55,14 +55,111 @@ xyslice:  [null, -1]      # drop last spatial bin
 etaslice: [null, -1]      # drop last eta bin
 tauslice: [null, null]    # full tau range
 
+# --- windowing (PLAN_iterative_rollout.md §8 B', Tier 1) -------------------
+# How x/y are cut out of each event.  Omit the whole block for the default
+# `trajectory`, which is the historical behaviour (x = tau_0 repeated T-1 times,
+# y = tau steps 1..T-1) and the only mode safe with model_type: fno.
+#
+#   mode           trajectory     x = repeat(u_0, T-1),      y = steps 1..T-1
+#                  autoregressive x = steps 0..T-2,          y = steps 1..T-1
+#                  window         x = steps s..s+W-1,        y = steps s+1..s+W
+#                  pair           window(1) with a sampled start
+#   window         W, for mode: window only (1 <= W <= T-1)
+#   start          zero | random  (random draws ONE start per batch — Tier 1)
+#   loss_positions all | last     all = W training signals per pass and the
+#                                 match for growing-prefix rollout; last = one
+#                                 signal, produced under the condition inference
+#                                 meets, and the match for sliding-window
+#                                 rollout.  A genuine trade — record the choice.
+#   per_sample_start false | true
+#                  false (Tier 1) draws ONE start per batch, so an epoch sees
+#                  n_events windows and every sample in a batch shares a tau.
+#                  true (Tier 2) gives each sample its own start: the dataset
+#                  becomes (event, start), an epoch covers n_events * n_starts
+#                  windows, and a batch mixes tau.  Requires start: random, and
+#                  is rejected for trajectory/autoregressive, where there is
+#                  only one legal start.  It also defaults loader.locality_block
+#                  to n_starts so the dataset's event cache hits — measured 94.7%
+#                  hit rate and a 13x faster epoch than with the cache defeated.
+#   skip_freezeout true | false
+#                  [per_sample_start only] true (default) drops windows whose
+#                  TARGET is freeze-out padding.  Events do not share a lifetime
+#                  (ntau_freezeout 15-39 of a nominal 39) and are zero-padded to a
+#                  common tau axis, so 22% of (event, start) pairs on the smoke
+#                  grid target a structural zero that a relative loss divides by.
+#                  Untrimmed, a first Tier-2 run reported avg_loss 1.0e9; trimmed,
+#                  5.6.  It also gives validation the same trimmed index space in
+#                  deterministic order, so the val loss stops moving with the
+#                  random start.
+#
+# LEAKAGE GATE: every mode but `trajectory` puts y_k at tau index k+1 of the
+# input, so a tau-mixing model (plain fno takes a joint rfftn over all four axes
+# INCLUDING tau) can read the answer — a one-step tau shift is just a per-mode
+# phase factor.  Measured on real events: fno reaches LpLoss 1.15 under
+# autoregressive vs 2.30 under trajectory, i.e. a large silent shortcut (not the
+# total collapse the plan predicted).  Rejected at config time.
+# loss_positions: last is exempt: the target is outside the input.
+#windowing:
+#  mode: autoregressive
+#  loss_positions: all
+#
+# One-step (pair) training with full tau coverage:
+#windowing:
+#  mode: pair
+#  start: random
+#  per_sample_start: true
+
+# See README_Iter_LogLo.md for how the training setups and the rollout fit
+# together, and which combinations are deployable.
+
 # --- model -----------------------------------------------------------------
-model_type: fno           # fno | causal_fno4d | causal_fno4d_tau_eta
+model_type: fno           # fno | causal_fno4d | causal_fno4d_tau_eta | loglo_tau_eta
 hidden_channels: 16
-n_modes: [32, 32, 16, 16] # [x, y, eta, tau]; causal_* use only the first 3
+n_modes: [32, 32, 16, 16] # [x, y, eta, tau] -- ONE key shared by every model_type.
+                          # `fno` uses all four (tau is in the spectral domain).
+                          # `causal_fno4d*` and `loglo_tau_eta` use only the first
+                          # three: tau leaves the spectral domain entirely, so the
+                          # 4th entry is inert for them.  It is kept so you can
+                          # switch model_type without editing this key -- which is
+                          # what an fno-vs-LOGLO A/B needs, since two separate mode
+                          # keys could drift apart and silently decontrol it.
+                          # A 3-entry list gives a bit-identical causal/loglo model,
+                          # but note FNO ACCEPTS three entries and silently becomes a
+                          # 3D operator, so do not drop the 4th if you may switch back.
 #causal_fno4d:            # extra kwargs for the causal variants
 #  n_layers: 7
 #  tau_max: 12.4          # causal_fno4d_tau_eta only
 #  eta_max: 4.0
+
+# LOGLO trunk: global (truncated modes) + local (ALL modes per spatial patch) +
+# high-frequency branches, applied per tau slice.  T is a pure batch axis, so it
+# is Markovian by default and safe under any windowing mode.
+#
+# n_modes_spatial defaults to the first three entries of `n_modes` above, which
+# already resolves the same eta band as the 4D fno: rfftn halves the LAST axis
+# (tau in 4D, eta here), but that removes the REDUNDANT half of a real spectrum,
+# so n_modes = n means |k| <= n//2 on every axis.  Measured: 4D (32,32,16,16)
+# and 3D (32,32,16) both retain |k_eta| <= 8.  PLAN_LogLo_CNO.md §3.5 prescribes
+# (32,32,31) to "match"; that retains |k_eta| <= 15 -- nearly double.  See
+# PLAN_LogLo_CNO_deviations.md.
+#
+# patch_size must divide the grid exactly, AFTER any downsample.spatial_factor.
+#loglo_tau_eta:
+#  patch_size: [16, 16, 8]
+#  n_layers: 7
+#  causal: false          # true restores the dilated causal temporal conv.
+#                         # REFUSED with a window of 1 (mode: pair): the conv
+#                         # would see only left padding and degenerate to a
+#                         # pointwise channel map.  Same for model_type
+#                         # causal_fno4d*, which are always causal.
+#                         # (~3.7k params at C=16); default off is the Markovian
+#                         # design decision, and the flag keeps the 2x2 of
+#                         # PLAN_next_steps.md §4 answerable rather than assumed
+#  tau_max: 12.4
+#  eta_max: 4.0
+#  hfp_noise_alpha: 0.025
+#  use_checkpoint: false
+#  n_modes_spatial: [32, 32, 16]   # explicit override of the n_modes[:3] default
 
 # --- training --------------------------------------------------------------
 n_epochs: 1

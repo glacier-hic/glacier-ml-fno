@@ -118,9 +118,11 @@ passed via `--config`).
 | `batch_size` | `1` | events per mini-batch |
 | `train_ratio` | `0.8` | fraction of events used for training |
 | `hidden_channels` | `16` | FNO channel width |
-| `n_modes` | `[32,32,16,16]` | Fourier modes per spatial/time dimension `[x, y, η, τ]`; for `causal_fno4d*` only the first 3 entries are used |
-| `model_type` | `fno` | architecture: `fno` (default) \| `causal_fno4d` \| `causal_fno4d_tau_eta` — see [Causal FNO](#causal-fno--causalfno4d--causalfno4dtaueta) in README.md |
+| `n_modes` | `[32,32,16,16]` | Fourier modes per spatial/time dimension `[x, y, η, τ]`. One key shared by every `model_type`: `fno` uses all four, `causal_fno4d*` and `loglo_tau_eta` only the first three (τ leaves the spectral domain, so the 4th is inert for them). Keeping the 4th lets you switch `model_type` without editing this key — what keeps an `fno`-vs-LOGLO A/B controlled. A 3-entry list builds an identical causal/LOGLO model, but `FNO` accepts three entries and silently becomes a 3D operator, so don't drop it if you may switch back |
+| `model_type` | `fno` | architecture: `fno` (default) \| `causal_fno4d` \| `causal_fno4d_tau_eta` \| `loglo_tau_eta` — see [Causal FNO](#causal-fno--causalfno4d--causalfno4dtaueta) and [LOGLO trunk](#loglo-trunk--loglotaueta) in README.md |
 | `causal_fno4d` | _(map)_ | extra kwargs for `CausalFNO4D` / `CausalFNO4DTauEta` when `model_type` is `causal_fno4d*`; see config.yaml comments for available keys |
+| `loglo_tau_eta` | _(map)_ | extra kwargs for `LogLoTauEta` (`patch_size`, `n_layers`, `causal`, `n_modes_spatial`, …). `n_modes_spatial` defaults to the first three entries of `n_modes`, which already resolves the same η band as the 4D `fno` — the rfft halving removes redundancy, not resolution |
+| `windowing` | _(map)_ | how `x`/`y` are cut from each event: `mode` (`trajectory` default \| `autoregressive` \| `window` \| `pair`), `window`, `start`, `loss_positions`. Every mode but `trajectory` is rejected for τ-mixing model types, which could read the target out of their own input. **It also decides which operator is learned and how the model can be deployed — see below** |
 | `lr` | `8e-3` | AdamW learning rate |
 | `weight_decay` | `1e-4` | AdamW weight decay |
 | `test_batch_sizes` | `[10]` | eval batch size per test resolution |
@@ -210,6 +212,42 @@ operate only on feature 0 (energy density `ed`); velocity channels are passed
 through unchanged.
 
 ---
+
+### Windowing: which operator you are training
+
+`windowing:` changes no shapes and no weights — `trajectory` and `autoregressive`
+produce identical `x`/`y` tensors — but it changes what the model learns:
+
+* **`trajectory`** (default): every input slice is `τ₀`, so the model learns the
+  one-shot map `f(u₀, τ_k)`. Deploy with
+  `run_inference(windowing={'mode': 'trajectory'})`. **Cannot be rolled out** —
+  it has only ever seen a constant input field.
+* **`autoregressive` / `window` / `pair`**: input position `k` holds the real
+  state `u_k`, so the model learns the one-step operator `u_k → u_{k+1}`. Deploy
+  with `rollout.rollout_from_ic`, which needs only `u₀`. **Cannot do the one-shot
+  jump.**
+
+**The model cannot detect a mode mismatch.** No layer, parameter or code path in
+it depends on the windowing mode; the shapes are identical, so feeding a
+trajectory-trained model an autoregressive batch runs cleanly and returns numbers
+for a task it never learned. Every guard is therefore external —
+`validate_windowing` at config load, `verify_embedding_grid` at model build, and
+`evaluate.py`'s mode mapping at eval.
+
+Training is teacher-forced in every mode — the inputs always come from ground
+truth, never from the model's own output. Deployment of a one-step operator is
+not, and that mismatch is the exposure bias; `rollout_gap` measures it. Nothing
+in `PLAN_iterative_rollout.md` §8 E (input noise, pushforward, unrolled training)
+is implemented yet, so that gap is currently measured, not reduced.
+
+`teacher_forced` and `run_inference(…'autoregressive')` require the *true*
+trajectory as input and are diagnostics only — they cannot run in a simulation.
+
+`windowing.per_sample_start: true` (Tier 2) makes `(event, start)` the index
+space so an epoch covers every window rather than one per batch, and
+`windowing.skip_freezeout` (default true) drops windows whose target is
+freeze-out padding. Full detail, with the LOGLO settings and worked recipes, in
+[`README_Iter_LogLo.md`](README_Iter_LogLo.md).
 
 ## Model
 

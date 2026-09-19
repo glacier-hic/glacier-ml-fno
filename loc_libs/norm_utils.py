@@ -49,6 +49,39 @@ _VALID = frozenset({
 })
 
 
+def accumulate_chunked(arr, n_events, xyslice, etaslice, tauslice,
+                       accumulate, chunk_size: int = 64):
+    """Chunked mean of a per-event contribution over ``arr``'s first *n_events*.
+
+    Reads *chunk_size* events at a time via ``arr[start:stop]`` and applies the
+    spatial slices, so peak RAM is one chunk rather than the whole split — the
+    same loop ``Normalizer.fit_lazy`` needs and the one the offline eta-profile
+    pre-check reuses with a different *accumulate*.
+
+    Parameters
+    ----------
+    arr : lazy array-like
+        Indexable as ``arr[start:stop]`` returning
+        ``(n, n_features, nx, ny, neta, ntau)``.
+    n_events : int
+        Number of leading events to read (e.g. the train split size).
+    accumulate : callable
+        ``chunk -> ndarray``.  Must return a **sum** over the chunk's events, not
+        a mean — this function divides by the total event count once at the end.
+        ``Normalizer._ref_accumulate`` is the reference implementation.
+    """
+    if n_events <= 0:
+        raise ValueError(f'n_events must be positive, got {n_events}')
+    acc, total = None, 0
+    for start in range(0, n_events, chunk_size):
+        stop  = min(start + chunk_size, n_events)
+        chunk = arr[start:stop][:, :, xyslice, xyslice, etaslice, tauslice]
+        contrib = accumulate(chunk)
+        acc = contrib if acc is None else acc + contrib
+        total += stop - start
+    return acc / total
+
+
 class Normalizer:
     """Stateful normalizer; holds grid params and (optionally) a data-driven ref."""
 
@@ -67,6 +100,63 @@ class Normalizer:
     # forward passes
     # ------------------------------------------------------------------
 
+    # ------------------------------------------------------------------
+    # data-driven reference: one accumulate/finalize pair, three call sites
+    # ------------------------------------------------------------------
+    # Previously the per-(eta, tau) reference math was written out twice — inline
+    # in fit_lazy and again via NormFn3d.compute_ref_* in fit_transform — so a new
+    # data-driven normalizer had to be added in both places, and the offline
+    # eta-profile pre-check had nowhere to hook in.  These three helpers are the
+    # extension point the module's own FUTURE REFACTOR note specified; the math is
+    # unchanged, and ``ref`` is bit-identical to what NormFn3d.compute_ref_*
+    # produces on the same events.
+
+    #: names whose ``ref`` is fitted from data rather than derived analytically
+    _REF_FITTED = ('etau75_eta_3d', 'etau75_eta_shape_3d')
+
+    def _ref_needs_fit(self) -> bool:
+        """True when ``self.ref`` has to be accumulated from training events."""
+        return self.name in self._REF_FITTED
+
+    def _ref_per_event(self, chunk: np.ndarray) -> np.ndarray:
+        """The per-event ``(n, neta, ntau)`` profile the reference averages.
+
+        ``max_{x,y}(ed^0.75 * tau)`` for each event separately.  Split out from
+        ``_ref_accumulate`` because the offline eta-profile pre-check needs the
+        events *before* they are averaged away — event-to-event spread in this
+        profile is exactly what a learned per-event envelope would buy over the
+        dataset-averaged table.
+
+        Parameters
+        ----------
+        chunk : (n_events, n_features, nx, ny, neta, ntau)
+        """
+        nT  = chunk.shape[-1]
+        tau = (np.arange(nT) * self.dtau + self.tau_min).reshape(1, 1, 1, 1, nT)
+        ed_scaled = chunk[:, 0] ** 0.75 * tau       # (n, nx, ny, neta, ntau)
+        return ed_scaled.max(axis=(1, 2))           # (n, neta, ntau)
+
+    def _ref_accumulate(self, chunk: np.ndarray) -> np.ndarray:
+        """Per-chunk contribution to the raw reference: a ``(neta, ntau)`` **sum**
+        over the chunk's events of the spatial maximum of ``ed^0.75 * tau``.
+
+        Summing (not averaging) is what makes the chunked and whole-array paths
+        agree exactly — the caller divides by the total event count once.
+        """
+        return self._ref_per_event(chunk).sum(axis=0)
+
+    def _ref_finalize(self, raw_ref: np.ndarray, eps: float = 1e-6) -> None:
+        """Turn the accumulated mean into ``self.ref`` — one dispatch for all
+        data-driven variants."""
+        raw_ref = np.maximum(raw_ref, eps)
+        if self.name == 'etau75_eta_3d':
+            self.ref = raw_ref
+        elif self.name == 'etau75_eta_shape_3d':
+            ref_peak = raw_ref.max(axis=0, keepdims=True)           # (1, ntau)
+            self.ref = np.maximum(raw_ref / np.maximum(ref_peak, eps), eps)
+        else:
+            raise AssertionError(f'_ref_finalize called for {self.name!r}')
+
     def fit_lazy(self, arr, n_train: int,
                  xyslice, etaslice, tauslice,
                  chunk_size: int = 64,
@@ -80,74 +170,13 @@ class Normalizer:
 
         Only sets self.ref — does not return a normalised array.
         No-op for analytic normalizers that carry no ref.
-
-        # -----------------------------------------------------------------------
-        # FUTURE REFACTOR — if a new data-driven normalizer is added, the
-        # accumulation logic below and the dispatch in fit_transform will both
-        # need updating (DRY violation).  The fix is to replace the inline math
-        # with three private helpers shared by both methods:
-        #
-        #   def _ref_needs_fit(self) -> bool:
-        #       return self.name in ('etau75_eta_3d', 'etau75_eta_shape_3d', ...)
-        #
-        #   def _ref_accumulate(self, chunk: np.ndarray) -> np.ndarray:
-        #       # per-chunk contribution: (neta', ntau') sum
-        #       nT  = chunk.shape[-1]
-        #       tau = (np.arange(nT) * self.dtau + self.tau_min).reshape(1, 1, 1, 1, nT)
-        #       if self.name in ('etau75_eta_3d', 'etau75_eta_shape_3d'):
-        #           return (chunk[:, 0] ** 0.75 * tau).max(axis=(1, 2)).sum(axis=0)
-        #       # elif self.name == 'new_norm': ...
-        #
-        #   def _ref_finalize(self, raw_ref: np.ndarray, eps: float = 1e-6) -> None:
-        #       # convert raw mean → self.ref; one dispatch point for all variants
-        #       raw_ref = np.maximum(raw_ref, eps)
-        #       if self.name == 'etau75_eta_3d':
-        #           self.ref = raw_ref
-        #       elif self.name == 'etau75_eta_shape_3d':
-        #           ref_peak  = raw_ref.max(axis=0, keepdims=True)
-        #           self.ref  = np.maximum(raw_ref / np.maximum(ref_peak, eps), eps)
-        #       # elif self.name == 'new_norm': ...
-        #
-        # fit_lazy then becomes a generic loop:
-        #   acc, total = None, 0
-        #   for start in range(0, n_train, chunk_size):
-        #       stop  = min(start + chunk_size, n_train)
-        #       chunk = arr[start:stop][:, :, xyslice, xyslice, etaslice, tauslice]
-        #       contrib = self._ref_accumulate(chunk)
-        #       acc = contrib if acc is None else acc + contrib
-        #       total += stop - start
-        #   self._ref_finalize(acc / total)
-        #
-        # fit_transform calls the same helpers on the full batch as one chunk:
-        #   if self._ref_needs_fit():
-        #       self._ref_finalize(self._ref_accumulate(data) / len(data))
-        #
-        # Adding a new data-driven normalizer then only touches _ref_needs_fit,
-        # _ref_accumulate, _ref_finalize — fit_lazy and fit_transform are unchanged.
-        # -----------------------------------------------------------------------
         """
-        if self.name not in ('etau75_eta_3d', 'etau75_eta_shape_3d'):
+        if not self._ref_needs_fit():
             return
-
-        acc   = None
-        total = 0
-        for start in range(0, n_train, chunk_size):
-            stop  = min(start + chunk_size, n_train)
-            chunk = arr[start:stop][:, :, xyslice, xyslice, etaslice, tauslice]
-            # chunk: (chunk_n, nF, nx', ny', neta', ntau')
-            nT  = chunk.shape[-1]
-            tau = (np.arange(nT) * self.dtau + self.tau_min).reshape(1, 1, 1, 1, nT)
-            ed_scaled  = chunk[:, 0] ** 0.75 * tau       # (chunk_n, nx', ny', neta', ntau')
-            chunk_sum  = ed_scaled.max(axis=(1, 2)).sum(axis=0)  # (neta', ntau')
-            acc    = chunk_sum if acc is None else acc + chunk_sum
-            total += stop - start
-
-        raw_ref = np.maximum(acc / total, eps)
-        if self.name == 'etau75_eta_3d':
-            self.ref = raw_ref
-        else:  # etau75_eta_shape_3d
-            ref_peak = raw_ref.max(axis=0, keepdims=True)          # (1, ntau')
-            self.ref = np.maximum(raw_ref / np.maximum(ref_peak, eps), eps)
+        self._ref_finalize(
+            accumulate_chunked(arr, n_train, xyslice, etaslice, tauslice,
+                               self._ref_accumulate, chunk_size=chunk_size),
+            eps=eps)
 
     def fit_transform(self, data: np.ndarray) -> np.ndarray:
         """Normalise *training* data.  Computes and stores ref for data-driven norms."""
@@ -156,11 +185,11 @@ class Normalizer:
         if self.name == 'etau75_3d':
             return NormFn3d.etau75_3d(data, self.tau_min, self.dtau)
         if self.name == 'etau75_eta_3d':
-            self.ref = NormFn3d.compute_ref_etau75_eta(data, self.tau_min, self.dtau)
+            self._ref_finalize(self._ref_accumulate(data) / len(data))
             out, _   = NormFn3d.etau75_eta_3d(data, self.tau_min, self.dtau, ref=self.ref)
             return out
         if self.name == 'etau75_eta_shape_3d':
-            self.ref = NormFn3d.compute_ref_etau75_eta_shape(data, self.tau_min, self.dtau)
+            self._ref_finalize(self._ref_accumulate(data) / len(data))
             out, _   = NormFn3d.etau75_eta_shape_3d(data, self.tau_min, self.dtau, shape_ref=self.ref)
             return out
         if self.name == 'cosh_etau75_3d':
@@ -291,6 +320,66 @@ class Normalizer:
 # ------------------------------------------------------------------
 # factory
 # ------------------------------------------------------------------
+
+def shifted_normalizer(normalizer, tau_index: int, n_tau: int = None):
+    """A Normalizer whose tau index 0 is *tau_index* of the original.
+
+    Every normalizer here indexes its per-tau factors **positionally** — the tau
+    grid is rebuilt as ``arange(nT)*dtau + tau_min`` on whatever array it is
+    handed.  So transforming a segment that starts partway through a trajectory
+    treats its first slice as tau_0 and is silently wrong: measured 12-18% off at
+    tau indices 5-15 for ``etau75_3d`` and ``cosh_etau75_3d``, growing with the
+    index.  This is the hazard PLAN_iterative_rollout.md §9 names as "single-slice
+    inverse must never be silently wrong".
+
+    Shifting ``tau_min`` by ``tau_index * dtau`` makes the rebuilt grid land on
+    the right physical times, and slicing ``ref`` realigns the data-driven table.
+    Verified exact (transform and inverse) against the full-trajectory result for
+    ``etau75_3d``, ``cosh_etau75_3d`` and ``etau75_eta_3d``.
+
+    Parameters
+    ----------
+    normalizer : Normalizer | None
+        ``None`` or ``name == 'none'`` is returned unchanged.
+    tau_index : int
+        Index, in the original grid, of the segment's first slice.
+    n_tau : int | None
+        Length of the segment.  Required to bound-check a data-driven ``ref``;
+        without it the ref is sliced to the end of the table.
+
+    Returns
+    -------
+    Normalizer starting at ``tau_index``.  ``tau_index == 0`` returns an
+    equivalent copy, so callers need no special case.
+    """
+    if normalizer is None or getattr(normalizer, 'name', 'none') == 'none':
+        return normalizer
+    tau_index = int(tau_index)
+    if tau_index < 0:
+        raise ValueError(f'tau_index must be >= 0, got {tau_index}')
+
+    grid = {'tau_min': normalizer.tau_min + tau_index * normalizer.dtau,
+            'dtau': normalizer.dtau}
+    if normalizer.eta_min is not None:
+        grid['eta_min'] = normalizer.eta_min
+    if normalizer.deta is not None:
+        grid['deta'] = normalizer.deta
+
+    out = Normalizer(normalizer.name, grid, {'alpha': normalizer.alpha})
+    if normalizer.ref is not None:
+        n_ref = normalizer.ref.shape[-1]
+        stop = n_ref if n_tau is None else tau_index + int(n_tau)
+        if tau_index >= n_ref or stop > n_ref:
+            # The tau-extrapolation guard of §9: a data-driven ref is a TABLE, so
+            # stepping past its last column must raise rather than clamp or wrap.
+            raise ValueError(
+                f"normalizer '{normalizer.name}' has a reference table covering "
+                f'{n_ref} tau bins; a segment at tau_index={tau_index} of length '
+                f'{n_tau} would need bin {stop - 1}.  Refit the reference over the '
+                f'full tau range, or stop the rollout at bin {n_ref - 1}.')
+        out.ref = normalizer.ref[:, tau_index:stop]
+    return out
+
 
 def build_normalizer(norm_cfg, grid_params: dict) -> Normalizer:
     """Create a Normalizer from a YAML config dict and data grid params.

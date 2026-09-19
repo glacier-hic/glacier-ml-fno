@@ -88,12 +88,13 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'loc_libs'))
 sys.path.insert(0, str(Path(__file__).parent))      # for the local _model helper
 from memory_utils import calculate_model_memory, reset_peak_memory, log_peak_memory
 from training_utils import (RunLog, patch_trainer_logging, patch_trainer_checkpoint,
-                            save_last_checkpoint, load_last_checkpoint)
+                            save_last_checkpoint, load_last_checkpoint,
+                            LastPositionLoss, verify_embedding_grid)
 from parse_training_log import TrainingHistory
 from norm_utils import build_normalizer, Normalizer
 from downsample import parse_downsample_cfg, downsampled_grid_params
-from data import build_source, build_dataloaders
-from _model import build_model
+from data import build_source, build_dataloaders, validate_windowing
+from _model import build_model, tau_grid_origin
 
 # ---------------------------------------------------------------------------
 # GCS imports
@@ -153,6 +154,14 @@ norm_cfg          = cfg.get('normalization', {'name': 'none'})
 norm_chunk_size   = cfg.get('norm_chunk_size', 64)
 model_type        = cfg.get('model_type', 'fno')
 causal_cfg        = cfg.get('causal_fno4d', {})
+loglo_cfg         = cfg.get('loglo_tau_eta', {})
+
+# Windowing must match the run being resumed — a different mode shifts the tau
+# grid by one dtau and the embedding then reads coordinates the weights never
+# saw.  Validated here and cross-checked against embedding_grid.json below.
+windowing         = cfg.get('windowing')
+validate_windowing(windowing, model_type,
+                   loglo_cfg if model_type == 'loglo_tau_eta' else causal_cfg)
 
 downsample_cfg  = cfg.get('downsample')
 loader_cfg      = cfg.get('loader', {}) or {}
@@ -238,6 +247,7 @@ log(f'train_ratio:         {train_ratio}')
 log(f'model_dir:           {model_dir}')
 log(f'normalization:       {norm_cfg}')
 log(f'model_type:          {model_type}')
+log(f'windowing:           {windowing if windowing else "trajectory (default)"}')
 log(f'resume_model_source: {resume_model_source}')
 log(f'resume_model_dir:    {_resume_model_dir_raw}')
 log(f'checkpoint_type:     {checkpoint_type}')
@@ -320,7 +330,10 @@ train_loader, test_loaders, normalizer = build_dataloaders(
     backend='torch', batch_size=batch_size, test_batch_sizes=test_batch_sizes,
     num_workers=num_workers, prefetch_factor=prefetch_factor,
     downsample_cfg=downsample_cfg, locality_block=locality_block,
-    norm_chunk_size=norm_chunk_size, normalizer=normalizer)
+    norm_chunk_size=norm_chunk_size, normalizer=normalizer, windowing=windowing)
+
+win = train_loader.collate_fn.win
+log(f'windowing resolved: {win}')
 
 log(f'normalizer: {normalizer}')
 # Re-save so model_dir stays in sync with the resumed weights.
@@ -340,7 +353,21 @@ gc.collect()
 model = build_model(
     model_type, n_modes=n_modes, hidden_channels=hidden_channels, device=device,
     sample_x_shape=_sample_x_shape, grid_params=grid_params_eff,
-    causal_cfg=causal_cfg, model_dir=model_dir, save_embedding=False, log=log)
+    causal_cfg=causal_cfg, loglo_cfg=loglo_cfg,
+    model_dir=model_dir, save_embedding=False, log=log,
+    windowing_mode=win['mode'])
+
+if model_type in ('causal_fno4d_tau_eta', 'loglo_tau_eta'):
+    # Same candidate order as normalizer.npz above: train.py writes both to
+    # model_dir, so a periodic checkpoint subdirectory will not hold the grid.
+    _grid_dir = next((d for d in (ckpt_dir, Path(_resume_model_dir_raw), Path(model_dir))
+                      if (d / 'embedding_grid.json').exists()), ckpt_dir)
+    verify_embedding_grid(
+        _grid_dir, windowing_mode=win['mode'],
+        tau_origin=tau_grid_origin(grid_params_eff['tau_min'],
+                                   grid_params_eff['dtau'], win['mode']),
+        dtau=grid_params_eff['dtau'], eta_min=grid_params_eff['eta_min'],
+        deta=grid_params_eff['deta'], log=log)
 
 memory_usage = calculate_model_memory(model)
 log(f'Model memory usage: {memory_usage:.2f} MB')
@@ -355,6 +382,11 @@ l2loss = LpLoss(d=4, p=2)
 h1loss = H1Loss(d=4)
 train_loss  = h1loss
 eval_losses = {'h1': h1loss, 'l2': l2loss}
+
+if win['loss_positions'] == 'last':
+    train_loss  = LastPositionLoss(train_loss)
+    eval_losses = {k: LastPositionLoss(v) for k, v in eval_losses.items()}
+    log('loss positions: last only — losses wrapped in LastPositionLoss')
 
 trainer = Trainer(model=model, n_epochs=total_epochs,
                   device=device,

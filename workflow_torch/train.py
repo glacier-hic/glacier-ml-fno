@@ -21,7 +21,7 @@
 # Config keys that select the execution mode:
 #   data_source : local | gcs_download | gcs_stream
 #       gcs_stream is ROOT-only (uproot streams gs://; h5py needs local paths).
-#   model_type  : fno | causal_fno4d | causal_fno4d_tau_eta
+#   model_type  : fno | causal_fno4d | causal_fno4d_tau_eta | loglo_tau_eta
 #
 # See config.yaml (HDF5) and config_root.yaml (ROOT) for the full key list.
 # ---------------------------------------------------------------------------
@@ -75,10 +75,11 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'loc_libs'))
 sys.path.insert(0, str(Path(__file__).parent))      # for the local _model helper
 from memory_utils import calculate_model_memory, reset_peak_memory, log_peak_memory
 from training_utils import (RunLog, patch_trainer_logging, patch_trainer_checkpoint,
+                            LastPositionLoss,
                             save_last_checkpoint)
 from parse_training_log import TrainingHistory
 from downsample import parse_downsample_cfg, downsampled_grid_params
-from data import build_source, build_dataloaders
+from data import build_source, build_dataloaders, validate_windowing
 from _model import build_model
 
 # ---------------------------------------------------------------------------
@@ -133,8 +134,17 @@ eval_interval   = cfg.get('eval_interval', 2)
 save_last       = cfg.get('save_last', True)
 norm_cfg        = cfg.get('normalization', {'name': 'none'})
 norm_chunk_size = cfg.get('norm_chunk_size', 64)
-model_type      = cfg.get('model_type', 'fno')      # fno | causal_fno4d | causal_fno4d_tau_eta
+model_type      = cfg.get('model_type', 'fno')      # fno | causal_fno4d | causal_fno4d_tau_eta | loglo_tau_eta
 causal_cfg      = cfg.get('causal_fno4d', {})       # extra kwargs for CausalFNO4D variants
+loglo_cfg       = cfg.get('loglo_tau_eta', {})      # extra kwargs for LogLoTauEta
+
+# windowing (PLAN_iterative_rollout.md §8 B', Tier 1).  Absent / null keeps the
+# `trajectory` default, i.e. exactly the previous behaviour.  Validated here,
+# before anything is read: an autoregressive window under a tau-mixing model
+# leaks silently, so it must fail at config time, not after an epoch of ~0 loss.
+windowing       = cfg.get('windowing')
+validate_windowing(windowing, model_type,
+                   loglo_cfg if model_type == 'loglo_tau_eta' else causal_cfg)
 
 # loader / downsample (DATA_PIPELINE_PLAN.md §11–§12)
 downsample_cfg  = cfg.get('downsample')
@@ -232,8 +242,11 @@ log(f'eval_interval:    {eval_interval}')
 log(f'model_dir:        {model_dir}')
 log(f'normalization:    {norm_cfg}')
 log(f'model_type:       {model_type}')
-if model_type != 'fno':
+log(f'windowing:        {windowing if windowing else "trajectory (default)"}')
+if model_type.startswith('causal'):
     log(f'causal_fno4d cfg: {causal_cfg}')
+if model_type == 'loglo_tau_eta':
+    log(f'loglo_tau_eta cfg: {loglo_cfg}')
 if gcs_output_prefix:
     log(f'gcs_output_prefix: {gcs_output_prefix}')
 
@@ -278,7 +291,11 @@ train_loader, test_loaders, normalizer = build_dataloaders(
     backend='torch', batch_size=batch_size, test_batch_sizes=test_batch_sizes,
     num_workers=num_workers, prefetch_factor=prefetch_factor,
     downsample_cfg=downsample_cfg, locality_block=locality_block,
-    norm_chunk_size=norm_chunk_size)
+    norm_chunk_size=norm_chunk_size, windowing=windowing)
+
+# Presets resolve to one parameterized window; log what was actually built.
+win = train_loader.collate_fn.win
+log(f'windowing resolved: {win}')
 
 log(f'normalizer:      {normalizer}')
 if normalizer.ref is not None:
@@ -290,7 +307,10 @@ log(f'normalizer  →  {normalizer_path}')
 
 test_resolutions = list(test_loaders.keys())
 _sample = next(iter(train_loader))
-_sample_x_shape = tuple(_sample['x'].shape)        # (B, C, nx, ny, neta, T-1)
+# (B, C, nx, ny, neta, W) — W is T-1 under `trajectory`/`autoregressive` and the
+# configured window otherwise, so the tau embedding must read it from the sample
+# rather than assume T-1.
+_sample_x_shape = tuple(_sample['x'].shape)
 log(f'batch x shape: {_sample_x_shape}  y shape: {tuple(_sample["y"].shape)}')
 del _sample
 gc.collect()
@@ -301,7 +321,9 @@ gc.collect()
 model = build_model(
     model_type, n_modes=n_modes, hidden_channels=hidden_channels, device=device,
     sample_x_shape=_sample_x_shape, grid_params=grid_params_eff,
-    causal_cfg=causal_cfg, model_dir=model_dir, save_embedding=True, log=log)
+    causal_cfg=causal_cfg, loglo_cfg=loglo_cfg,
+    model_dir=model_dir, save_embedding=True, log=log,
+    windowing_mode=win['mode'])
 
 memory_usage = calculate_model_memory(model)
 log(f'Model memory usage: {memory_usage:.2f} MB')
@@ -316,6 +338,12 @@ l2loss = LpLoss(d=4, p=2)
 h1loss = H1Loss(d=4)
 train_loss  = h1loss
 eval_losses = {'h1': h1loss, 'l2': l2loss}
+
+if win['loss_positions'] == 'last':
+    # The collate emits one target slice; the model still returns all W.
+    train_loss  = LastPositionLoss(train_loss)
+    eval_losses = {k: LastPositionLoss(v) for k, v in eval_losses.items()}
+    log('loss positions: last only — losses wrapped in LastPositionLoss')
 
 trainer = Trainer(model=model, n_epochs=n_epochs,
                   device=device,

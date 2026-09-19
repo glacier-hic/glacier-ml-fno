@@ -69,6 +69,14 @@ class SpectralConvND(nn.Module):
     enforce_hermitian_symmetry : bool
         Zero the imaginary parts of DC and Nyquist before irfft to avoid
         line artifacts (matches PyTorch version, default True).
+    init_std : {"mlx", "torch"} or float
+        Weight-initialisation scale. ``"mlx"`` (default) keeps this package's
+        historical ``sqrt(2/fan_in)`` with a zero bias. ``"torch"`` reproduces
+        neuralop's ``sqrt(2/(in+out))`` split across real/imag, plus the random
+        bias torch uses — ~48x larger at production shapes, and what a
+        from-scratch MLX run should use if it is to be compared with a
+        from-scratch torch run. Irrelevant when weights are loaded from a
+        checkpoint.
     """
 
     def __init__(
@@ -79,6 +87,7 @@ class SpectralConvND(nn.Module):
         bias: bool = True,
         fft_norm: str = "forward",
         enforce_hermitian_symmetry: bool = True,
+        init_std="mlx",
     ):
         super().__init__()
         self.in_channels = in_channels
@@ -94,14 +103,33 @@ class SpectralConvND(nn.Module):
 
         # Real and imaginary parts stored separately as float32 (optimizer-friendly)
         weight_shape = [in_channels, out_channels] + n_modes
-        fan_in = in_channels * math.prod(n_modes)
-        init_std = math.sqrt(2.0 / fan_in)
-        self.weight_r = mx.random.normal(weight_shape) * init_std
-        self.weight_i = mx.random.normal(weight_shape) * init_std
+        if init_std == "mlx":
+            # Historical neuralop_mlx default. Kept so existing FNO checkpoints and
+            # tests do not move.
+            std = math.sqrt(2.0 / (in_channels * math.prod(n_modes)))
+            bias_std = 0.0
+        elif init_std == "torch":
+            # Match neuralop/layers/spectral_convolution.py:334, whose
+            # init_std = sqrt(2 / (in + out)) is applied to a *complex* tensor by
+            # tltorch's normal_, which puts std/sqrt(2) into each of real and imag.
+            # The "mlx" default is ~48x smaller at production shapes, which makes a
+            # from-scratch MLX run look merely "slower to converge".
+            base = math.sqrt(2.0 / (in_channels + out_channels))
+            std = base / math.sqrt(2.0)
+            bias_std = base
+        else:
+            std = float(init_std)
+            bias_std = 0.0
+        self.init_std = init_std
+        self.weight_r = mx.random.normal(weight_shape) * std
+        self.weight_i = mx.random.normal(weight_shape) * std
 
         if bias:
             bias_shape = [1, out_channels] + [1] * self.order
-            self.bias = mx.zeros(bias_shape)
+            # torch inits the spectral bias to init_std * randn, not zeros
+            # (spectral_convolution.py:377-379).
+            self.bias = (mx.random.normal(bias_shape) * bias_std
+                         if bias_std else mx.zeros(bias_shape))
         else:
             self.bias = None
 
