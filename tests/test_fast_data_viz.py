@@ -368,3 +368,54 @@ def test_slice_log_applies_to_both_heatmaps(sample):
         fig = br.plot_slice(event=0, itau=1, ieta=2, log=True, quiver=False)
         assert sum(isinstance(n, LogNorm) for n in _norms(fig)) >= 2
         plt.close(fig)
+
+
+# ------------------------------------------------------------------ the notebook itself
+
+NOTEBOOK = os.path.join(os.path.dirname(__file__), "..", "workflow_fastdata",
+                        "explore_fastdata.ipynb")
+
+
+def _nb():
+    import json
+    if not os.path.exists(NOTEBOOK):
+        pytest.skip("explore_fastdata.ipynb not present")
+    with open(NOTEBOOK) as fh:
+        return json.load(fh)
+
+
+def _code_cells(nb):
+    return ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
+
+
+def test_notebook_never_calls_plt_show():
+    """`plt.show()` inside an ipywidgets callback is what drew every figure three times.
+
+    ipywidgets runs `show_inline_matplotlib_plots()` after the callback AND before the next
+    update, so a figure left open in pyplot's registry is drawn by each of those as well as by
+    `plt.show()` itself.  The notebook displays and then closes instead, which makes all three
+    no-ops.  Classic Jupyter happens to hide the bug; VS Code does not.
+    """
+    for src in _code_cells(_nb()):
+        body = "\n".join(l for l in src.splitlines() if not l.strip().startswith("#"))
+        body = body.replace('"""', "\x00").split("\x00")           # drop docstrings
+        code = "".join(body[::2])
+        assert "plt.show()" not in code, f"plt.show() in:\n{src}"
+
+
+def test_notebook_closes_every_figure_it_draws():
+    cells = _code_cells(_nb())
+    assert any("def render(fig)" in c and "plt.close(fig)" in c for c in cells), \
+        "the notebook must define a render() helper that closes the figure it displays"
+    for src in cells:
+        for call in ("plot_slice(", "plot_evolution(", "plot_initial_state(", "plot_mach("):
+            if call in src:
+                assert "render(" in src, f"{call} not routed through render() in:\n{src}"
+
+
+def test_notebook_is_committed_without_outputs():
+    """Outputs make the diff unreadable and can carry a multi-MB PNG per figure."""
+    nb = _nb()
+    for c in nb["cells"]:
+        assert not c.get("outputs"), "notebook committed with outputs"
+        assert c.get("execution_count") is None

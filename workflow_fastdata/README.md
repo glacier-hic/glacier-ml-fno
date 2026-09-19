@@ -44,7 +44,15 @@ jupyter lab explore_fastdata.ipynb
 ```
 
 Sliders for **event**, **η slice** and **τ frame**, a channel picker, and a toggle between the
-evolution and the jet source it carries. The same plots are available from a script:
+evolution and the jet source it carries.
+
+If you add a cell, draw through the notebook's `render(fig)` helper rather than `plt.show()`.
+ipywidgets runs `show_inline_matplotlib_plots()` both after a callback and before the next
+update, so a figure left open in pyplot's registry is drawn by each of those *as well as* by
+`plt.show()` — three copies in VS Code. `render` displays once and closes, which makes the other
+two no-ops. Classic Jupyter hides the bug, because there `plt.show()` closes the figure itself.
+
+The same plots are available from a script:
 
 ```python
 from fast_data import viz
