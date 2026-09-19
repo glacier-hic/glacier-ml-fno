@@ -37,7 +37,13 @@ def q_to_fno_frame(q, pi, Pi, tau, grid, eos, prim=None):
     e = prim["e"]
     ux, uy = prim["u_x"], prim["u_y"]
     ueta = tau * prim["u_eta"]                 # contravariant u^eta -> orthonormal
-    utau = prim["u_tau"]                       # == sqrt(1 + ux^2 + uy^2 + ueta^2)
+    # Recompute utau from the spatial components rather than reusing prim["u_tau"], exactly as
+    # HydroinfoMUSIC.cpp:320 does.  They agree to round-off in normal cells, but when the Landau
+    # match hits its velocity cap (V_CAP) the cached u_tau is no longer consistent with the
+    # spatial parts, and the ut below can then collapse towards zero and hand back |v| >> 1.
+    # Rebuilding it makes the four-velocity internally consistent by construction, so
+    # ut >= |ueta|(cosh - |sinh|) > 0 and |v| <= 1 always.
+    utau = torch.sqrt(1.0 + ux * ux + uy * uy + ueta * ueta)
 
     eta = grid.eta.view(1, 1, 1, -1)           # (1,1,1,Z), broadcasting over (B,X,Y,Z)
     ch, sh = torch.cosh(eta), torch.sinh(eta)
@@ -48,15 +54,27 @@ def q_to_fno_frame(q, pi, Pi, tau, grid, eos, prim=None):
 
 
 def freezeout_index(T_max_per_frame, T_fo=0.150):
-    """1 + the index of the last frame whose peak temperature is still >= T_fo (1 if never).
+    """`ntau_freezeout` in the FNO4d convention, measured on data/dAu_25ev_mb.h5.
 
-    Reproduces the relation measured on data/dAu_25ev_mb.h5, where for every event
-    `ntau_freezeout == (non-zero frames) + 1` and `tau_freezeout == tau_min + (n-1)*dtau`.
-    The reduction over cells is a MAX, not the central cell: a tilted Glauber fireball's hot spot
-    is not at the origin, and `ntau_freezeout` in the reference data is a whole-fireball lifetime.
+    Let `k_last` be the last frame whose peak temperature is still >= T_fo, so frames
+    0..k_last are alive.  The reference files satisfy, for all 25 events,
+
+        ntau_freezeout == (number of non-zero frames) + 1 == k_last + 2
+        tau_freezeout  == tau_min + (ntau_freezeout - 1) * dtau
+
+    i.e. `tau_freezeout` is the tau of the FIRST zeroed frame, and zeroing starts at index
+    `ntau_freezeout - 1`.  Clamped to the number of frames when the event never cools below
+    T_fo (then nothing is zeroed); 1 when it is already cold at tau0.
+
+    The reduction over cells is a MAX rather than the central cell: a tilted Glauber fireball's
+    hot spot is not at the origin, and `ntau_freezeout` in the reference data is a whole-fireball
+    lifetime.
     """
-    above = np.nonzero(np.asarray(T_max_per_frame) >= float(T_fo))[0]
-    return int(above[-1] + 1) if above.size else 1
+    T = np.asarray(T_max_per_frame)
+    above = np.nonzero(T >= float(T_fo))[0]
+    if not above.size:
+        return 1
+    return int(min(above[-1] + 2, len(T)))
 
 
 def zero_after_freezeout(arr, ntau_fo, *extra):
@@ -67,8 +85,16 @@ def zero_after_freezeout(arr, ntau_fo, *extra):
     loc_libs/data/dataset.py:live_tau_lengths reads, since that thresholds channel 0 rather than
     consulting `ntau_freezeout`.
     """
-    n = int(ntau_fo)
-    if n < arr.shape[-1]:
+    # Frames from ntau_fo - 1 onward are dead: ntau_freezeout counts the live frames plus the
+    # first dead one, which is the frame tau_freezeout points at.  When the event never cooled
+    # below T_fo within the window there IS no dead frame (ntau_fo was clamped to the frame
+    # count), and zeroing one would throw away good data -- so do nothing and let the caller
+    # warn that the tau range was too short.
+    T_frames = arr.shape[-1]
+    if int(ntau_fo) >= T_frames:
+        return arr
+    n = max(int(ntau_fo) - 1, 0)
+    if n < T_frames:
         arr[..., n:] = 0.0
         for a in extra:
             if a is not None:

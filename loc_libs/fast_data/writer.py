@@ -210,9 +210,11 @@ class FnoH5Writer:
                 vals = [d.get(k, np.nan) for d in self._diag]
                 if k in g:
                     del g[k]
+                # seeds are uint64 and overflow int64, which numpy would silently widen to float
+                dtype = np.uint64 if k.endswith("seed") else None
                 try:
-                    g.create_dataset(k, data=np.asarray(vals))
-                except (TypeError, ValueError):
+                    g.create_dataset(k, data=np.asarray(vals, dtype=dtype))
+                except (TypeError, ValueError, OverflowError):
                     g.create_dataset(k, data=np.asarray([str(v) for v in vals], dtype="S64"))
         n_written = int(self.f.attrs.get("nevents_written", 0))
         self.f.attrs["complete"] = bool(n_written >= self.nevents if complete is None else complete)

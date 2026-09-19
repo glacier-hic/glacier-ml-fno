@@ -1166,19 +1166,23 @@ def run_selftests(device="cpu", dtype=None):
     if dtype is None:
         dtype = torch.float32 if dev.type == "mps" else torch.float64
     dt = dtype
-    torch.set_default_dtype(dt)
-    results = {
-        "recovery": test_recovery_roundtrip(dev, dt),
-        "telescoping": test_telescoping(dev, dt),
-        "bjorken": test_bjorken_ideal(dev, dt),
-        "gubser_local": test_gubser_ideal(dev, dt, "local"),
-        "gubser_light": test_gubser_ideal(dev, dt, "light"),
-        "eta_sector": test_uniform_cartesian_flow(dev, dt),
-        "is_algebra": test_kinematics_uniform_flow(dev, dt),
-        "bjorken_is": test_bjorken_is(dev, dt),
-        "jet": test_jet_bookkeeping(dev, dt),
-        "wake": test_wake_linearity(dev, dt),
-    }
+    previous_default = torch.get_default_dtype()
+    torch.set_default_dtype(dt)          # restored in the finally below, so importing and
+    try:                                 # running this does not change global state for anyone else
+        results = {
+            "recovery": test_recovery_roundtrip(dev, dt),
+            "telescoping": test_telescoping(dev, dt),
+            "bjorken": test_bjorken_ideal(dev, dt),
+            "gubser_local": test_gubser_ideal(dev, dt, "local"),
+            "gubser_light": test_gubser_ideal(dev, dt, "light"),
+            "eta_sector": test_uniform_cartesian_flow(dev, dt),
+            "is_algebra": test_kinematics_uniform_flow(dev, dt),
+            "bjorken_is": test_bjorken_is(dev, dt),
+            "jet": test_jet_bookkeeping(dev, dt),
+            "wake": test_wake_linearity(dev, dt),
+        }
+    finally:
+        torch.set_default_dtype(previous_default)
     print("\n" + "  ".join(f"{k}:{'PASS' if v else 'FAIL'}" for k, v in results.items()))
     return all(results.values())
 

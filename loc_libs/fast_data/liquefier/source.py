@@ -200,7 +200,9 @@ class CausalLiquefierSource:
             "P_cart_requested": self.P_requested.copy(),
             "P_cart_injected": self.P_injected.copy(),
             "E_injected": float(self.P_injected[0]),
-            "in_grid_min": float(np.nanmin(self.in_grid)) if len(self.in_grid) else 1.0,
+            # all-NaN when nothing fired; report the neutral value rather than warn
+            "in_grid_min": (float(np.nanmin(self.in_grid))
+                            if np.any(~np.isnan(self.in_grid)) else 1.0),
             "n_raw_max_dev": (float(np.nanmax(np.abs(self.n_raw - 1.0)))
                               if np.any(~np.isnan(self.n_raw)) else 0.0),
         }
