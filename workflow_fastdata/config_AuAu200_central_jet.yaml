@@ -17,10 +17,16 @@
 #
 #        python generate.py --config config_AuAu200_central.yaml
 #        python generate.py --config config_AuAu200_central_jet.yaml
-#        # then in the notebook, or:
-#        python -c "from fast_data.viz import DiffBrowser; \
-#                   DiffBrowser('out/fastdata_AuAu200_central_jet.h5', \
-#                               'out/fastdata_AuAu200_central.h5').plot_mach(0, itau=45)"
+#
+#      then section 7 of explore_fastdata.ipynb, or from a script run in this
+#      directory:
+#
+#        import sys; sys.path.insert(0, "../loc_libs")
+#        from fast_data.viz import DiffBrowser
+#        d = DiffBrowser("out/fastdata_AuAu200_central_jet.h5",
+#                        "out/fastdata_AuAu200_central.h5")
+#        d.plot_mach(0, itau=80)   # red = the Mach front, blue = the diffusion wake
+#        d.front_angle(0, 80)      # the measured half-angle, in degrees
 #
 #      The parton draw has its own RNG stream, so the two runs share initial
 #      conditions bit for bit and the difference is the jet's wake alone.
