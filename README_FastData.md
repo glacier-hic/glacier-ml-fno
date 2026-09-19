@@ -1,0 +1,268 @@
+# FastData — standalone hydro evolutions with X-SCAPE jet sources
+
+`fast_data` generates 3+1D hydrodynamic evolutions in the FNO4d training format, from a
+MC-Glauber initial state, optionally carrying jet energy–momentum deposition as a hydro source
+term. It is pure Python: **no C++ build and no X-SCAPE runtime are involved.**
+
+```bash
+cd workflow_fastdata
+python generate.py --config config.yaml                    # smoke run, a few seconds
+python generate.py --config config_dAu.yaml --device mps   # the real training geometry
+python generate.py --config config_dAu_jet.yaml            # ... with jet source terms
+```
+
+| | |
+|---|---|
+| Initial state | tilted 3D MC-Glauber (Bozek–Wyskieł), or a smooth profile, or a stored IC file |
+| Evolution | structure-preserving finite-volume Milne hydro, ideal or Israel–Stewart |
+| Jet source | a pure-Python port of X-SCAPE's `CausalLiquefier` |
+| Output | `arr (nevents, 4, nx, ny, neta, ntau)` float32 + a `source/` group |
+| Speed | ~1.4 s/event (conformal) or ~3.2 s/event (hotQCD) on MPS at 65×65×33×39 |
+
+## What it produces
+
+`arr` holds **the evolution with the source already in it** — there is no separate background
+run. The source itself is stored alongside in `source/S`, so the two can be used together.
+
+The four channels are `(energy_density, vx, vy, vz)`: energy density in GeV/fm³ and **Cartesian
+lab three-velocities**, matching X-SCAPE's `FastRootBulkWriter`. (The `'vη'` label in
+`loc_libs/model_eval.py` is a misnomer for `vz`.) The grid, τ axis and attributes of
+`config_dAu.yaml` match `data/dAu_25ev_mb.h5` exactly, so generated events load in the same
+`MultiH5Array` as the existing MUSIC data:
+
+```python
+from read_3d_hdf5 import MultiH5Array
+a = MultiH5Array(['data/dAu_25ev_mb.h5', 'workflow_fastdata/out/fastdata_dAu.h5'])
+```
+
+They are **not the same physics**, though — see [Differences from the MUSIC data](#differences-from-the-music-data).
+
+## Configuration
+
+One YAML file, in the style of `workflow_torch/`. Every key is checked against the schema and an
+unknown one raises by name; `--set a.b.c=value` likewise refuses a path that does not already
+exist, so a typo fails instead of silently doing nothing.
+
+```bash
+python generate.py --config config_dAu.yaml \
+    --set run.nevents=100 --set transport.mode=israel_stewart \
+    --device mps --dry-run
+```
+
+`--dry-run` resolves and validates everything, prints the derived grid, τ axis, step count and
+file size, and writes nothing. Other flags: `--shard I/N` (contiguous events, each shard a valid
+file), `--resume`, `--print-config`, `--no-source`, `--selftest`.
+
+### The jet source
+
+Each parton becomes one droplet, which deposits its four-momentum at
+`tau_parton + tau_delay` through the Green's function of causal (telegraph) diffusion.
+
+`source.partons` is **either one mapping or a list of mappings**. Per key, a scalar is explicit
+and a two-element list is a uniform range:
+
+| written as | meaning |
+|---|---|
+| `x: 2.5` | explicit |
+| `x: [-5.0, 5.0]` | uniform on `[lo, hi]` |
+| `x: {uniform: [lo, hi]}`, `{normal: [mu, sigma]}`, `{choice: [...]}` | long forms |
+
+Momentum is either Cartesian `E, px, py, pz` or massless polar `E, phi, rapidity` (which gives
+`E² = p²` exactly). Extra keys: `n:` (multiplicity, each copy drawing its own randoms),
+`back_to_back: true` (adds the recoil partner), `label:`.
+
+```yaml
+# one parton, fully explicit
+partons: {x: 2.5, y: 0.0, eta: 0.0, tau: 0.6, E: 20.0, px: 20.0, py: 0.0, pz: 0.0}
+
+# one parton, randomly embedded
+partons:
+  x: [-5.0, 5.0]
+  y: [-5.0, 5.0]
+  eta: [-2.0, 2.0]
+  tau: auto
+  E: [10.0, 30.0]
+  phi: [0.0, 6.283185307179586]
+  rapidity: [-1.0, 1.0]
+
+# a list: one explicit trigger plus eight random soft depositors
+partons:
+  - {label: trigger, x: 0.0, y: 0.0, eta: 0.0, tau: 0.6,
+     E: 30.0, phi: 0.0, rapidity: 0.0, back_to_back: true}
+  - label: soft
+    n: 8
+    x: [-6.0, 6.0]
+    y: [-6.0, 6.0]
+    eta: [-2.5, 2.5]
+    tau: auto
+    E: [2.0, 8.0]
+    phi: [0.0, 6.283185307179586]
+    rapidity: {normal: [0.0, 1.2]}
+```
+
+`tau: auto` samples the production time so the *deposit* lands inside the fireball lifetime, and
+`source.placement_weight: energy_weighted` samples `(x, y, eta)` from the initial energy density
+so the parton starts inside the medium. Both matter — see
+[`tau_delay` vs freeze-out](#tau_delay-versus-freeze-out).
+
+The parton draw uses a seed stream **independent** of the initial state, so editing the `source:`
+block cannot perturb the backgrounds: a with-source and a without-source dataset stay matched
+event for event and can be differenced.
+
+### Equation of state
+
+`eos.kind` is `conformal` (default), `hotqcd`, `hotqcd_smash` or `music_check`. One `dof` key
+feeds both the numpy EoS used by the Glauber initial state and the torch EoS used by the solver,
+so the entropy→energy conversion and the evolution cannot drift apart.
+
+The hotQCD tables are MUSIC's own. Fetch them with either
+
+```bash
+bash loc_libs/fast_data/download_hotQCD.sh binary ./eos     # MUSIC's script, shipped verbatim
+python -c "from fast_data.eos import download_hotqcd; download_hotqcd('./eos/hotQCD')"
+```
+
+or point `eos.path` at an existing MUSIC `EOS/hotQCD` directory. `eos.download: true` fetches on
+demand; it is off by default so a generation run never reaches the network unasked. The resampled
+tables are written into the output file's `eos/` group, in the same layout
+`glauber.save_events` uses, so `glauber.load_eos(output.h5)` rebuilds the exact EoS without the
+`.dat`.
+
+## Output schema
+
+```
+arr                (N, 4, nx, ny, neta, ntau) float32, lzf, chunks (1,4,...)
+ntau_freezeout     (N,) int32        tau_freezeout (N,) float32
+source/
+  S                (N, 4, nx, ny, neta, ntau) float32   the window-integrated source
+  P_cart           (N, ntau, 4)      four-momentum injected per frame, GeV
+  droplets         (M, 8)            (tau, x, y, eta, E, px, py, pz)
+  offsets          (N+1,)            droplets of event i = data[offsets[i]:offsets[i+1]]
+eos/               the EoS tables, readable by glauber.load_eos
+diag/              per-event b, Npart, Ncoll, e_max, steps, v_max, wall time, seeds, source stats
+```
+
+Root attributes carry the full `_SCALAR_KEYS` set plus provenance (`generator`, `eos_desc`,
+`transport_mode`, `source_model`, the liquefier parameters, the master seed and the resolved
+config as JSON). `read_3d_data_hdf5` returns `dict(hf.attrs)`, so all of it is available to the
+training side for free.
+
+`source/S[...,t]` is the source added during the step that produced frame `t`, in **contravariant
+Milne** components with the mostly-plus metric, already integrated over the record interval and
+**not** divided by `dtau` or multiplied by the cell volume — the same units as the conserved state
+`q = τT^{τν}`. `S[...,0]` is zero because frame 0 is the initial condition. The exact injected
+four-momentum is in `source/P_cart`, taken from the source's own bookkeeping; reconstructing it
+from `S` is only accurate to O(dτ), because `S` sums contributions formed on different τ surfaces.
+
+### Freeze-out
+
+`ntau_freezeout = 1 + (last frame with peak T ≥ T_fo) + 1`, and every channel from index
+`ntau_freezeout - 1` onward is exactly zero. This reproduces the convention measured on all 25
+events of `data/dAu_25ev_mb.h5`, where `ntau_freezeout == (non-zero frames) + 1` and
+`tau_freezeout == tau_min + (ntau_freezeout-1)·dtau`. It matters because
+`loc_libs/data/dataset.py:live_tau_lengths` derives each event's lifetime from channel 0 rather
+than from the dataset, so a non-zero tail makes every window look alive.
+
+An event that never cools below `T_fo` within the τ range keeps all its frames and is counted in
+the end-of-run warning; the run summary always prints the `ntau_freezeout` distribution, because
+a `T_fo` set too high collapses the training set and one set too low silently disables the
+windowing logic.
+
+## Differences from the MUSIC data
+
+These backgrounds are **not** MUSIC. Recorded here and in the file's attributes so the two are
+never mixed by accident:
+
+- **No strings.** The MC-Glauber initial state is a parametrised profile; MUSIC's dAu runs also
+  carry string sources that keep feeding the fireball.
+- **Shorter lifetimes.** With the conformal EoS these events live 4–12 frames against MUSIC's
+  15–36; with hotQCD, 12–21. The gap is dominated by the **equation of state**, not by the
+  missing viscosity — worth knowing before blaming the transport.
+- **Ideal by default.** Israel–Stewart is available, but the solver's own docstring marks the
+  transverse-gradient viscous terms, several second-order couplings
+  (`tau_pipi`, `phi_7`, `lambda_piPi`, `lambda_Pipi`) and viscous advection of π beyond uniform
+  flow as not yet validated. `generate.py` prints that warning when the mode is selected.
+- **Normalisation is a choice.** `config_dAu.yaml` calibrates to `target_T = 0.20`, which
+  reproduces MUSIC's peak energy density (per-event `e_max` mean 6.0 / median 5.7 GeV/fm³ against
+  6.9 / 5.7). Change it and the energy scale moves.
+
+## Caveats worth knowing before you trust a number
+
+**Forward droplets.** The kernel diffuses at rest in the *lab* frame, so a droplet at large
+`|eta_d|` deposits over a short lab interval while `dz = tau cosh(eta) deta` is huge there — the
+entire causal support can be a fraction of a cell. Sampling the kernel at cell centres, which is
+what the C++ does on MUSIC's much finer grid, then does not merely lose accuracy but loses the
+deposit. Measured on the production grid (τ_d = 1, deposit at τ = 3):
+
+| `eta_d` | 0 | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|---|
+| point sampling (`mode: xscape`) | 1.000 | 1.009 | **2.561** | **0.000** | **0.000** |
+| `mode: conservative` | 1.000 | 1.000 | 0.994 | 1.000 | 1.169 |
+
+Conservative mode clips each cell's quadrature to the causal support before placing nodes, picks
+the node count from the physical spacing needed to resolve the wave front, and falls back to a
+trilinear scatter when the whole support fits in one cell. **Conservation, though, comes from
+none of that**: it comes from one scalar renormalisation per droplet, which multiplies all four
+components at once and so makes the Cartesian four-momentum exact (measured 1.7e-13 over random
+droplets including `|eta_d|` up to 4.6 and negative energies) however badly the shape is resolved.
+The residual shape error is stored as `n_raw` and flagged `UNDER_RESOLVED` / `SHELL_DOMINATED`.
+
+**`tau_delay` versus freeze-out.** d+Au freezes out at 1.98–4.08 fm while the X-SCAPE default
+`tau_delay` is 2.0 fm. With that default, a deposit inside the fireball would need a parton
+produced at negative proper time, and `tau: auto` reports the conflict rather than clipping it.
+`config_dAu_jet.yaml` therefore ships `tau_delay: 1.0`.
+
+**Vacuum deposits.** A hard parton dropped into a nearly empty cell has no subluminal Landau
+solution: the energy–momentum tensor goes spacelike and the solver diverges. `generate.py` stops
+with a diagnosis rather than writing NaN, because such a file would load, train, and poison a
+model without announcing itself. Use `placement_weight: energy_weighted`, lower the parton
+energy, or refine the grid.
+
+**The velocity cap at large |η|.** A fluid at rest in the lab has Milne speed `tanh(eta)`, which
+exceeds the solver's `V_CAP = 0.9999` beyond `|eta| ≈ 4.6`. The FNO grid runs to `|eta| = 5`, so
+its outermost cells sit inside that regime — which is where large velocities in dilute edge cells
+come from.
+
+**η truncation.** The scheme telescopes the Milne per-component sums exactly but conserves
+*Cartesian* energy only to truncation order — 2.5% at `deta = 0.3`, about ten times smaller at
+half that. All exact-conservation claims here are about the deposit and the Milne sums.
+
+**Boundaries** are replicate/outflow only.
+
+## Provenance and layout
+
+```
+loc_libs/fast_data/
+    fv.py          the FV solver          (promoted from addition_drafts/FastData/)
+    glauber.py     MC-Glauber + EoS readers
+    gubser.py      analytic benchmark, an independent check of the writer
+    eos.py  config.py  partons.py  evolve.py  convert.py  writer.py  driver.py
+    liquefier/     params, kernel, droplets, deposit, source
+workflow_fastdata/ generate.py + the example configs
+tests/test_fast_data_*.py
+```
+
+The three files under `addition_drafts/FastData/` are the **frozen record** of what was
+originally validated; the copies in `loc_libs/fast_data/` are the live code and will drift from
+them. Each promoted file keeps its own self-test suite, which `tests/test_fast_data_selftests.py`
+runs, so a physics regression is caught by physics rather than by a diff.
+
+Two bugs were fixed while promoting: `TabulatedEoS` pinned its tables to float64 and moved them
+to the caller's device on every call, which made the hotQCD EoS unusable on MPS and pathologically
+slow on CUDA; and `gubser.py` hardcoded `/mnt/project` and `/tmp`, so its HDF5 round-trip silently
+took the ImportError fallback.
+
+## Testing
+
+```bash
+python -m pytest tests/test_fast_data_*.py -v     # ~30 s, no data files, no network
+FAST_DATA_FULL_SELFTEST=1 python -m pytest tests/test_fast_data_selftests.py
+python loc_libs/fast_data/fv.py --selftest        # the solver's own ten physics gates
+```
+
+The kernel is validated against X-SCAPE's own unit tests
+(`examples/unittests/causal_liquifier.cc`): the `TEST_CONSERVATION` radial integral comes out to
+0.6% against its 5% tolerance, `TEST_CAUSALITY` gives exact zeros at the front, and the port
+agrees with a literal evaluation of the C++ expression to 4e-14.
+
+See `PLAN_fast_data.md` for the design and the measurements behind these choices.
