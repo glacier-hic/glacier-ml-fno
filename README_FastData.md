@@ -226,10 +226,22 @@ partons:
 
 #### Trajectories: a source that moves
 
-One droplet is a point explosion and radiates a **spherical blast wave**. A **Mach cone** is the
-envelope of wavelets from a source travelling faster than sound, so it needs a source that keeps
-moving. A `trajectory:` block builds one: a parton produced at `(x, y, eta, tau)` travelling at
-the speed of light along `(phi, rapidity)`, shedding one droplet every `ds` of path.
+**One parton is not one droplet.** In X-SCAPE, `LiquefierBase::add_hydro_sources`
+(`LiquefierBase.cc:157`) makes one droplet per call carrying only the four-momentum *lost in that
+call*, and it is called from `JetEnergyLoss::DoExecTime` (`JetEnergyLoss.cc:377`) **once per
+parton per shower time step** -- `Eloss/deltaT = 0.1` fm (`jetscape_main.xml:290`) out to
+`maxT = 20` fm. A single hard parton therefore deposits *tens* of droplets along its path. That
+moving source is what radiates a Mach cone in X-SCAPE; a single droplet is a point explosion and
+radiates a spherical blast wave instead.
+
+The single-droplet model this port defaults to (`parton_to_droplet`) is X-SCAPE's **other** case:
+`filter_partons` (`LiquefierBase.cc:92`) marks a parton whose local-rest-frame energy has dropped
+below `e_threshold = 2.0` GeV as `drop_stat`, and the medium swallows it whole. Correct for a soft
+parton being absorbed; wrong for a jet crossing the fireball, and it cannot make a cone.
+
+A `trajectory:` block reconstructs the per-time-step loop: a parton produced at
+`(x, y, eta, tau)` travelling at the speed of light along `(phi, rapidity)`, shedding one droplet
+every `ds` of path. Set `ds: 0.1` to match X-SCAPE's `deltaT` exactly.
 
 ```yaml
 partons:
@@ -247,6 +259,14 @@ Exactly one of `dEdx`/`E` and exactly one of `n`/`length`; anything else is an e
 key. Each deposit carries the **lightlike** four-momentum `dE*(1, v)` it shed there -- the forward
 momentum kick, not just energy, which is what drives the wake. Positions are the Milne image of a
 straight lab path, so a trajectory at finite rapidity correctly sweeps in `eta` as well as `tau`.
+
+Three ways this idealises what X-SCAPE does, worth knowing before comparing numbers:
+
+| | X-SCAPE | `trajectory:` |
+|---|---|---|
+| loss per step | from MATTER/LBT/Martini, fluctuating | constant `dEdx` |
+| deposit direction | `p_in - p_out`, so it carries the transverse recoil of the splitting | exactly lightlike along the parton's own direction |
+| how many partons | the whole shower, recoils included -- a spray, not a line | one straight line per `trajectory:` (two with `back_to_back`) |
 
 `tau: auto` samples the production time so the *deposit* lands inside the fireball lifetime, and
 `source.placement_weight: energy_weighted` samples `(x, y, eta)` from the initial energy density

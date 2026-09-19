@@ -1,11 +1,27 @@
 """Droplets: the objects the liquefier deposits, and how a YAML parton spec becomes them.
 
 A droplet is a row ``(tau, x, y, eta, E, px, py, pz)``: the position is Milne, the momentum is
-Cartesian, exactly as X-SCAPE's `Droplet` stores them (`LiquefierBase.h:40-84`).  In X-SCAPE a
-droplet is built by `add_hydro_sources` as ``dP = sum(p_in) - sum(kept p_out)`` at the midpoint of
-the shower vertices; here one parton becomes one droplet carrying its full four-momentum, i.e. the
-"everything is quenched" limit.  A replay path that ingests real X-SCAPE droplets would use the
-same array unchanged.
+Cartesian, exactly as X-SCAPE's `Droplet` stores them (`LiquefierBase.h:40-84`).
+
+**How many droplets one parton makes, in X-SCAPE.**  This is the thing that is easy to get wrong.
+`LiquefierBase::add_hydro_sources` (`LiquefierBase.cc:157`) builds **one** droplet per call, and
+it carries only ``dP = sum(p_in) - sum(kept p_out)`` -- the four-momentum lost in that call --
+placed at the midpoint of the step's endpoints, and only when the loss exceeds
+`hydro_source_abs_err`.  It is called from `JetEnergyLoss::DoExecTime`
+(`JetEnergyLoss.cc:377`), which runs **once per parton per shower time step**, and that step is
+``Eloss/deltaT = 0.1`` fm (`jetscape_main.xml:290`) out to ``maxT = 20`` fm.
+
+So a single hard parton in X-SCAPE produces *tens* of droplets strung along its path -- a source
+that moves -- which is why one jet there radiates a Mach cone.  One droplet never does; a point
+deposit radiates a spherical blast wave.
+
+`parton_to_droplet` below is the OTHER limit: one parton, one droplet, its whole four-momentum at
+once.  That is X-SCAPE's full-absorption case, where `filter_partons` (`LiquefierBase.cc:92`)
+marks a parton whose local-rest-frame energy has fallen below ``e_threshold = 2.0`` GeV as
+`drop_stat` and the medium swallows it whole.  For a *traversing* jet use `trajectory:`, which
+reconstructs the per-time-step loop; ``ds: 0.1`` matches X-SCAPE's `deltaT` exactly.
+
+A replay path that ingests real X-SCAPE droplets would use the same array unchanged.
 
 The YAML grammar, per key:
 
