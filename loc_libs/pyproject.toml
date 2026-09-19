@@ -9,6 +9,7 @@ description = "Local helper library for FNO4d — data I/O, visualisation, train
 requires-python = ">=3.9"
 dependencies = [
     "numpy>=1.25",
+    "scipy>=1.10",
     "uproot",
     "awkward",
     "matplotlib",

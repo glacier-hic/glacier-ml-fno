@@ -9,6 +9,8 @@
 # downsample        – spatial coarsen (pad/crop) + tau skipping: write a coarse h5
 #                     (write_downsampled_h5 / CLI) or downsample lazily in the
 #                     DataLoader (DownsampledArrayView, parse_downsample_cfg)
+# fast_data         – MC-Glauber IC + Milne FV hydro -> FNO4d HDF5, with an X-SCAPE
+#                     CausalLiquefier jet-source port (see README_FastData.md)
 # datasets          – PyTorch Dataset classes (FluidDataset)
 # memory_utils      – process memory helpers (MemoryPrinter, calculate_model_memory)
 # training_utils    – training helpers (enable_log_tee, patch_trainer_checkpoint)
