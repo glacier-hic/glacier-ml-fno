@@ -25,6 +25,8 @@ __all__ = ["EventBrowser", "plot_slice", "plot_evolution", "plot_initial_state_3
 
 _E, _VX, _VY, _VZ = 0, 1, 2, 3
 CHANNEL_LABELS = (r"$e$ [GeV/fm$^3$]", r"$v_x$", r"$v_y$", r"$v_z$")
+SOURCE_LABELS = (r"$S^\tau$ [GeV/fm$^2$]", r"$S^x$ [GeV/fm$^2$]",
+                 r"$S^y$ [GeV/fm$^2$]", r"$S^\eta$ [GeV/fm$^3$]")
 
 
 class EventBrowser:
@@ -164,7 +166,7 @@ def plot_slice(br: EventBrowser, event=0, itau=0, ieta=None, *, channel=_E, quiv
 
     f = br.frame(event, itau)
     field = br.source_frame(event, itau, channel) if show_source else f[channel]
-    lbl = (r"$S_\tau$ [GeV/fm$^2$]" if show_source else CHANNEL_LABELS[channel])
+    lbl = (SOURCE_LABELS if show_source else CHANNEL_LABELS)[channel]
 
     fig, axes = _fig(figsize)
     live = br.live(event)
