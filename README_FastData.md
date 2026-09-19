@@ -49,6 +49,8 @@ They are **not the same physics**, though — see [Differences from the MUSIC da
 | `config_dAu_jet.yaml` | d+Au 200 GeV | 65x65x33 x 39 | + a back-to-back parton pair |
 | `config_AuAu200.yaml` | Au+Au 200 GeV | 65x65x33 x 105 | lattice EoS, min-bias |
 | `config_AuAu200_jet.yaml` | Au+Au 200 GeV | 65x65x33 x 105 | + a back-to-back parton pair |
+| `config_AuAu200_central.yaml` | Au+Au 200 GeV, b = 0 | 65x65x33 x 105 | the no-jet reference leg |
+| `config_AuAu200_central_jet.yaml` | Au+Au 200 GeV, b = 0 | 65x65x33 x 105 | + a jet crossing the fireball; the Mach-cone pair |
 
 The Au+Au defaults were measured rather than assumed:
 
@@ -92,6 +94,50 @@ br.plot_initial_state(event=0)             # the 3D scatter mc_glauber_tilted_hd
 `workflow_fastdata/explore_fastdata.ipynb` wires these to sliders for **event**, **eta slice** and
 **tau frame**, plus a channel picker and a toggle between `arr` and `source/S`. Everything reads
 one frame at a time, so a multi-GiB file opens instantly.
+
+### Seeing the jet: subtract the background
+
+A jet's wake is a few tenths of a GeV/fm^3 on a fireball that starts near 30, so **in raw `e` it
+is invisible**. That, not the jet's energy, is the usual reason a Mach cone "isn't there". The
+parton draw has its own RNG stream, so a run with the source on and one with it off at the same
+`run.seed` share their initial conditions bit for bit and can be differenced:
+
+```bash
+python generate.py --config config_AuAu200_central.yaml
+python generate.py --config config_AuAu200_central_jet.yaml
+```
+
+```python
+d = viz.DiffBrowser("out/fastdata_AuAu200_central_jet.h5",
+                    "out/fastdata_AuAu200_central.h5")
+d.ic_matches          # True -- the two runs really do share the initial state
+d.plot_mach(0, itau=80)
+d.front_angle(0, 80)  # the measured half-angle of the compression front, in degrees
+```
+
+Red is compression (the front), blue the depletion dragged behind it -- the diffusion wake.
+Three things that are easy to get wrong when reading an angle off the picture, all measured on
+the shipped central pair:
+
+- **A Mach cone is asymptotic.** The front leaves the source round and only tightens onto the
+  cone as the source outruns it: **90 deg at tau = 3 fm, 50 at 5, 39 at 6, 33 by 8.** A short
+  jet never gets there.
+- **`asin(c_s)` is a lower bound, not the answer.** It gives 23-24 deg on the cold late medium.
+  The fireball is expanding, so the transverse flow at the front (0.10-0.17) adds to `c_s`, and
+  the front was launched when the medium was hotter (`e` ~ 1.5-3 GeV/fm^3, `c_s` ~ 0.46-0.49).
+  Together those give 35-41 deg against a measured 33-39. `plot_mach` draws both lines.
+- **Once the last droplet fires the angle stops meaning anything.** The apex is pinned to the
+  terminal deposit and the pattern opens back up (53 deg by freeze-out). `source_active()` says
+  when that happened and the legend labels it.
+
+`DiffBrowser.live()` is the **overlap** of the two runs, not the union: past the reference's
+freeze-out its frames are zeroed and `jet - ref` degenerates into the jet run's own energy
+density, which is not a wake. A jet extends the lifetime (10.28 fm against 9.88 on the shipped
+pair), so that range is real and is excluded.
+
+The colour scale ignores a disc of twice the droplet spread radius around the source. The cell
+being deposited into runs an order of magnitude above the wake and would otherwise set the scale
+and leave the cone a saturated blob.
 
 Flow arrows are hidden in cells below `quiver_floor` (1e-3) of the frame's peak energy density:
 in a near-vacuum cell the Landau match is ill-conditioned and `|v|` runs to the solver's cap, so
@@ -161,10 +207,34 @@ partons:
     rapidity: {normal: [0.0, 1.2]}
 ```
 
+#### Trajectories: a source that moves
+
+One droplet is a point explosion and radiates a **spherical blast wave**. A **Mach cone** is the
+envelope of wavelets from a source travelling faster than sound, so it needs a source that keeps
+moving. A `trajectory:` block builds one: a parton produced at `(x, y, eta, tau)` travelling at
+the speed of light along `(phi, rapidity)`, shedding one droplet every `ds` of path.
+
+```yaml
+partons:
+  - label: quenched_jet
+    trajectory:
+      x: -4.0, y: 0.0, eta: 0.0, tau: 0.58     # production vertex, Milne
+      phi: 0.0, rapidity: 0.0                  # direction of travel
+      dEdx: 2.0                                # GeV per fm  (or `E:` = total, split evenly)
+      ds: 0.25                                 # fm between deposits
+      length: 8.0                              # fm of path  (or `n:` = number of deposits)
+    back_to_back: true                         # the recoil leg from the same vertex
+```
+
+Exactly one of `dEdx`/`E` and exactly one of `n`/`length`; anything else is an error naming the
+key. Each deposit carries the **lightlike** four-momentum `dE*(1, v)` it shed there -- the forward
+momentum kick, not just energy, which is what drives the wake. Positions are the Milne image of a
+straight lab path, so a trajectory at finite rapidity correctly sweeps in `eta` as well as `tau`.
+
 `tau: auto` samples the production time so the *deposit* lands inside the fireball lifetime, and
 `source.placement_weight: energy_weighted` samples `(x, y, eta)` from the initial energy density
 so the parton starts inside the medium. Both matter — see
-[`tau_delay` vs freeze-out](#tau_delay-versus-freeze-out).
+the **`tau_delay` versus freeze-out** caveat below.
 
 The parton draw uses a seed stream **independent** of the initial state, so editing the `source:`
 block cannot perturb the backgrounds: a with-source and a without-source dataset stay matched

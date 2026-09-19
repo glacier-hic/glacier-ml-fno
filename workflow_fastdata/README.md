@@ -15,6 +15,8 @@ python generate.py --config config_dAu_jet.yaml            # ... with jet source
 | `config_dAu_jet.yaml` | d+Au 200 GeV | 65×65×33 × 39 | the same plus a back-to-back parton pair; the full jet-source schema is documented inline |
 | `config_AuAu200.yaml` | Au+Au 200 GeV | 65×65×33 × 105 | RHIC Au+Au, lattice EoS, min-bias |
 | `config_AuAu200_jet.yaml` | Au+Au 200 GeV | 65×65×33 × 105 | the same plus a back-to-back parton pair |
+| `config_AuAu200_central.yaml` | Au+Au 200 GeV, b = 0 | 65×65×33 × 105 | head-on; the no-jet reference leg |
+| `config_AuAu200_central_jet.yaml` | Au+Au 200 GeV, b = 0 | 65×65×33 × 105 | the same plus a jet crossing the fireball — the **Mach-cone** pair |
 
 Au+Au lives to ~9.5 fm with the lattice EoS (against 4.1 fm with the conformal one), hence the
 105 τ frames and the `hotqcd_smash` default — which fetches MUSIC's table on first use. Those
@@ -51,6 +53,28 @@ br.plot_slice(event=0, itau=25, ieta=16)
 br.plot_evolution(event=0)
 br.plot_initial_state(event=0)
 ```
+
+## Seeing the jet wake
+
+A jet's wake is a few tenths of a GeV/fm³ on a fireball that starts near 30, so in raw `e` it is
+invisible. Run the pair — same `run.seed`, source on and off — and subtract. The parton draw has
+its own RNG stream, so the two share their initial conditions bit for bit:
+
+```bash
+python generate.py --config config_AuAu200_central.yaml        # ~7.5 s/event
+python generate.py --config config_AuAu200_central_jet.yaml    # ~11.6 s/event
+```
+
+```python
+d = viz.DiffBrowser("out/fastdata_AuAu200_central_jet.h5",
+                    "out/fastdata_AuAu200_central.h5")
+d.plot_mach(0, itau=80)      # Δe: red = the Mach front, blue = the diffusion wake
+d.front_angle(0, 80)         # the measured half-angle, in degrees
+```
+
+Section 7 of the notebook wires this to its own sliders and plots the front angle over τ. The
+cone is asymptotic — it tightens from 90° at τ = 3 fm to 33° by τ = 8 — and it stops being a
+Mach angle the moment the last droplet fires. `README_FastData.md` has the numbers.
 
 The full reference — the YAML schema, the parton grammar, the output layout, and the caveats that
 matter before trusting a number — is in [`README_FastData.md`](../README_FastData.md).

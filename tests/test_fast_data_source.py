@@ -179,3 +179,89 @@ def test_p7_holes_are_supported_and_flagged():
                                  E=-5.0, px=0.0, py=0.0, pz=0.0), rng, P)
     assert d.data[0, 4] == -5.0
     assert d.flags[0] & DropletFlags.HOLE
+
+
+# ------------------------------------------------------------------ trajectories (jet wakes)
+#
+# A single droplet is a point explosion and radiates a spherical blast wave.  A Mach cone needs a
+# source that MOVES supersonically, i.e. a train of deposits along a path -- which is what
+# `trajectory:` builds.  These gates pin the kinematics of that expansion.
+
+def _traj(**kw):
+    base = dict(x=-4.0, y=0.0, eta=0.0, tau=0.58, phi=0.0, rapidity=0.0,
+                dEdx=2.0, ds=0.25, length=8.0)
+    base.update(kw)
+    return {"trajectory": base}
+
+
+def test_trajectory_deposits_are_lightlike_and_sum_to_dEdx_times_length():
+    rng = np.random.default_rng(0)
+    d = partons_from_config(_traj(), rng, LiquefierParams(dtau=0.02))
+    a = d.data
+    assert len(a) == 32                                    # length / ds
+    assert a[:, 4].sum() == pytest.approx(2.0 * 8.0)       # dEdx * length
+    # every deposit is a lightlike four-momentum: the energy AND the forward kick
+    assert np.abs(a[:, 4] ** 2 - (a[:, 5:8] ** 2).sum(1)).max() < 1e-20
+
+
+def test_trajectory_E_form_splits_the_total_evenly():
+    rng = np.random.default_rng(0)
+    t = _traj(); t["trajectory"].pop("dEdx"); t["trajectory"]["E"] = 16.0
+    d = partons_from_config(t, rng, LiquefierParams(dtau=0.02))
+    assert d.data[:, 4].sum() == pytest.approx(16.0)
+    assert np.ptp(d.data[:, 4]) == pytest.approx(0.0)
+
+
+def test_trajectory_path_travels_at_the_speed_of_light():
+    """Positions must be the Milne image of a straight lightlike lab path -- not tau + k*ds."""
+    rng = np.random.default_rng(0)
+    t = _traj(eta=0.7, rapidity=1.2); t["trajectory"].pop("length"); t["trajectory"]["n"] = 6
+    d = partons_from_config(t, rng, LiquefierParams(dtau=0.02))
+    a = d.data
+    lab_t = a[:, 0] * np.cosh(a[:, 3])
+    lab_z = a[:, 0] * np.sinh(a[:, 3])
+    assert np.allclose(np.diff(lab_t), 0.25)                     # ds of lab time per deposit
+    assert np.allclose(np.diff(lab_z) / np.diff(lab_t), np.tanh(1.2))
+    assert np.allclose(np.diff(a[:, 1]) / np.diff(lab_t), 1.0 / np.cosh(1.2))
+    v = a[:, 5:8] / a[:, 4:5]
+    assert np.allclose(np.linalg.norm(v, axis=1), 1.0)
+
+
+def test_trajectory_back_to_back_mirrors_the_momentum_from_one_vertex():
+    rng = np.random.default_rng(0)
+    t = _traj(rapidity=0.8); entry = {**t, "back_to_back": True, "label": "dijet"}
+    d = partons_from_config(entry, rng, LiquefierParams(dtau=0.02))
+    n = len(d) // 2
+    near, away = d.data[:n], d.data[n:]
+    assert near[0, 0] == pytest.approx(away[0, 0])               # same production vertex
+    assert near[0, 1:4] == pytest.approx(away[0, 1:4])
+    assert near[0, 5:8] == pytest.approx(-away[0, 5:8])          # opposite momentum
+    assert near[-1, 1] > near[0, 1] and away[-1, 1] < away[0, 1]  # and they separate
+    assert d.labels[0] == "dijet" and d.labels[-1] == "dijet_away"
+
+
+@pytest.mark.parametrize("bad, match", [
+    (dict(n=4), "exactly one of 'n'"),                      # n AND length
+    (dict(E=10.0), "exactly one of 'dEdx'"),                # dEdx AND E
+    (dict(ds=0.0), "ds must be > 0"),
+    (dict(tau="auto"), "must be explicit"),
+    (dict(bogus=1.0), "unknown trajectory key"),
+])
+def test_trajectory_rejects_ambiguous_specs(bad, match):
+    rng = np.random.default_rng(0)
+    with pytest.raises(ValueError, match=match):
+        partons_from_config(_traj(**bad), rng, LiquefierParams(dtau=0.02))
+
+
+def test_trajectory_entry_rejects_stray_top_level_keys():
+    """`x:` beside `trajectory:` would be silently ignored, so it has to be an error."""
+    rng = np.random.default_rng(0)
+    entry = {**_traj(), "x": 2.0}
+    with pytest.raises(ValueError, match="move"):
+        partons_from_config(entry, rng, LiquefierParams(dtau=0.02))
+
+
+def test_trajectory_length_is_rounded_to_whole_deposits():
+    rng = np.random.default_rng(0)
+    d = partons_from_config(_traj(ds=0.3, length=1.0), rng, LiquefierParams(dtau=0.02))
+    assert len(d) == 3                                      # round(1.0 / 0.3)

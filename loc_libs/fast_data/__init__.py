@@ -18,6 +18,8 @@ Modules
     evolve      the memory-streaming stepping loop
     convert     conserved state -> the (e, vx, vy, vz) training channels
     writer      the FNO4d `arr` HDF5 schema
+    viz         lazy browsing of an output file; EventBrowser, and DiffBrowser for
+                jet-minus-no-jet wakes (matplotlib)
 
 `fv`, `evolve`, `convert`, `source`, `liquefier` and `gubser` are imported lazily, because
 `loc_libs` does not depend on torch and has pure-numpy consumers -- `import fast_data` must stay

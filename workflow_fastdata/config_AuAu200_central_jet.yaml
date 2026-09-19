@@ -1,0 +1,217 @@
+# ---------------------------------------------------------------------------
+# workflow_fastdata/generate.py — CENTRAL Au+Au, 200 GeV, with a TRAVERSING jet.
+#
+# Built to make the Mach cone visible.  Three things matter, and none of them is
+# the jet's total energy:
+#
+#   1. The source has to MOVE.  A single droplet is a point explosion: it radiates
+#      a spherical blast wave, not a cone.  A cone is the envelope of wavelets from
+#      a source travelling faster than sound, so this config uses a `trajectory:`
+#      block -- a parton crossing the fireball and shedding dE/dx as it goes.
+#   2. The perturbation has to stay LINEAR.  Dumping 40 GeV at one point raises the
+#      local energy density ~10x above the medium and you get a violent explosion
+#      that is not a sound wave at all.  Here 1 GeV per deposit is a ~30% ripple.
+#   3. You have to SUBTRACT THE BACKGROUND.  The fireball is two orders of magnitude
+#      brighter than the wake; in raw `e` the cone is invisible.  Run
+#      config_AuAu200_central.yaml with the same run.seed and look at the difference:
+#
+#        python generate.py --config config_AuAu200_central.yaml
+#        python generate.py --config config_AuAu200_central_jet.yaml
+#        # then in the notebook, or:
+#        python -c "from fast_data.viz import DiffBrowser; \
+#                   DiffBrowser('out/fastdata_AuAu200_central_jet.h5', \
+#                               'out/fastdata_AuAu200_central.h5').plot_mach(0, itau=45)"
+#
+#      The parton draw has its own RNG stream, so the two runs share initial
+#      conditions bit for bit and the difference is the jet's wake alone.
+#
+#   python generate.py --config config_AuAu200_central_jet.yaml --device mps
+#
+# Au+Au is a much bigger and longer-lived system than the d+Au setups, and the
+# defaults here were measured rather than guessed:
+#
+#   * The transverse grid is the same 65x65 at 0.3125 fm (+-10 fm) as the d+Au
+#     configs.  Checked at b = 2, 7 and 11 fm: the energy density on the x/y
+#     boundary faces stays at the vacuum floor, so the fireball is fully contained.
+#   * target_T = 0.30 gives <T> = 0.30 GeV at b = 0 and a hot spot of T = 0.385 GeV,
+#     e = 44.7 GeV/fm^3 at tau0 for a b = 2 fm event -- the right ballpark for
+#     central Au+Au at 200 GeV.
+#   * choose_ntau = 105 (tau out to 11.0 fm) because a central event with the hotQCD
+#     EoS freezes out at tau = 9.5 fm.  With the conformal EoS it freezes out at
+#     4.1 fm instead; the equation of state, not the viscosity, sets the lifetime.
+#
+# NOTE: choose_ntau = 105 differs from the d+Au files' 39, so these events do NOT
+# concatenate with data/dAu_25ev_mb.h5 in one MultiH5Array -- the multi-file check
+# compares choose_ntau.  That is a real physical difference, not a formatting one.
+# Set choose_ntau: 39 if you want them mixed, at the cost of truncating the evolution.
+#
+# Centrality, measured from 3462 sampled min-bias events (b ranges by Npart):
+#     0-5%   b = 0.1 - 3.7 fm   <Npart> = 353
+#     0-10%  b = 0.1 - 5.1 fm   <Npart> = 329
+#    10-20%  b = 4.0 - 7.0 fm   <Npart> = 239
+#    20-30%  b = 6.0 - 8.5 fm   <Npart> = 168
+#    30-40%  b = 7.6 - 9.9 fm   <Npart> = 117
+#    40-50%  b = 8.6 - 11.1 fm  <Npart> =  77
+# ---------------------------------------------------------------------------
+
+run:
+  odir:       ./out
+  out:        ./out/fastdata_AuAu200_central_jet.h5
+  overwrite:  true
+  nevents:    3            # a viewing run, not a training set
+  batch_size: 1
+  seed:       20260919
+  device:     mps          # cpu | cuda | mps   (mps has no float64 -> implies dtype float32)
+  dtype:      float32      # matches float64 to ~1e-6 on q; `arr` is float32 anyway
+  log:        true
+  progress_every: 1
+
+grid:                      # cell centres, symmetric about 0; x_min etc. are derived
+  nx:   65
+  ny:   65
+  neta: 33
+  dx:   0.3125
+  dy:   0.3125
+  deta: 0.3125
+
+time:
+  tau0:        0.58        # fm/c; frame 0 IS the initial condition
+  record_dtau: 0.1         # fm/c; becomes the `dtau` attribute
+  choose_ntau: 105         # tau = 0.58 .. 11.0 fm; see the note above
+  tau_end:     null
+  cfl:         0.4
+  hydro_dtau:  null        # null -> adaptive CFL (the deposit is step-size independent)
+  dtau_max:    null
+
+initial_state:
+  kind:  mc_glauber        # mc_glauber | from_file | smooth
+  cache: null              # optional IC .h5 to write once and reuse
+  proj:  Au
+  targ:  Au
+  sigma_nn_mb: 42.0        # inelastic NN cross section at sqrt(s_NN) = 200 GeV
+  b:     0.0               # HEAD-ON.  The flattest, longest-lived medium there is,
+                           # which is what a Mach cone needs: a background whose own
+                           # gradients do not swamp the jet's perturbation.
+  b_max: null              # null -> R_proj + R_targ + 3 fm = 15.8 fm
+  require_collision: true
+  quantity: entropy        # entropy: K*profile is s [1/fm^3];  energy: K*profile is e
+  K:        null           # exactly ONE of K / target_T / target_e / target_s
+  target_T: 0.30           # calibrate K so the central T at b=0 is this [GeV]
+  target_e: null
+  target_s: null
+  calib_b:      0.0
+  calib_events: 25         # Au+Au fluctuates far less than d+Au, so this is plenty
+  e_floor: 1.0e-6
+  profile:                 # Bozek-Wyskiel tilted source
+    w:            0.4
+    alpha:        0.145
+    eta0:         1.5
+    sig_eta:      1.3
+    eta_m:        3.36
+    gamma_k:      null
+    string_fluct: false
+    edge:         0.3
+
+eos:
+  kind: hotqcd_smash       # conformal | hotqcd | hotqcd_smash | music_check
+                           # The lattice EoS is what gives Au+Au its ~9.5 fm lifetime;
+                           # `conformal` freezes out at 4.1 fm instead.  It costs about
+                           # 5x the runtime (7 s vs 1.4 s per event on MPS).
+  dof:  47.5               # [conformal only]
+  path: ./eos/hotQCD       # the .dat file, or the directory holding it
+  download: true           # fetch MUSIC's table on first use if it is not there.
+                           # Set false and pre-fetch with
+                           #   bash ../loc_libs/fast_data/download_hotQCD.sh SMASH_binary ./eos
+                           # if the machine has no network during the run.
+  store_table: true
+  n_points: 1500
+
+transport:
+  mode: ideal              # ideal | israel_stewart
+  # israel_stewart leans on parts of the solver its own docstring marks unvalidated
+  # (transverse-gradient viscous terms, several 2nd-order couplings). See README_FastData.md.
+  eta_over_s:   0.08
+  zeta_over_s:  0.0
+  tau_pi_coeff: 5.0
+
+source:
+  enabled: true
+  model:   causal_liquefier
+  mode:    conservative
+  renorm:  grid
+  tau_eval_mode: dep
+  n_sub:     auto
+  n_sub_max: 24
+  min_in_grid:    0.99
+  on_out_of_grid: warn
+  placement_weight: uniform
+
+  params:
+    dtau:        0.02
+    tau_delay:   1.0       # fm/c from production to deposit.  THIS is the knob that sets how
+                           # sharp the cone looks, and it is a genuine trade-off, because the
+                           # kernel is the Green's function of causal diffusion: by the time it
+                           # is dumped, the droplet has spread to a radius c_diff*tau_delay,
+                           # c_diff = sqrt(d_diff/time_relax) = 0.894.
+                           #
+                           #   tau_delay   blob radius   in the thin delta-shell   first deposit
+                           #      2.0 (X-SCAPE)  1.79 fm         0.3 %                2.58 fm
+                           #      1.0 (here)     0.89 fm        12.5 %                1.58 fm
+                           #      0.5            0.45 fm        54   %                1.08 fm
+                           #
+                           # 2.0 smears each deposit over a third of the fireball radius and
+                           # washes the cone out; 0.5 puts most of the momentum in a 0.1 fm
+                           # shell that a 0.3125 fm cell cannot resolve (conservative mode keeps
+                           # the TOTAL exact by renormalising, but the SHAPE is then guesswork).
+                           # 1.0 deposits early, stays resolved, and is what was measured below.
+    time_relax:  0.1
+    d_diff:      0.08
+    width_delta: 0.1
+
+  # A parton produced at (x,y,eta) = (-3,0,0) at tau0, crossing the fireball along +x at the
+  # speed of light and losing dEdx per fm.  `trajectory:` expands to one droplet every `ds` of
+  # path, each carrying the lightlike four-momentum dEdx*ds*(1, v) it shed there -- the forward
+  # MOMENTUM kick, not just energy, which is what drives the wake and sets the cone's asymmetry.
+  partons:
+    - label: quenched_jet
+      trajectory:
+        x:   -4.0          # production vertex, Milne.  -4 -> +4 keeps the path inside the
+        y:    0.0          #   fireball, whose half-max radius runs 3.8-6.3 fm over tau = 1.6-5.
+        eta:  0.0
+        tau:  0.58         # = time.tau0, so the first deposit is as early as the delay allows
+        phi:  0.0          # direction of travel: +x.  rapidity 0 keeps it at mid-rapidity,
+        rapidity: 0.0      #   so the cone lies in the eta = 0 plane the viewer defaults to.
+        dEdx: 2.0          # GeV per fm of path.  Deliberately SMALL.  Because the background is
+                           #   subtracted, a weak source is not a faint picture -- it is a
+                           #   sharper one, because the response stays linear and the front
+                           #   stays a sound wave.  Measured front angle across tau = 6-9 fm:
+                           #     dEdx 2, path 8 fm:  39, 37, 33, 34 deg   <- stable cone
+                           #     dEdx 4, path 6 fm:  50, 41, then widening once the jet stops
+        ds:   0.25         # fm between deposits.  Must stay well under the blob radius
+                           #   (0.89 fm) or the "continuous" source is a string of beads.
+        length: 8.0        # fm of path -> 32 deposits, 16 GeV total.  Long on purpose: a Mach
+                           #   cone is an ASYMPTOTIC shape.  The front starts out round and only
+                           #   tightens onto the cone as the source outruns it (measured 90 deg
+                           #   at tau = 3, 50 at 5, 39 at 6, 33 by 8), and the moment the last
+                           #   droplet fires the apex is pinned and the pattern opens back up.
+                           #   8 fm keeps the source live to tau = 9.33, i.e. essentially all
+                           #   the way to the reference run's freeze-out at 9.88.
+      back_to_back: false  # true adds the recoil leg (phi + pi) from the same vertex, which
+                           #   gives two cones and is the more realistic dijet picture -- but
+                           #   they overlap near the vertex, so start with one.
+
+output:
+  compression:        lzf
+  source_compression: gzip
+  chunk_events:       1
+  T_fo:               0.150     # GeV
+  freezeout:          max_T     # max_T | central_T | never
+  zero_after_freezeout: true    # required: live_tau_lengths reads channel 0, not ntau_freezeout
+  stop_at_freezeout:    true    # stop stepping once the fireball is cold everywhere.  Those
+                                # frames are zeroed anyway, and a fireball evolved far past
+                                # freeze-out is near-vacuum on the grid, where the scheme is
+                                # not stable -- a central Au+Au event diverges around tau = 9
+                                # if made to keep going.
+  write_source:       true
+  write_diagnostics:  true
+  extra_attrs: {}

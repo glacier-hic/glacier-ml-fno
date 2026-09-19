@@ -16,7 +16,11 @@ The YAML grammar, per key:
     x: {choice: [a, b, c]}    discrete uniform
 
 `partons` itself is either one mapping or a list of mappings, so "a single parton" and "a list of
-partons" are both natural.  Momentum comes as Cartesian ``E, px, py, pz`` or as massless-polar
+partons" are both natural.  An entry may instead carry a ``trajectory:`` block, which expands into
+a *train* of droplets along a straight lightlike path -- a parton losing energy as it traverses the
+medium.  That distinction is physical, not cosmetic: one droplet is a point explosion and radiates
+a spherical blast wave, whereas a supersonic source moving through the fluid is what builds a Mach
+cone.  See `_trajectory_rows`.  Momentum comes as Cartesian ``E, px, py, pz`` or as massless-polar
 ``E, phi, rapidity`` (pT = E/cosh y, which gives E^2 = px^2+py^2+pz^2 by construction); mixing the
 two spellings is an error rather than a guess.
 
@@ -30,14 +34,14 @@ from dataclasses import dataclass
 import numpy as np
 
 __all__ = ["COLUMNS", "DropletFlags", "DropletArray", "parton_to_droplet",
-           "partons_from_config", "sample_value", "flag_names"]
+           "partons_from_config", "sample_value", "flag_names", "trajectory_rows"]
 
 COLUMNS = ("tau", "x", "y", "eta", "E", "px", "py", "pz")
 
 _POS_KEYS = ("x", "y", "eta", "tau", "tau_dep")
 _MOM_CART = ("E", "px", "py", "pz")
 _MOM_POLAR = ("E", "phi", "rapidity")
-_META_KEYS = ("n", "label", "back_to_back", "E_partner", "mass")
+_META_KEYS = ("n", "label", "back_to_back", "E_partner", "mass", "trajectory")
 _ALL_KEYS = set(_POS_KEYS) | set(_MOM_CART) | set(_MOM_POLAR) | set(_META_KEYS)
 
 
@@ -221,6 +225,77 @@ def parton_to_droplet(spec, rng, params, *, tau_window=None):
     return np.array([tau, x, y, eta, E, px, py, pz], dtype=np.float64), str(spec.get("label", ""))
 
 
+_TRAJ_KEYS = ("x", "y", "eta", "tau", "phi", "rapidity", "dEdx", "E", "ds", "n", "length")
+
+
+def _resolve_trajectory(traj, rng):
+    """Draw every trajectory field once, so both legs of a back-to-back pair share a vertex."""
+    unknown = set(traj) - set(_TRAJ_KEYS)
+    if unknown:
+        raise ValueError(f"unknown trajectory key(s) {sorted(unknown)}; "
+                         f"known: {sorted(_TRAJ_KEYS)}")
+    if traj.get("tau", None) == "auto":
+        raise ValueError("trajectory.tau is the production time of the leading parton and must "
+                         "be explicit; `auto` places a single droplet, not a path")
+    r = {k: sample_value(traj.get(k, d), rng, f"trajectory.{k}")
+         for k, d in (("x", 0.0), ("y", 0.0), ("eta", 0.0), ("tau", 0.6),
+                      ("phi", 0.0), ("rapidity", 0.0), ("ds", 0.25))}
+    if r["ds"] <= 0:
+        raise ValueError(f"trajectory.ds must be > 0 (got {r['ds']})")
+    if r["tau"] <= 0:
+        raise ValueError(f"trajectory.tau must be > 0 (got {r['tau']})")
+
+    if ("n" in traj) == ("length" in traj):
+        raise ValueError("a trajectory needs exactly one of 'n' (number of deposits) or "
+                         "'length' (path length in fm); ds sets the spacing")
+    if "n" in traj:
+        r["n"] = int(round(sample_value(traj["n"], rng, "trajectory.n")))
+    else:
+        r["n"] = max(int(round(sample_value(traj["length"], rng, "trajectory.length") / r["ds"])), 1)
+    if r["n"] < 1:
+        raise ValueError(f"a trajectory needs at least one deposit (got n={r['n']})")
+
+    if ("dEdx" in traj) == ("E" in traj):
+        raise ValueError("a trajectory needs exactly one of 'dEdx' (GeV per fm of path) or "
+                         "'E' (total GeV, split evenly over the deposits)")
+    if "dEdx" in traj:
+        r["dE"] = sample_value(traj["dEdx"], rng, "trajectory.dEdx") * r["ds"]
+    else:
+        r["dE"] = sample_value(traj["E"], rng, "trajectory.E") / r["n"]
+    return r
+
+
+def trajectory_rows(res, flip=False):
+    """A resolved trajectory -> (n, 8) droplet rows along a straight lightlike path.
+
+    The parton is produced at Milne ``(tau, x, y, eta)`` and travels at the speed of light in the
+    direction ``(phi, rapidity)``.  Deposit k sits where the parton was after ``k*ds`` of lab time,
+    which for a massless parton is also ``k*ds`` of path length, and carries the lightlike
+    four-momentum ``dE * (1, v)`` it lost there -- energy AND the forward momentum kick, which is
+    what drives the wake.  `flip` gives the recoil partner: the same vertex, the opposite
+    direction (``phi + pi``, ``rapidity -> -rapidity``).
+
+    Each row is a PRODUCTION point; the liquefier deposits it ``tau_delay`` later at that same
+    spatial point, so the source pattern trails the parton but still sweeps at the speed of light.
+    """
+    phi = res["phi"] + (np.pi if flip else 0.0)
+    yrap = -res["rapidity"] if flip else res["rapidity"]
+    vx = np.cos(phi) / np.cosh(yrap)
+    vy = np.sin(phi) / np.cosh(yrap)
+    vz = np.tanh(yrap)                                  # |v| = 1 exactly
+
+    t0 = res["tau"] * np.cosh(res["eta"])
+    z0 = res["tau"] * np.sinh(res["eta"])
+    s = np.arange(res["n"], dtype=np.float64) * res["ds"]
+
+    t, z = t0 + s, z0 + vz * s
+    tau = np.sqrt(np.maximum(t * t - z * z, 1e-12))
+    eta = np.arctanh(np.clip(z / t, -1 + 1e-15, 1 - 1e-15))
+    dE = np.full(res["n"], res["dE"])
+    return np.column_stack([tau, res["x"] + vx * s, res["y"] + vy * s, eta,
+                            dE, dE * vx, dE * vy, dE * vz])
+
+
 def partons_from_config(spec, rng, params, *, tau_window=None):
     """The `source.partons` block -> a single-event DropletArray.
 
@@ -234,6 +309,22 @@ def partons_from_config(spec, rng, params, *, tau_window=None):
     for entry in entries:
         if not isinstance(entry, dict):
             raise ValueError(f"each parton must be a mapping, got {type(entry).__name__}: {entry!r}")
+        if "trajectory" in entry:
+            stray = set(entry) - {"trajectory", "label", "back_to_back", "n"}
+            if stray:
+                raise ValueError(f"a trajectory entry takes only label/back_to_back/n besides "
+                                 f"'trajectory:'; move {sorted(stray)} inside the trajectory block")
+            label = str(entry.get("label", ""))
+            for _ in range(int(entry.get("n", 1))):
+                res = _resolve_trajectory(entry["trajectory"], rng)
+                legs = [trajectory_rows(res)]
+                if entry.get("back_to_back", False):
+                    legs.append(trajectory_rows(res, flip=True))
+                for leg, suffix in zip(legs, ("", "_away")):
+                    rows.extend(leg)
+                    labels.extend([(label + suffix) if label else suffix.lstrip("_")] * len(leg))
+            continue
+
         n_spec = entry.get("n", 1)
         n = int(sample_value(n_spec, rng, "n")) if not isinstance(n_spec, int) else n_spec
         if n < 0:
