@@ -190,7 +190,8 @@ def run(cfg, *, log=print, shard=None, resume=False, dry_run=False):
                                     dtau_max=cfg["time"]["dtau_max"],
                                     out=arr_buf, src_out=src_buf, T_fo=out_cfg["T_fo"],
                                     freezeout=out_cfg["freezeout"],
-                                    zero_tail=out_cfg["zero_after_freezeout"])
+                                    zero_tail=out_cfg["zero_after_freezeout"],
+                                    stop_at_freezeout=out_cfg["stop_at_freezeout"])
             cached_tau_fo = d["tau_freezeout"]
             fo_seen.append(d["ntau_freezeout"])
 
@@ -232,6 +233,8 @@ def _log_event(log, ev, meta, d, source):
             f"Ncoll={meta.get('ncoll', 0):5d} e_max={meta.get('e_max', float('nan')):7.2f} "
             f"| steps={d['n_steps']:4d} tau_fo={d['tau_freezeout']:5.2f} "
             f"(ntau_fo={d['ntau_freezeout']}) v_max={d['v_max']:.3f} {d['wall_s']:5.1f}s")
+    if d.get("frames_skipped"):
+        line += f" [+{d['frames_skipped']} frames skipped past freeze-out]"
     if source is not None:
         r = source.report()
         line += (f" | {r['n_fired']}/{r['n_droplets']} droplets, "

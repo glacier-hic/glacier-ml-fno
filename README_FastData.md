@@ -9,6 +9,9 @@ cd workflow_fastdata
 python generate.py --config config.yaml                    # smoke run, a few seconds
 python generate.py --config config_dAu.yaml --device mps   # the real training geometry
 python generate.py --config config_dAu_jet.yaml            # ... with jet source terms
+python generate.py --config config_AuAu200.yaml            # Au+Au at RHIC, 200 GeV
+python generate.py --config config_AuAu200_jet.yaml        # ... with jet source terms
+jupyter lab explore_fastdata.ipynb                         # browse a run interactively
 ```
 
 | | |
@@ -36,6 +39,64 @@ a = MultiH5Array(['data/dAu_25ev_mb.h5', 'workflow_fastdata/out/fastdata_dAu.h5'
 ```
 
 They are **not the same physics**, though — see [Differences from the MUSIC data](#differences-from-the-music-data).
+
+## The shipped systems
+
+| config | system | grid x tau | notes |
+|---|---|---|---|
+| `config.yaml` | d+Au | 32x32x16 x 30 | the fast default; runs out of the box |
+| `config_dAu.yaml` | d+Au 200 GeV | 65x65x33 x 39 | matches `data/dAu_25ev_mb.h5` |
+| `config_dAu_jet.yaml` | d+Au 200 GeV | 65x65x33 x 39 | + a back-to-back parton pair |
+| `config_AuAu200.yaml` | Au+Au 200 GeV | 65x65x33 x 105 | lattice EoS, min-bias |
+| `config_AuAu200_jet.yaml` | Au+Au 200 GeV | 65x65x33 x 105 | + a back-to-back parton pair |
+
+The Au+Au defaults were measured rather than assumed:
+
+- The **transverse grid is unchanged** at 65x65 and 0.3125 fm. Checked at b = 2, 7 and 11 fm: the
+  energy density on the x/y boundary faces stays at the vacuum floor, so the fireball is
+  contained even peripherally.
+- **`target_T = 0.30`** puts a b = 2 fm event at `e = 44.7 GeV/fm^3` and `T = 0.385 GeV` at tau0 --
+  the right ballpark for central Au+Au at 200 GeV.
+- **`choose_ntau = 105`** (tau to 11 fm) because a central event freezes out at **tau = 9.5 fm**
+  with the lattice EoS. With the conformal EoS the same event freezes out at 4.1 fm, so
+  `config_AuAu200.yaml` defaults to `hotqcd_smash` and fetches MUSIC's table on first use.
+- **`tau_delay = 2.0`** in the jet config -- the X-SCAPE default, which d+Au cannot use (it
+  freezes out too early, see below) but Au+Au comfortably can.
+
+Centrality, from 3462 sampled min-bias events (`b` ranges by Npart):
+
+| centrality | b [fm] | &lt;Npart&gt; |
+|---|---|---|
+| 0-5% | 0.1 - 3.7 | 353 |
+| 0-10% | 0.1 - 5.1 | 329 |
+| 10-20% | 4.0 - 7.0 | 239 |
+| 20-30% | 6.0 - 8.5 | 168 |
+| 30-40% | 7.6 - 9.9 | 117 |
+| 40-50% | 8.6 - 11.1 | 77 |
+
+Set a bin with `initial_state.b: [4.0, 7.0]`. Note that `choose_ntau = 105` means Au+Au files do
+**not** concatenate with the 39-frame d+Au files in one `MultiH5Array` -- the multi-file check
+compares `choose_ntau`. That is a physical difference, not a formatting one.
+
+## Looking at what you generated
+
+```python
+from fast_data import viz
+br = viz.EventBrowser("out/fastdata_AuAu200_jet.h5")
+print(br.describe())
+br.plot_slice(event=0, itau=25, ieta=16)   # x-y + flow, x-eta, and the tau history
+br.plot_evolution(event=0)                 # a filmstrip to freeze-out + an eta-tau map
+br.plot_initial_state(event=0)             # the 3D scatter mc_glauber_tilted_hd5.py draws
+```
+
+`workflow_fastdata/explore_fastdata.ipynb` wires these to sliders for **event**, **eta slice** and
+**tau frame**, plus a channel picker and a toggle between `arr` and `source/S`. Everything reads
+one frame at a time, so a multi-GiB file opens instantly.
+
+Flow arrows are hidden in cells below `quiver_floor` (1e-3) of the frame's peak energy density:
+in a near-vacuum cell the Landau match is ill-conditioned and `|v|` runs to the solver's cap, so
+those arrows describe the reconstruction rather than the fluid -- and they vastly outnumber the
+real ones.
 
 ## Configuration
 
@@ -212,11 +273,19 @@ The residual shape error is stored as `n_raw` and flagged `UNDER_RESOLVED` / `SH
 produced at negative proper time, and `tau: auto` reports the conflict rather than clipping it.
 `config_dAu_jet.yaml` therefore ships `tau_delay: 1.0`.
 
-**Vacuum deposits.** A hard parton dropped into a nearly empty cell has no subluminal Landau
-solution: the energy–momentum tensor goes spacelike and the solver diverges. `generate.py` stops
-with a diagnosis rather than writing NaN, because such a file would load, train, and poison a
-model without announcing itself. Use `placement_weight: energy_weighted`, lower the parton
-energy, or refine the grid.
+**Evolving past freeze-out.** A fireball taken far beyond freeze-out is essentially vacuum on the
+grid, and the scheme is not stable there: a central Au+Au event freezes out at tau = 9.5 fm and
+diverges around tau = 9 if it is made to keep going *(measured with the conformal EoS, which
+freezes out at 4.1 fm)*. Since those frames are zeroed anyway, `output.stop_at_freezeout` (on by
+default) ends the loop once the fireball is cold everywhere and every droplet has fired. This is
+the most common cause of a divergence, and turning the switch off is rarely what you want.
+
+**Vacuum deposits.** Separately, a hard parton dropped into a nearly empty cell has no subluminal
+Landau solution: the energy–momentum tensor goes spacelike. Use `placement_weight:
+energy_weighted`, lower the parton energy, or refine the grid.
+
+In either case `generate.py` stops with a diagnosis naming the likely cause rather than writing
+NaN, because such a file would load, train, and poison a model without announcing itself.
 
 **The velocity cap at large |η|.** A fluid at rest in the lab has Milne speed `tanh(eta)`, which
 exceeds the solver's `V_CAP = 0.9999` beyond `|eta| ≈ 4.6`. The FNO grid runs to `|eta| = 5`, so

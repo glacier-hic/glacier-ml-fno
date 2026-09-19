@@ -376,7 +376,7 @@ def energy_density_3d(ev, x, y, eta, *, K=1.0, quantity="energy", eos=None, e_fl
     return e + e_floor
 
 
-def plot_initial_state(e, x, y, eta, *, title=None, out=None, threshold=0.02):
+def plot_initial_state(e, x, y, eta, *, title=None, out=None, threshold=0.02, show=None):
     """Quick-look visualisation of one initial state: a 3D scatter of the whole
     (x, y, eta) energy/entropy-density field, plus the x-y slice at eta = 0.
 
@@ -384,6 +384,8 @@ def plot_initial_state(e, x, y, eta, *, title=None, out=None, threshold=0.02):
     x, y, eta    : grid centres (fm, fm, rapidity), as returned by centres()
     threshold    : keep points with e > threshold * e.max() in the 3D scatter
     out          : if given, save the figure to this path instead of showing it
+    show         : call plt.show() (default: only when `out` is not given and we are not in a
+                   notebook, where the returned figure is displayed automatically anyway)
     """
     import matplotlib.pyplot as plt
     from mpl_toolkits.mplot3d import Axes3D  # noqa: F401  (registers the 3D projection)
@@ -416,7 +418,12 @@ def plot_initial_state(e, x, y, eta, *, title=None, out=None, threshold=0.02):
     if out:
         fig.savefig(out, dpi=150)
         plt.close(fig)
-    else:
+        return fig
+    if show is None:
+        # In a notebook the returned figure is rendered by the display hook, so calling show()
+        # as well draws it twice; under a non-interactive backend it merely warns.
+        show = "inline" not in plt.get_backend().lower() and plt.isinteractive()
+    if show:
         plt.show()
     return fig
 

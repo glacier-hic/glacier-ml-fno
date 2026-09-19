@@ -140,15 +140,53 @@ def test_e2e_shards_are_independently_valid(tmp_path):
         assert d["nevents"] == d["arr"].shape[0] == 2
 
 
-def test_e2e_a_vacuum_deposit_fails_loudly_instead_of_writing_nan(tmp_path):
-    """Dumping a hard parton into a near-empty cell has no subluminal Landau solution.  The run
-    must stop with a diagnosis rather than quietly write NaN into a training file, because such
-    a file loads, trains and poisons the model without ever announcing itself."""
-    from fast_data.evolve import EvolutionDiverged
-    src = {"enabled": True, "params": {"tau_delay": 0.5},
-           "partons": {"x": 0.0, "y": 0.0, "eta": 0.0, "tau": 0.6,
-                       "E": 5.0, "px": 5.0, "py": 0.0, "pz": 0.0}}
-    cfg, out = _cfg(tmp_path, "boom.h5", source=src,
-                    initial_state={"b": 7.5, "target_T": 0.28, "calib_events": 8})
-    with pytest.raises(EvolutionDiverged, match="empty cell|spacelike|float32"):
-        generate.main(["--config", cfg])
+def test_e2e_the_frame_guard_rejects_unphysical_data():
+    """A training file full of NaN loads, trains and poisons a model without announcing itself,
+    so a frame that cannot be valid training data must stop the run.
+
+    Tested directly on the guard rather than by contriving a divergence end to end: since
+    evolution now stops at freeze-out, the scenario that used to blow up (a fireball evolved far
+    past freeze-out, where the grid is essentially vacuum) no longer arises, and a test that
+    depends on a solver instability is not one worth keeping.
+    """
+    from fast_data.evolve import EvolutionDiverged, _check_frame
+
+    good = np.ones((4, 2, 2, 2), dtype=np.float32) * 0.5
+    _check_frame(good, 3, 1.2)                       # must not raise
+
+    nan = good.copy(); nan[0, 0, 0, 0] = np.nan
+    with pytest.raises(EvolutionDiverged, match="non-finite"):
+        _check_frame(nan, 3, 1.2)
+
+    fast = good.copy(); fast[1, 0, 0, 0] = 1.5
+    with pytest.raises(EvolutionDiverged, match="spacelike"):
+        _check_frame(fast, 3, 1.2)
+
+    # float64 here on purpose: the solver hands the guard its own dtype, and in a float32 run
+    # anything past the float32 range is already inf and caught by the check above.  The range
+    # check is what catches a float64 run whose values could not be stored.
+    huge = np.ones((4, 2, 2, 2), dtype=np.float64) * 0.5
+    huge[0, 0, 0, 0] = 1e39
+    with pytest.raises(EvolutionDiverged, match="float32"):
+        _check_frame(huge, 3, 1.2)
+
+    # the diagnosis names the cause that applies, rather than always blaming a jet
+    with pytest.raises(EvolutionDiverged, match="freeze-out"):
+        _check_frame(nan, 3, 1.2, has_source=False)
+    with pytest.raises(EvolutionDiverged, match="jet deposit"):
+        _check_frame(nan, 3, 1.2, has_source=True)
+
+
+def test_e2e_evolution_stops_once_the_fireball_has_frozen_out(tmp_path):
+    """Frames past freeze-out are zeroed anyway, and continuing to step a near-vacuum grid is
+    where the scheme goes unstable.  Stopping must not change the frames that are kept."""
+    import h5py
+    cfg, out = _cfg(tmp_path, "stop.h5", time={"choose_ntau": 30}, output={"T_fo": 0.150})
+    assert generate.main(["--config", cfg]) == 0
+    with h5py.File(out) as f:
+        arr, nfo = f["arr"][:], f["ntau_freezeout"][:]
+        assert np.isfinite(arr).all()
+        for i, n in enumerate(nfo):
+            assert n < 30, "this config should freeze out well inside the tau range"
+            assert (arr[i, ..., n - 1:] == 0).all(), "the tail must be zero"
+            assert np.abs(arr[i, 0, ..., :n - 1]).max() > 0, "the kept frames must hold data"

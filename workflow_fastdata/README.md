@@ -8,11 +8,18 @@ python generate.py --config config_dAu.yaml --device mps   # the real training g
 python generate.py --config config_dAu_jet.yaml            # ... with jet source terms
 ```
 
-| config | grid | what it is |
-|---|---|---|
-| `config.yaml` | 32×32×16 | the fast default; runs out of the box |
-| `config_dAu.yaml` | 65×65×33×39 | matches `data/dAu_25ev_mb.h5`, no jet source |
-| `config_dAu_jet.yaml` | 65×65×33×39 | the same plus a back-to-back parton pair; the full jet-source schema is documented inline |
+| config | system | grid × τ | what it is |
+|---|---|---|---|
+| `config.yaml` | d+Au | 32×32×16 × 30 | the fast default; runs out of the box |
+| `config_dAu.yaml` | d+Au 200 GeV | 65×65×33 × 39 | matches `data/dAu_25ev_mb.h5`, no jet source |
+| `config_dAu_jet.yaml` | d+Au 200 GeV | 65×65×33 × 39 | the same plus a back-to-back parton pair; the full jet-source schema is documented inline |
+| `config_AuAu200.yaml` | Au+Au 200 GeV | 65×65×33 × 105 | RHIC Au+Au, lattice EoS, min-bias |
+| `config_AuAu200_jet.yaml` | Au+Au 200 GeV | 65×65×33 × 105 | the same plus a back-to-back parton pair |
+
+Au+Au lives to ~9.5 fm with the lattice EoS (against 4.1 fm with the conformal one), hence the
+105 τ frames and the `hotqcd_smash` default — which fetches MUSIC's table on first use. Those
+files do **not** concatenate with the 39-frame d+Au files; the multi-file check compares
+`choose_ntau`.
 
 Useful flags:
 
@@ -26,7 +33,24 @@ Useful flags:
 --selftest           the solver and Glauber physics self-tests
 ```
 
-Run outputs land in `./out/`, which `.gitignore` already covers.
+Run outputs land in `./out/`, and a downloaded EoS table in `./eos/`; `.gitignore` covers both.
+
+## Looking at the result
+
+```bash
+jupyter lab explore_fastdata.ipynb
+```
+
+Sliders for **event**, **η slice** and **τ frame**, a channel picker, and a toggle between the
+evolution and the jet source it carries. The same plots are available from a script:
+
+```python
+from fast_data import viz
+br = viz.EventBrowser("out/fastdata_AuAu200_jet.h5")
+br.plot_slice(event=0, itau=25, ieta=16)
+br.plot_evolution(event=0)
+br.plot_initial_state(event=0)
+```
 
 The full reference — the YAML schema, the parton grammar, the output layout, and the caveats that
 matter before trusting a number — is in [`README_FastData.md`](../README_FastData.md).

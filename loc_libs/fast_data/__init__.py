@@ -39,6 +39,7 @@ _LAZY = {
     "fv": ".fv",
     "glauber": ".glauber",
     "gubser": ".gubser",
+    "viz": ".viz",
     "evolve": ".evolve",
     "convert": ".convert",
     "partons": ".partons",

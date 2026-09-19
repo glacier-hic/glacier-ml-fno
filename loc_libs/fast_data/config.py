@@ -113,6 +113,7 @@ DEFAULTS = {
         "T_fo": 0.150,
         "freezeout": "max_T",       # max_T | central_T | never
         "zero_after_freezeout": True,
+        "stop_at_freezeout": True,
         "write_source": True,
         "write_diagnostics": True,
         "extra_attrs": {},
