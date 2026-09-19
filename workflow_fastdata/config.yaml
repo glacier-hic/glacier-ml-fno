@@ -54,7 +54,7 @@ initial_state:
   quantity: entropy        # entropy: K*profile is s [1/fm^3];  energy: K*profile is e
   # exactly ONE of the four normalisations:
   K:        null
-  target_T: 0.30           # calibrate K so the central T is this [GeV]
+  target_T: 0.25           # calibrate K so the central T at b=0 is this [GeV]
   target_e: null
   target_s: null
   calib_b:      0.0

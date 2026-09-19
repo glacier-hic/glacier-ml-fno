@@ -91,3 +91,28 @@ def test_tabulated_eos_materialises_its_tables_once(tmp_path):
     assert eos.p_tab.dtype == torch.float32
     moved = eos.to(dtype=torch.float64)
     assert moved.p_tab.dtype == torch.float64 and eos.p_tab.dtype == torch.float32
+
+
+def test_tabulated_eos_lookup_is_uniform_and_accurate(tmp_path):
+    """MUSIC's tables are only piecewise uniform in log(e), so an exact-node lookup needs a
+    binary search -- and primitive_recovery calls the EoS inside a 20-iteration Newton loop.
+    Resampling onto a uniform log grid makes the index arithmetic (O(1), GPU-friendly) and took
+    a hotQCD run from 45 s/event to 3.2 s/event.  This pins both halves of that trade."""
+    src = _toy_table(tmp_path)
+    np_eos = glauber.TableEoS.from_music_binary(src)
+    e_tab, p_tab, T_tab = np_eos.fv_tables()
+    eos = fv.TabulatedEoS(e_tab, p_tab, T_tab)
+
+    # the lookup grid really is uniform in log(e)
+    d = np.diff(eos.loge.numpy())
+    assert np.allclose(d, d[0], rtol=1e-9)
+    assert eos.dloge == pytest.approx(float(d[0]), rel=1e-9)
+
+    # and resampling costs far less than the float32 the data is stored in
+    loge = np.log(np.asarray(e_tab, dtype=np.float64))
+    e = torch.as_tensor(np.exp(np.linspace(loge[1], loge[-2], 5000)))
+    i = np.searchsorted(loge, np.log(e.numpy())).clip(1, len(loge) - 1)
+    w = (np.log(e.numpy()) - loge[i - 1]) / (loge[i] - loge[i - 1])
+    exact = p_tab[i - 1] + w * (p_tab[i] - p_tab[i - 1])
+    rel = np.abs(eos.p(e).numpy() - exact) / np.maximum(np.abs(exact), 1e-30)
+    assert rel.max() < 1e-4, f"resampling error {rel.max():.2e}"

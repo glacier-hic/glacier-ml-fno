@@ -144,18 +144,41 @@ class TabulatedEoS:
     Pass device=None/dtype=torch.float64 for the historical CPU behaviour.
     """
 
-    def __init__(self, e_tab, p_tab, T_tab, device=None, dtype=torch.float64):
+    #: points on the uniform log(e) lookup grid (4 tables x 64k x 4 B = 1 MB); see __init__
+    N_UNIFORM = 65536
+
+    def __init__(self, e_tab, p_tab, T_tab, device=None, dtype=torch.float64, n_uniform=None):
         e64 = torch.as_tensor(e_tab, dtype=torch.float64)
         p64 = torch.as_tensor(p_tab, dtype=torch.float64)
         T64 = torch.as_tensor(T_tab, dtype=torch.float64)
         # cs2 = dp/de from the table (centred), clipped to (0, 1)
         cs2 = torch.gradient(p64, spacing=(e64,))[0].clamp(1e-4, 0.999)
+
+        # Resample onto a grid that is UNIFORM in log(e).  MUSIC's tables are only piecewise
+        # uniform (a coarse low-e extension in front of the fine part), so a lookup needs a
+        # binary search -- and primitive_recovery calls the EoS inside a 20-iteration Newton
+        # loop, several times per step, which made a tabulated run ~30x slower than a conformal
+        # one.  On a uniform grid the index is arithmetic, so the lookup is O(1) and vectorises
+        # cleanly on the GPU.  N_UNIFORM is chosen finer than the source table everywhere, so
+        # the resampling adds nothing on top of the linear interpolation already in the data.
+        n_uniform = int(n_uniform or self.N_UNIFORM)
+        loge_src = torch.log(e64)
+        loge_u = torch.linspace(float(loge_src[0]), float(loge_src[-1]), n_uniform,
+                                dtype=torch.float64)
+        idx = torch.searchsorted(loge_src, loge_u).clamp(1, len(loge_src) - 1)
+        x0, x1 = loge_src[idx - 1], loge_src[idx]
+        w = ((loge_u - x0) / (x1 - x0)).clamp(0.0, 1.0)
+        resample = lambda tab: tab[idx - 1] + w * (tab[idx] - tab[idx - 1])
+
         to = dict(device=device, dtype=dtype)
-        self.loge = torch.log(e64).to(**to)
-        self.p_tab = p64.to(**to)
-        self.T_tab = T64.to(**to)
-        self.cs2_tab = cs2.to(**to)
-        self.device, self.dtype = self.loge.device, self.loge.dtype
+        self.loge0 = float(loge_u[0])
+        self.dloge = float(loge_u[1] - loge_u[0])
+        self.n = n_uniform
+        self.p_tab = resample(p64).to(**to)
+        self.T_tab = resample(T64).to(**to)
+        self.cs2_tab = resample(cs2).to(**to)
+        self.loge = loge_u.to(**to)          # kept for introspection and tests
+        self.device, self.dtype = self.p_tab.device, self.p_tab.dtype
 
     def to(self, device=None, dtype=None):
         """Return a view of this EoS with its tables on another device/dtype."""
@@ -163,15 +186,18 @@ class TabulatedEoS:
         out = object.__new__(TabulatedEoS)
         for k in ("loge", "p_tab", "T_tab", "cs2_tab"):
             setattr(out, k, getattr(self, k).to(**to))
-        out.device, out.dtype = out.loge.device, out.loge.dtype
+        for k in ("loge0", "dloge", "n"):
+            setattr(out, k, getattr(self, k))
+        out.device, out.dtype = out.p_tab.device, out.p_tab.dtype
         return out
 
     def _interp(self, e, tab):
-        loge = torch.log(e.clamp_min(1e-30)).to(self.loge.dtype)
-        i = torch.searchsorted(self.loge, loge).clamp(1, len(self.loge) - 1)
-        x0, x1 = self.loge[i - 1], self.loge[i]
-        y0, y1 = tab[i - 1], tab[i]
-        w = ((loge - x0) / (x1 - x0)).clamp(0.0, 1.0)
+        loge = torch.log(e.clamp_min(1e-30)).to(tab.dtype)
+        f = ((loge - self.loge0) / self.dloge).clamp(0.0, self.n - 1 - 1e-6)
+        i = f.long()
+        w = f - i.to(f.dtype)
+        y0 = tab[i]
+        y1 = tab[(i + 1).clamp(max=self.n - 1)]
         return (y0 + w * (y1 - y0)).to(e.dtype)
 
     def p(self, e):

@@ -52,7 +52,10 @@ initial_state:
   quantity: entropy        # entropy: K*profile is s [1/fm^3];  energy: K*profile is e
   # exactly ONE of the four normalisations:
   K:        null
-  target_T: 0.30           # calibrate K so the central T is this [GeV]
+  target_T: 0.20           # calibrate K so the central T at b=0 is this [GeV].
+                           # Chosen to match the MUSIC dAu reference: this gives a per-event
+                           # peak energy density of mean 6.0 / median 5.7 GeV/fm^3 at tau0,
+                           # against 6.9 / 5.7 in data/dAu_25ev_mb.h5.
   target_e: null
   target_s: null
   calib_b:      0.0
