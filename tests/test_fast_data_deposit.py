@@ -140,3 +140,53 @@ def test_d8_support_box_is_a_true_superset():
     eta = rng.uniform(hi + 0.05, hi + 2.0, 500)
     kt = K.k_tau(2.4, drop[1], drop[2], eta, drop, P)
     assert np.all(kt == 0.0), "kernel is non-zero outside the claimed support"
+
+
+def test_d9_milne_conversion_agrees_with_the_solvers_own_helper():
+    """An independent check of the eta basis conversion.
+
+    test_d2 validates it through fv.cartesian_four_momentum; this pins it directly against
+    fv.cartesian_vector_to_milne_q, the solver's own already-validated Cartesian -> Milne
+    routine (which does J^eta = (cosh J^z - sinh J^t)/tau and divides by dV).  Two independent
+    routes to the same numbers means a sign or a factor of tau cannot hide in either.
+    """
+    g = _grid(21, 17)
+    drop = np.array([1.2, 0.4, -0.3, 0.6, 7.0, 2.0, -1.5, 3.0])
+    tau_q = drop[0] + P.tau_delay
+    patch = droplet_weights(drop, tau_q, g, P)
+    assert not patch.is_empty
+
+    mine = milne_dq_from_cartesian(patch, drop[4:8], tau_q, g)
+
+    # the solver's helper wants the normalised kernel K on the full grid, with sum K dV = 1
+    K = torch.zeros(1, 1, g.nx, g.ny, g.neta, dtype=torch.float64)
+    dV = float(g.dx) * float(g.dy) * float(g.deta)
+    K[0, 0, patch.ix, patch.iy, patch.ie] = torch.as_tensor(patch.w) / dV
+    assert float(K.sum()) * dV == pytest.approx(1.0, abs=1e-12)
+    dP = torch.as_tensor(drop[4:8], dtype=torch.float64).view(1, 1, 4)
+    theirs = fv.cartesian_vector_to_milne_q(dP, K, tau_q, g)
+
+    got = torch.zeros_like(theirs)
+    got[0, :, patch.ix, patch.iy, patch.ie] = torch.as_tensor(mine)
+    assert torch.allclose(got, theirs, atol=1e-13, rtol=0), \
+        f"max |diff| = {float((got - theirs).abs().max()):.3e}"
+
+
+def test_d10_emulate_float32_reproduces_the_cpp_precision_boundary():
+    """Jetscape::real is float, so the C++ rounds the droplet on ingest and jmu on egress while
+    computing in double between.  The flag exists for bit-comparable regression, so it has to
+    actually change the result by about float32 epsilon and nothing more."""
+    from fast_data.liquefier import kernel as K
+    drop = np.array([1.0, 0.2, -0.1, 0.5, 3.0, 1.0, 0.5, -2.0])
+    tau = drop[0] + P.tau_delay
+    rng = np.random.default_rng(3)
+    x, y = rng.uniform(-2, 2, 400), rng.uniform(-2, 2, 400)
+    eta = rng.uniform(-1.5, 1.5, 400)
+    f64 = K.smearing_kernel_jmu(tau, x, y, eta, drop, P, emulate_float32=False)
+    f32 = K.smearing_kernel_jmu(tau, x, y, eta, drop, P, emulate_float32=True)
+    nz = np.abs(f64) > 0
+    assert nz.any(), "the test points missed the deposit entirely"
+    rel = np.abs(f32[nz] - f64[nz]) / np.abs(f64[nz])
+    assert rel.max() < 2e-6, f"float32 emulation differs by {rel.max():.2e}"
+    # and it must not move the support: zeros stay zeros
+    assert np.array_equal(f64 == 0, f32 == 0)
