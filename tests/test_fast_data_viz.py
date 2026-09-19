@@ -300,3 +300,71 @@ def test_a_chunk_too_large_to_cache_is_not_cached(tmp_path):
     with viz.EventBrowser(jet, max_cache_bytes=1024) as br:
         assert br.cache_bytes == 0
         assert br.frame(0, 0, 0).shape == (41, 41, 5)   # and still reads correctly
+
+
+# ------------------------------------------------------------------ colour scaling
+#
+# A fireball cools by ~100x between tau0 and freeze-out, so one linear scale pinned to the peak
+# renders every late frame as black.  These pin the scaling rules rather than the pictures.
+
+def _norms(fig):
+    """The norms of the heatmaps only -- a scatter's ScalarMappable carries an empty one.
+
+    Colour bars are drawn as meshes too and share their mappable's norm object, so counting
+    DISTINCT norm objects is the robust way to ask how many scales a figure really uses.
+    """
+    from matplotlib.collections import QuadMesh
+
+    return [m.norm for ax in fig.axes for m in ax.collections
+            if isinstance(m, QuadMesh) and m.norm is not None and m.norm.vmax is not None]
+
+
+def test_evolution_is_logarithmic_by_default(sample):
+    from matplotlib.colors import LogNorm
+    with viz.EventBrowser(sample) as br:
+        fig = br.plot_evolution(event=0, n_frames=4)
+        norms = [n for n in _norms(fig) if isinstance(n, LogNorm)]
+        assert norms, "the filmstrip and the eta-tau map must default to a log scale"
+        for n in norms:                       # bounded below, never down to the vacuum floor
+            assert n.vmin > 0 and n.vmax / n.vmin == pytest.approx(1e3, rel=0.01)
+        plt.close(fig)
+
+
+def test_evolution_shares_one_scale_across_the_strip(sample):
+    """Shared, or the frames stop being comparable and the cooling is invisible."""
+    with viz.EventBrowser(sample) as br:
+        # two scales in the whole figure: one shared by the strip, one for the eta-tau map,
+        # which plots max over x,y and legitimately differs
+        fig = br.plot_evolution(event=0, n_frames=4)
+        assert len({id(n) for n in _norms(fig)}) == 2
+        plt.close(fig)
+
+        fig = br.plot_evolution(event=0, n_frames=4, per_frame=True)
+        assert len({id(n) for n in _norms(fig)}) > 2      # one per panel instead
+        plt.close(fig)
+
+
+def test_evolution_linear_still_available(sample):
+    from matplotlib.colors import LogNorm
+    with viz.EventBrowser(sample) as br:
+        fig = br.plot_evolution(event=0, n_frames=3, log=False)
+        assert not any(isinstance(n, LogNorm) for n in _norms(fig))
+        plt.close(fig)
+
+
+def test_log_norm_floor_is_relative_not_the_vacuum_floor(sample):
+    """The raw minimum is 1e-6; spanning to it would leave the fireball in the top sliver."""
+    a = np.array([1e-6, 1e-3, 1.0, 30.0])
+    n = viz._log_norm(a, dynamic_range=1e4)
+    assert n.vmax == pytest.approx(30.0)
+    assert n.vmin == pytest.approx(30.0 / 1e4)
+    assert viz._log_norm(np.zeros(5)) is None
+
+
+def test_slice_log_applies_to_both_heatmaps(sample):
+    """`log` reached only the x-y panel once; the x-eta panel stayed linear beside it."""
+    from matplotlib.colors import LogNorm
+    with viz.EventBrowser(sample) as br:
+        fig = br.plot_slice(event=0, itau=1, ieta=2, log=True, quiver=False)
+        assert sum(isinstance(n, LogNorm) for n in _norms(fig)) >= 2
+        plt.close(fig)

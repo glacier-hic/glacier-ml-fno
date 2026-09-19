@@ -164,14 +164,30 @@ def flow_mask(e_slice, floor=1e-3):
     return e_slice > floor * max(peak, 1e-30)
 
 
+def _log_norm(a, dynamic_range=1e4):
+    """A LogNorm over the positive part of `a`, or None if there is none.
+
+    Bounded below at `dynamic_range` under the peak: the raw minimum of a hydro field is the
+    vacuum floor (1e-6 GeV/fm^3), and stretching the colour map over ten decades to reach it
+    leaves the fireball itself in the top sliver of the bar.
+    """
+    from matplotlib.colors import LogNorm
+
+    pos = np.asarray(a)[np.asarray(a) > 0]
+    if not pos.size:
+        return None
+    hi = float(pos.max())
+    return LogNorm(vmin=max(float(pos.min()), hi / dynamic_range), vmax=hi)
+
+
 def _fig(figsize):
     import matplotlib.pyplot as plt
     return plt.subplots(1, 3, figsize=figsize, constrained_layout=True)
 
 
 def plot_slice(br: EventBrowser, event=0, itau=0, ieta=None, *, channel=_E, quiver=True,
-               n_arrows=18, quiver_floor=1e-3, log=False, vmax=None, cmap="inferno",
-               show_source=None, figsize=(15, 4.4)):
+               n_arrows=18, quiver_floor=1e-3, log=False, dynamic_range=1e4, vmax=None,
+               cmap="inferno", show_source=None, figsize=(15, 4.4)):
     """x-y heatmap at one (tau, eta), the x-eta slice at y=0, and the tau history.
 
     The middle panel is the longitudinal view, which is where the tilt of the Glauber initial
@@ -183,7 +199,6 @@ def plot_slice(br: EventBrowser, event=0, itau=0, ieta=None, *, channel=_E, quiv
     the picture.
     """
     import matplotlib.pyplot as plt
-    from matplotlib.colors import LogNorm
 
     if ieta is None:
         ieta = br.neta // 2
@@ -203,11 +218,7 @@ def plot_slice(br: EventBrowser, event=0, itau=0, ieta=None, *, channel=_E, quiv
     # --- (1) transverse slice -------------------------------------------------------
     ax = axes[0]
     img = field[:, :, ieta].T
-    norm = None
-    if log:
-        pos = img[img > 0]
-        if pos.size:
-            norm = LogNorm(vmin=max(pos.min(), pos.max() * 1e-4), vmax=pos.max())
+    norm = _log_norm(img, dynamic_range) if log else None
     im = ax.pcolormesh(br.x, br.y, img, cmap=cmap, shading="auto", norm=norm,
                        vmax=(None if norm is not None else vmax))
     fig.colorbar(im, ax=ax, label=lbl)
@@ -226,7 +237,8 @@ def plot_slice(br: EventBrowser, event=0, itau=0, ieta=None, *, channel=_E, quiv
     # --- (2) longitudinal slice ------------------------------------------------------
     ax = axes[1]
     iy0 = br.ny // 2
-    im = ax.pcolormesh(br.eta, br.x, field[:, iy0, :], cmap=cmap, shading="auto")
+    im = ax.pcolormesh(br.eta, br.x, field[:, iy0, :], cmap=cmap, shading="auto",
+                       norm=_log_norm(field[:, iy0, :], dynamic_range) if log else None)
     fig.colorbar(im, ax=ax, label=lbl)
     ax.axvline(br.eta[ieta], color="cyan", lw=1.2, ls="--")
     ax.set_xlabel(r"$\eta$"); ax.set_ylabel("x [fm]")
@@ -242,10 +254,14 @@ def plot_slice(br: EventBrowser, event=0, itau=0, ieta=None, *, channel=_E, quiv
                    label=rf"freeze-out ({br.tau_fo[event]:.2f} fm)")
     d = br.droplets(event)
     if d is not None and len(d):
-        for k, row in enumerate(d):
-            tdep = row[0] + float(br.attrs.get("liquefier_tau_delay", 0.0))
-            ax.axvline(tdep, color="tab:green", lw=1.0, alpha=0.8,
-                       label="jet deposit" if k == 0 else None)
+        tdep = d[:, 0] + float(br.attrs.get("liquefier_tau_delay", 0.0))
+        if len(tdep) > 8:                      # a trajectory: the window, not 32 hairlines
+            ax.axvspan(tdep.min(), tdep.max(), color="tab:green", alpha=0.15,
+                       label=f"jet depositing ({len(tdep)} droplets)")
+        else:
+            for k, t in enumerate(tdep):
+                ax.axvline(t, color="tab:green", lw=1.0, alpha=0.8,
+                           label="jet deposit" if k == 0 else None)
     ax.set_yscale("log"); ax.set_xlabel(r"$\tau$ [fm]")
     ax.set_ylabel(r"max $e$ [GeV/fm$^3$]")
     ax.set_title(f"event {event} history")
@@ -275,40 +291,69 @@ def _title(br, event):
 
 
 def plot_evolution(br: EventBrowser, event=0, *, n_frames=6, ieta=None, cmap="inferno",
-                   figsize=None):
-    """A filmstrip of x-y slices from tau0 to freeze-out, plus the eta-tau history."""
+                   figsize=None, log=True, dynamic_range=1e3, per_frame=False):
+    """A filmstrip of x-y slices from tau0 to freeze-out, plus the eta-tau history.
+
+    Both panels are LOGARITHMIC by default, because a central Au+Au fireball cools by a factor
+    of ~100 between tau0 and freeze-out (measured: e_max 31.6 -> 0.25 GeV/fm^3).  The obvious
+    choice -- one linear scale pinned to the peak -- therefore renders every frame after the
+    first two as black, and the eta-tau map as a bright sliver at early tau over an empty field.
+
+    The scale spans `dynamic_range` below the peak, shared across the strip so the frames stay
+    comparable.  `per_frame=True` rescales each panel to its own maximum instead: every frame is
+    then maximally legible, but the cooling can no longer be read off the picture.
+    """
     import matplotlib.pyplot as plt
+    from matplotlib.colors import LogNorm, Normalize
 
     if ieta is None:
         ieta = br.neta // 2
     live = max(br.live(event), 1)
     idx = np.unique(np.linspace(0, live - 1, n_frames).astype(int))
-    figsize = figsize or (2.5 * len(idx), 5.4)
+    figsize = figsize or (2.6 * len(idx), 5.8)
+
+    cmap = plt.get_cmap(cmap).copy()
+    cmap.set_bad(cmap(0.0))          # LogNorm masks zeros; show them as the floor, not blank
+
+    def norm_for(peak):
+        hi = float(peak) if np.isfinite(peak) and peak > 0 else 1.0
+        return LogNorm(vmin=hi / dynamic_range, vmax=hi) if log else Normalize(0.0, hi)
+
+    slices = [br.frame(event, int(k), _E)[:, :, ieta].T for k in idx]
+    shared = None if per_frame else norm_for(max(float(sl.max()) for sl in slices))
 
     fig = plt.figure(figsize=figsize, constrained_layout=True)
     gs = fig.add_gridspec(2, len(idx))
-    vmax = float(np.abs(br.frame(event, 0, _E)).max())
-    for j, k in enumerate(idx):
+    strip, im = [], None
+    for j, (k, sl) in enumerate(zip(idx, slices)):
         ax = fig.add_subplot(gs[0, j])
-        ax.pcolormesh(br.x, br.y, br.frame(event, int(k), _E)[:, :, ieta].T,
-                      cmap=cmap, shading="auto", vmin=0, vmax=vmax)
-        ax.set_title(rf"$\tau$={br.tau[k]:.2f}", fontsize=9)
+        im = ax.pcolormesh(br.x, br.y, sl, cmap=cmap, shading="auto",
+                           norm=shared if shared is not None else norm_for(sl.max()))
+        strip.append(ax)
+        ax.set_title(rf"$\tau$={br.tau[k]:.2f}" + (rf"  (max {sl.max():.3g})" if per_frame else ""),
+                     fontsize=8)
         ax.set_aspect("equal"); ax.set_xticks([]); ax.set_yticks([])
         if j == 0:
             ax.set_ylabel(rf"$e$ at $\eta$={br.eta[ieta]:+.1f}", fontsize=9)
+    if shared is not None:
+        fig.colorbar(im, ax=strip, label=r"$e$ [GeV/fm$^3$]", fraction=0.03, pad=0.01)
 
     # eta-tau map of the transverse-maximum energy density
     ax = fig.add_subplot(gs[1, :])
     m = np.array([br.frame(event, k, _E).max(axis=(0, 1)) for k in range(live)])
-    im = ax.pcolormesh(br.tau[:live], br.eta, m.T, cmap=cmap, shading="auto")
+    im = ax.pcolormesh(br.tau[:live], br.eta, m.T, cmap=cmap, shading="auto",
+                       norm=norm_for(m.max()))
     fig.colorbar(im, ax=ax, label=r"max$_{x,y}$ $e$ [GeV/fm$^3$]")
     ax.set_xlabel(r"$\tau$ [fm]"); ax.set_ylabel(r"$\eta$")
+    for k in idx:
+        ax.axvline(br.tau[k], color="w", lw=0.6, alpha=0.35)      # where the strip was sampled
     d = br.droplets(event)
     if d is not None and len(d):
         delay = float(br.attrs.get("liquefier_tau_delay", 0.0))
-        ax.scatter(d[:, 0] + delay, d[:, 3], marker="x", s=60, c="cyan", label="jet deposits")
-        ax.legend(fontsize=8)
-    fig.suptitle(_title(br, event), fontsize=10)
+        ax.scatter(d[:, 0] + delay, d[:, 3], marker="x", s=45, c="cyan", label="jet deposits")
+        ax.legend(fontsize=8, loc="upper right")
+    fig.suptitle(_title(br, event) + ("   |   log scale" if log else "   |   linear scale"),
+                 fontsize=10)
     return fig
 
 

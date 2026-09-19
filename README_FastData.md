@@ -139,6 +139,23 @@ The colour scale ignores a disc of twice the droplet spread radius around the so
 being deposited into runs an order of magnitude above the wake and would otherwise set the scale
 and leave the cone a saturated blob.
 
+### Colour scales
+
+`plot_evolution` is **logarithmic by default**, spanning `dynamic_range` (1e3) below the peak and
+sharing one scale across the filmstrip. A central Au+Au fireball cools from `e_max` = 31.6 to
+0.25 GeV/fm^3, so the obvious alternative -- one linear scale pinned to the peak -- renders every
+frame after the first two as black, and the eta-tau map as a bright sliver at early tau over an
+empty field. Pass `log=False` to see that. `per_frame=True` rescales each panel to its own
+maximum: most legible frame by frame, but the cooling is then not readable off the picture.
+
+`plot_slice` is linear by default, since it draws one frame and scales to that frame, but its
+`log` flag now applies to **both** heatmaps -- it used to reach only the x-y panel, leaving the
+x-eta panel beside it on a different scale.
+
+A log floor is always taken relative to the peak, never down to the data minimum: the minimum of
+a hydro field is the vacuum floor at 1e-6 GeV/fm^3, and stretching the colour map over ten
+decades to reach it leaves the fireball itself in the top sliver of the bar.
+
 Flow arrows are hidden in cells below `quiver_floor` (1e-3) of the frame's peak energy density:
 in a near-vacuum cell the Landau match is ill-conditioned and `|v|` runs to the solver's cap, so
 those arrows describe the reconstruction rather than the fluid -- and they vastly outnumber the
