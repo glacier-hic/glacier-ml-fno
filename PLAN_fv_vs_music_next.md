@@ -5,6 +5,11 @@ Follow-up to [`PLAN_fv_vs_music.md`](PLAN_fv_vs_music.md) and
 [`README_fv_vs_music.md`](README_fv_vs_music.md). Branch `fv_vs_music` in FNO4d and X-SCAPE.
 Line numbers are as of commit `92d50a1`.
 
+> **Status.** Section A is **done** (A1 and A3 applied, A2 deliberately not — see A2).
+> Section B0 is **done, and it did not say what this plan expected**: the −0.18 stall quoted
+> below is a *pre-fix* measurement, and the live bottleneck is spatial, not `∂_τu`. B1/B2 are
+> rewritten accordingly. Section C is untouched. Each section says what was measured.
+
 ## Context
 
 The comparison is done and the ideal sector agrees with MUSIC to ~0.3 %. Two things came out
@@ -14,13 +19,24 @@ of it that are worth acting on separately from the comparison itself:
   deliberately left unapplied because they are core solver code, not harness code;
 - one item that could actually **move a number** — `∂_τu`, which is both the fragility behind
   the crash and, on the solver's own evidence, the accuracy bottleneck of the viscous sector.
+  **The first half of that is right, and §A fixes it. The second half was read off a comment
+  describing code that no longer existed** — there is a bottleneck, and it is somewhere else
+  entirely. §B.
 
-Nothing here changes any result already reported. Section A is robustness; section B is the
-only part with a measurable prize.
+Nothing here changes any result already reported. Section A is robustness; section B was
+expected to be the only part with a measurable prize, and instead turned into the part that
+found a new question.
 
 ---
 
-## A. Hygiene in `fast_data` (small, low risk)
+## A. Hygiene in `fast_data` (small, low risk) — **done**
+
+Applied as described, with two departures noted inline: the same absorption went into
+`fv.rollout` as well (the module docstring calls `evolve_event` a line-for-line copy of it, and
+`rollout` clips to its record boundary the same way — `tests/test_fast_data_evolve.py` now holds
+the two together record for record), and the runtime ratio check uses the *absorption threshold*
+as its tolerance rather than `1e-9`, so that the two populations meet exactly: anything the loop
+cannot absorb is refused, and nothing falls between them.
 
 ### A1. Absorb a tiny remainder substep instead of taking it
 
@@ -71,7 +87,16 @@ if hydro_dtau is not None and len(tau_grid) > 1:
         raise ValueError(...)        # name both numbers and the ratio
 ```
 
-**Expected improvement.** Nothing measurable for `generate.py`: `derived_tau_grid`
+**Measured.** On the float32-poisoned axis, 10 frames at `hydro_dtau = 0.02`: **60 substeps
+with a smallest of 1.5e-9 fm/c before, 50 substeps of exactly 0.02 after.** `generate.py` is
+bit-identical across the change (every dataset, `arr` and `diag/n_steps` included; only
+`diag/wall_s` moves). `fv --selftest` is bit-identical output for output. The end-to-end proof
+is `fvmusic_run_fv.py --leg is_eos91 --no-tau-snap`: MUSIC's raw float32 τ axis, all 121 frames
+to τ = 12.58 fm/c where it used to die at 1.58, agreeing with the snapped run to **3.7e-8** in
+`e` — which is the size of the crumb itself.
+
+**Expected improvement** (as written before the work, and it held). Nothing measurable for
+`generate.py`: `derived_tau_grid`
 ([`config.py:184`](loc_libs/fast_data/config.py#L184)) builds the axis from config floats and
 `writer.grid_attrs` stores `tau_min`/`dtau` as float64, so a config-driven run already gets an
 exact ratio — verified on the leg-3 rerun, 600 substeps, exactly 5 per frame. The gain is that
@@ -81,17 +106,19 @@ native store, a downsampled dataset, a `f4` attribute — breaks it. That is the
 project keeps moving, and right now anyone reproducing the comparison has to know to snap the
 axis or they get a divergence that reads as a physics result.
 
-### A2. Extend the config check — optional, and subsumed by A1
+### A2. Extend the config check — **not done, on this plan's own reasoning**
 
 [`config.py:255-275`](loc_libs/fast_data/config.py#L255) demands an integer
 `record_dtau / hydro_dtau` only for `source.mode: xscape`.
 
-**This would not have caught the bug that motivated it.** The ratio in question was exactly 5;
+Skipped. **It would not have caught the bug that motivated it.** The ratio in question was exactly 5;
 the crumbs were in the values, not the ratio. It catches a different and rarer error — someone
 writing `hydro_dtau: 0.03` against `record_dtau: 0.1`. A1's runtime check catches both
-populations, so do this only if an early, config-time failure is wanted for its own sake.
+populations, and it fires on the first event of a `generate.py` run — seconds in, not hours —
+so the config-time failure buys little. `validate_config`'s existing `xscape` block stays: it
+also checks `hydro_dtau == source.params.dtau` and the CFL bound, neither of which A1 covers.
 
-### A3. Stop `EvolutionDiverged` from misdirecting
+### A3. Stop `EvolutionDiverged` from misdirecting — **done**
 
 **Where:** [`evolve.py:34-45`](loc_libs/fast_data/evolve.py#L34) (`_diagnosis`) and
 [`evolve.py:47`](loc_libs/fast_data/evolve.py#L47) (`_check_frame`).
@@ -119,92 +146,158 @@ grid, or pass hydro_dtau=None for adaptive CFL.
 Keep the freeze-out text as the fallback when the substeps are uniform. **Highest payoff per
 line of the three**: no numerics change, and it is the failure mode hardest to attribute.
 
-### Verification for A
+Applied. One honest caveat on it: with A1 in place `evolve_event` can no longer *generate* a
+stub from a record boundary, so this branch is now a guard rather than a live diagnosis. It
+still fires on a hand-built τ axis with a tiny leading interval, and it costs three lines.
 
-1. `python loc_libs/fast_data/fv.py --selftest` and `pytest tests/test_fast_data_*.py` —
-   expect **no change**, since none of them drives a non-dividing grid.
-2. Regression for A1: `evolve_event` on a deliberately float32-poisoned axis
-   (`np.float32(0.58) + k*np.float32(0.1)`, `hydro_dtau=0.02`, `transport=Transport()`),
-   asserting it completes and that every substep is within `ABSORB` of nominal. It diverges at
-   τ = 1.58 today, so the test fails before the fix and passes after.
-3. Re-run the comparison's leg 3 **without** the harness snap (`fvmusic_run_fv.py:104`,
-   `round(..., 6)`) and confirm it now completes on its own. Then decide whether to keep the
-   snap as belt-and-braces.
-4. Bit-compare one `generate.py` run before and after, to confirm A1 is a no-op on the
-   config-driven path.
+### Verification for A — all four done
+
+1. `fv --selftest` **bit-identical**, and `pytest tests/test_fast_data_*.py` 152 passed,
+   1 skipped. As expected: nothing in either drives a non-dividing grid.
+2. `tests/test_fast_data_evolve.py`, new, nine tests. The float32-poisoned axis is the first
+   of them. It asserts the *invariant* rather than the crash — every substep within `ABSORB`
+   of nominal, and exactly 5 per frame — because on the 10×10×6 toy the stub amplifies `∂_τu`
+   without diverging, while on production Au+Au it kills the run; the invariant is what both
+   have in common, and it fails before the fix (60 steps, min 1.5e-9) and passes after.
+3. Done, and the snap **stays** — as a courtesy, not a crutch. `fvmusic_run_fv.py` grew a
+   `--no-tau-snap` flag so the claim remains checkable; with it the IS leg runs to τ = 12.58 fm/c
+   and agrees with the snapped run to 3.7e-8 in `e`. The snap keeps the τ axis this study
+   *writes* readable (0.58, not 0.5799999833), which is worth the one line on its own.
+4. Done, bit-identical — see A1.
 
 ---
 
-## B. The one that could move a number: `∂_τu`
+## B. The one that could move a number: ~~`∂_τu`~~ **the shear sector in the dilute ring**
 
-**Where:** [`fv.py:870`](loc_libs/fast_data/fv.py#L870) in `strang_step`, and
-[`finite_difference_dU`](loc_libs/fast_data/fv.py), whose docstring already says this is the
-term that matters:
+**B0 is done, and it says this section was aimed at the wrong term.** The evidence that put
+`∂_τu` here was a quotation from `strang_step`'s comment. That comment describes the *pre-fix*
+`∂_τu` — the one the block it sits in replaced — and did not say so; it does now. Everything
+below is what was measured instead, and where it points.
 
-> *"The gradients were never the problem — freezing them to exact values changed nothing,
-> freezing d_tau u fixed everything."*
+Everything here is reproducible with `workflow_fastdata/gubser_ladder.py`, which exists because
+the ladder these arguments rest on was previously a hand-run table nobody could re-measure.
 
-and quantifies it against the Marrochio *et al.* Gubser solution:
+### B0. Reconcile the two numbers — **done: they were never in conflict**
 
-> *"with the solver's d_tau u the shear stalls at 2.5e-01 (order -0.18 from n = 128 to 256) …
-> with the exact d_tau u, and every spatial gradient still numerical, pi converges at order
-> 0.97"*
+`strang_step`'s −0.18 stall and `README_FastData.md`'s order 1.28 describe the same quantity at
+different times: −0.18 is `(prim_new - prim_old)/dtau`, before the fix; 1.28 is the consistent
+difference that replaced it. The comment's tense was the whole problem and is corrected.
 
-So `∂_τu` is not merely a stability liability — it is the **accuracy bottleneck of the viscous
-sector**, and its fragility to a small step (A1) is the same weakness in a different guise.
+Then, because a baseline nobody has re-run is not a baseline, the ladder was re-measured — and
+extended by one point, which is where it got interesting.
 
-### B0. First, reconcile two numbers that disagree
+**The ladder had been stopping one refinement short of the interesting part** (L1 relative,
+|r| < 4 fm, τ = 1 → 2, adaptive CFL):
 
-The docstring above reports the shear *stalling* at order −0.18 from n = 128 → 256. The table
-in `README_FastData.md` reports `π^xx` converging at **order 1.28** over the same refinement
-(L1 1.28e-1 → 5.26e-2). Those cannot both describe the same quantity under the same conditions.
-Resolve which measurement is current and under what settings **before** optimising anything —
-otherwise there is no baseline to improve against.
+| n | dx | e | u^x | π^xx |
+|---|---|---|---|---|
+| 128 | 0.125 | 2.70e-2 | 2.12e-2 | 1.28e-1 |
+| 256 | 0.062 | 9.03e-3 | 7.44e-3 | 5.26e-2 |
+| **512** | **0.031** | **4.16e-3** | **4.35e-3** | **4.02e-2** |
+| order 128 → 256 | | 1.58 | 1.51 | 1.28 |
+| **order 256 → 512** | | **1.12** | **0.77** | **0.39** |
 
-### B1. Options, cheapest first
+π stalls, and drags `e` and `u` down with it — the same *shape* as the pre-fix failure, two
+refinements further out. So there is still a bottleneck. It is just not the one named above.
 
-| | idea | cost | what it fixes |
+### B0b. What it is not — four controls, each a separate run
+
+| control | result | rules out |
+|---|---|---|
+| **Refine only Δτ**, n = 128 fixed, 0.05 → 0.002 | π moves 6 % non-monotonically and settles near 1.3e-1; `e`, `u^x` fall ~10 % onto a floor | **`∂_τu` and the time integration.** A 1/Δτ noise term would diverge here. It does not, in float64 — that mechanism needs the ~1e-9 fm/c stub of §A, an amplification of 1e7, not 25 |
+| **Refine only dx**, Δτ = 0.0125 held for every n (so the ladder no longer refines time at all) | orders 1.58 / 1.86 / 1.28 → 1.59 / 1.48 / 1.25 → **0.98 / 0.68 / 0.37** | the same thing from the other side: the stall is there with the time step nailed down. *(n = 512 reproduces the CFL ladder exactly — 0.0125 is its CFL step — which is a free consistency check on both.)* |
+| **Guards off** (`pi_rho_max = pi_e_min = None`) | **bit-identical** at n = 128, 256 and 512 | the π regulator and the velocity-cap freeze. They never fire on a fluid that is behaving |
+| **Ideal sector**, identical box, mask, τ window, CFL | `e` and `u^x` orders 1.27 / 1.85 → 1.27 / 1.85 → **1.74 / 1.82**, no stall | the box, the transverse boundary, the η direction, the reference solution, the recovery, the ideal flux — everything the two sectors share |
+| **Tighten the mask to \|r\| < 1 fm** | π orders **1.71 then 1.64** through 512; `e` 1.99 / 1.64, `u^x` 1.63 / 1.69 | the core. **The stall is entirely in 1 < r < 4 fm** |
+
+And a fifth, because the *metric* was the last thing left to doubt: `π^xx` and `u^x` both change
+sign across the transverse plane, so an L1 error whose reference nearly cancels says as much
+about the cancellation as about the solver. Re-measured on node-free quantities — `Σ|π^{ab}|`
+over all ten components, and the transverse speed — the 256 → 512 orders are **e 1.12,
+|u_T| 0.72, Σ|π| 0.16**. *Worse.* The stall is real.
+
+**So: the shear sector's spatial terms, in the dilute outer ring, and nowhere else.** That is a
+much smaller target than "the viscous sector", and it is one no previous measurement had
+isolated — because the pre-fix `∂_τu` error was large enough everywhere to hide it.
+
+### B0c. Where, exactly — B1(a) below, done
+
+Binning the error in radius (`gubser_ladder.py --r-bins 8 --metric norm`), 256 → 512:
+
+| r [fm] | order | share of total \|π\| error | same annulus, 128 → 256 |
 |---|---|---|---|
-| a | **Decouple the difference baseline from the substep** — keep a `u` snapshot at a fixed *physical* lag (≈0.05 fm) instead of the previous substep, so the noise floor is ε/0.05 regardless of `hydro_dtau` | small | the ε/Δτ scaling directly; makes the solver step-size-robust. Costs a lag error, so it trades noise for bias — measure both |
-| b | **Second-order backward difference** (BDF2) over three τ levels | small | truncation order of `∂_τu`, not its noise floor |
-| c | **Get the τ part of σ from the equations of motion** rather than by differencing recovered velocities | larger | removes the Newton-recovery noise at the root; the principled fix |
+| 0.0–1.5 | 2.75 / 1.54 / 0.97 | 3.1 % | 2.30 / 1.37 / 1.21 |
+| **1.5–2.0** | **−0.30** | **32.7 %** | **1.52** |
+| **2.0–2.5** | **0.10** | **47.1 %** | 0.97 |
+| 2.5–4.0 | 1.38 / 0.65 / −1.38 | 17.0 % | 1.30 / 1.60 / 1.21 |
 
-(a) and (c) attack the noise; (b) attacks truncation. The docstring's evidence — that the
-*exact* `∂_τu` restores convergence while exact spatial gradients change nothing — points at
-noise, so (a) or (c) before (b).
+**80 % of the error is in 1.5 < r < 2.5 fm, and in the 1.5–2.0 annulus the absolute error grows
+under refinement** (1.44e-1 → 1.78e-1) after converging at 1.52 over the previous step. An error
+that gets *bigger* when you refine is not truncation. Something switches on between n = 256 and
+n = 512 — a threshold, a limiter changing its mind, or a term that only becomes comparable once
+dx is small enough. That is the shape of the question to ask next, and it is a much sharper one
+than "why does π stall".
 
-### B2. How to measure it
+Two things bound how much this matters. It appears at dx = 0.031 fm; the shipped configs run at
+0.3125 fm, nine times coarser, and the fv-vs-MUSIC comparison at the same. And `e` — which has
+no node and no sign change — degrades from 1.58 to 1.12 rather than collapsing, so the fields a
+training set actually stores are the least affected.
 
-Three instruments, in increasing realism:
+> **A warning about the elimination table in `test_gubser_viscous`'s History section.** Every
+> row of it — exact spatial gradients "changed nothing", one-sided π reconstruction "changed
+> nothing", the vacuum guards "bit-identical", an unsplit Heun "no better" — was measured
+> *while `∂_τu` dominated*. "Changed nothing" then means "was not the dominant term then", not
+> "is not the dominant term now". Those rows need re-running before any of them is trusted
+> again. The guards row has been (it holds); the others have not.
 
-1. `fv.test_gubser_viscous` ([`fv.py:1632`](loc_libs/fast_data/fv.py#L1632)) — the convergence
-   order of `e`, `u` and `π` at n = 64/128/256. The controlled test, and B0's baseline.
-2. The Δτ-sensitivity scan that found the bug: fixed `hydro_dtau` ∈ {0.1, 0.05, 0.02, 0.01} on
-   the same event. Today the solution *changes* with Δτ far more than it should; a good
-   `∂_τu` should make those four agree.
-3. **The comparison itself**, which did not exist before and is the realistic one. The target
-   is explicit:
+### B1. Options, cheapest first — **rewritten for the actual target**
 
-   | leg | rel L2 of `e` vs MUSIC |
-   |---|---|
-   | ideal, EOS 91 | 2.6e-3 |
-   | ideal, conformal | 3.8e-3 |
-   | **Israel–Stewart** | **1.4e-2** |
+| | idea | cost | what it would fix |
+|---|---|---|---|
+| a | ~~**Localise the stall first.**~~ | — | **done — B0c.** 1.5 < r < 2.5 fm, and the error grows there under refinement |
+| b | **Re-run the History elimination table** against the post-fix solver: exact spatial `∂_i u`, one-sided π at the interface, unsplit Heun | small | says which term it is, rather than which term it was in 2025 |
+| c | **The interface treatment of π in the ideal flux.** `ideal_step` carries π through the flux at cell faces; in the dilute ring the reconstruction of a small π against a steep `e` is where a scheme usually loses order | medium | the leading structural candidate once (a) confirms the annulus |
+| d | ~~Decouple `∂_τu` from the substep / BDF2 / get ∂_τσ from the equations of motion~~ | — | **dropped.** The Δτ scan says there is nothing there to win in float64. Revisit only if `fast_data` ever runs the viscous sector in float32, where the recovery noise floor is 1e-7 rather than 1e-15 and the 1/Δτ amplification becomes real |
 
-   The ~5× gap is **not** the second-order couplings. Those are matched: with
-   `Include_second_order_terms 0` MUSIC drops exactly the set `fast_data` drops
-   (`tau_pipi`, `phi_7`, `lambda_piPi`), both keep `delta_pipi = 4/3`, and vorticity is off on
-   both — verified term by term in
-   [*Why the viscous leg is worse*](RESULTS_fv_vs_music.md). So the gap is `∂_τu`, π advection,
-   or π regulation, and (1) is the leading suspect because σ feeds both surviving terms.
-   Re-running `fvmusic_run_fv.py --leg is_eos91` and `fvmusic_compare.py` after a change gives
-   the number in about 15 minutes.
+(a) is done, so start at (b). Do not do (c) blind.
 
-**Honest caveat.** The gap may turn out to be π advection (`fv.pi_advection` vs MUSIC's KT
-treatment of `W^{μν}` in `Diss::Make_uWRHS`) or π regulation rather than `∂_τu`, in which case
-this work buys nothing measurable. B0 and instrument 2 are cheap and will say which before
-committing to (c). A cheap discriminator: rerun leg 3 with `pi_advection: upwind` and see how
-much of the 1.4e-2 moves without touching `∂_τu` at all.
+**And start (b) with the question B0c raises**, which is sharper than "which term is
+second-order-inaccurate": *what changes between n = 256 and n = 512 in that annulus?* An error
+that grows under refinement points at something with a threshold in it — `minmod_slope` changing
+which branch it takes as the solution becomes better resolved is the obvious first place to
+look, and `slope_fn` is already a parameter, so comparing against `zero_slope` at both
+resolutions costs one run each even though it drops the scheme to first order.
+
+### B2. How to measure it — instruments, and what each of them said
+
+1. **`workflow_fastdata/gubser_ladder.py`** — the ladder and the Δτ scan, with `--no-guards`,
+   `--rmask`, `--ideal` and `--pi-advection` for the controls above. `fv.test_gubser_viscous`
+   stays the *gate* at n = 32/64; this is the study tool. n = 512 is ~5 minutes.
+2. **The Δτ scan**, which the plan expected to show the four values disagreeing. They agree —
+   see B0b. That expectation came from the crash, and the crash was §A's stub, not Δτ.
+3. **The comparison itself.** Run, for `pi_advection`, which the plan proposed as the cheap
+   discriminator:
+
+   | leg 3 variant | pooled rel L2 of `e` | at freeze-out | FV energy drift |
+   |---|---|---|---|
+   | `centred` (shipped) | 7.60e-3 | 1.39e-2 | −8.78 % |
+   | `upwind` | 6.93e-3 | 1.24e-2 | −8.72 % |
+   | *(MUSIC's own drift)* | | | −9.96 % |
+
+   **~11 % of the gap moves, without touching `∂_τu` at all.** Real, but it does not close it —
+   and it is not that upwind is better physics: on Gubser, upwind π converges at **0.87 then
+   0.55** against centred's 1.28 then 0.39, i.e. worse overall. It is a different truncation
+   that lands nearer MUSIC on this one event. Treat the 11 % as a measurement of how much of
+   the gap the π stencil can account for, not as an improvement to adopt.
+   `fvmusic_run_fv.py --leg is_eos91 --pi-advection upwind` plus `fvmusic_compare.py`
+   reproduces it in about 20 minutes.
+
+**Honest caveat, updated.** The original caveat — "the gap may turn out to be π advection or π
+regulation rather than `∂_τu`, in which case this work buys nothing" — was right to exist and
+has now been settled by measurement: regulation is inert, advection is ~11 %, `∂_τu` is not the
+term. What is left is real but unlocalised, and §C is now a genuine prerequisite: with one
+resolution there is no way to tell whether the 1.4e-2 is convergent at 0.3125 fm or is itself
+the same annulus effect seen through MUSIC.
 
 ---
 

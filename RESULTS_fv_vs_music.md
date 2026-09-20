@@ -125,13 +125,27 @@ Two things follow.
   default (`hydro_dtau=None` → `grid.max_dtau`). It only appeared to help because at
   `record_dtau = 0.1` it takes one 0.1 fm/c step per frame and therefore never generates a
   remainder.
-- **The latent bug is still in `fast_data`.** `evolve_event`'s `1e-12` threshold is far too
-  small to catch a remainder that matters, and `validate_config` only requires
-  `record_dtau / hydro_dtau` to be an integer for `source.mode: xscape` — every other
-  combination is permitted and will silently produce these crumbs. Suggested fix: absorb a
-  remainder below some fraction of `hydro_dtau` (say 1e-6 of it) into the preceding step
-  instead of taking it as its own, and extend the integer-ratio check to any fixed
-  `hydro_dtau`.
+- **The latent bug in `fast_data` is now fixed.** It was real: `evolve_event`'s `1e-12`
+  threshold was far too small to catch a remainder that matters, and `validate_config` only
+  required `record_dtau / hydro_dtau` to be an integer for `source.mode: xscape`. Both halves
+  of the suggested fix are in: `evolve_event` (and `fv.rollout`, which clips the same way)
+  merge a residual below `fv.DTAU_ABSORB = 1e-6` of the nominal step into the step before it,
+  and a fixed `hydro_dtau` that does not divide *every* record spacing is refused before the
+  first step, on the floats themselves rather than on the config. Measured:
+
+  | | substeps over 10 frames | smallest substep |
+  |---|---|---|
+  | before | 60 | 1.5e-9 fm/c |
+  | after | 50 | 0.02 fm/c |
+
+  `fvmusic_run_fv.py --leg is_eos91 --no-tau-snap` — MUSIC's raw float32 axis, no rounding —
+  now runs all 121 frames to τ = 12.58 fm/c, where it used to die at 1.58. The harness keeps
+  the snap anyway: it costs nothing and it keeps the τ axis this study *writes* readable.
+  `EvolutionDiverged` also names the substep now, and does it before the freeze-out text, which
+  is what sent the first round of this work in the wrong direction. A `generate.py` run is
+  bit-identical across the change (`arr`, `diag/n_steps` and every other dataset; only
+  `diag/wall_s` moves), so nothing already produced is affected — as expected, since
+  `derived_tau_grid` builds an exact axis and every shipped config uses adaptive CFL anyway.
 
 ## Why the viscous leg is worse
 
@@ -154,24 +168,51 @@ solving the same truncation of the Israel–Stewart equations. The η definition
 MUSIC uses $\eta = (\eta/s)\,s_{\rm EoS}$ and `fast_data` $(\eta/s)(e+p)/T$, equal at
 $\mu_B=0$ up to the EoS floor measured in Phase 0.
 
-What is left, in order of suspicion:
+What is left, in order of suspicion — **reordered, because the first two have now been
+measured and neither is the answer**:
 
-1. **$\partial_\tau u$.** $\sigma^{\mu\nu}$ feeds *both* surviving terms, and `fast_data`
-   builds its τ-component by differencing two Newton-recovered velocities
-   (`fv.py:870`). `finite_difference_dU`'s docstring already calls this the accuracy
-   bottleneck of the viscous sector, and its fragility is what produced the crash above.
-2. **How π is advected** — `fast_data`'s `pi_advection` stencil (`centred` by default) against
-   MUSIC's Kurganov–Tadmor treatment of $W^{\mu\nu}$ (`Diss::Make_uWRHS`).
-3. **How π is regulated** — `fv.regulate_pi` (`pi_rho_max = 1`, `pi_e_min = 1e-3`, frozen in
-   velocity-capped cells) against MUSIC's own violation handling.
+1. ~~**$\partial_\tau u$**~~ — **ruled out.** It was the leading suspect on the strength of
+   `strang_step`'s comment, but that comment quotes a *pre-fix* measurement (see
+   `test_gubser_viscous`). Holding the grid fixed and refining only Δτ from 0.05 to 0.002 on
+   the Gubser problem moves `π` by 6 %, non-monotonically, and it settles rather than diverging.
+   A `1/Δτ` noise term from differencing recovered velocities would show up there and does not,
+   in float64. The mechanism is real — it needs the ~1e-9 fm/c residual step above, an
+   amplification of 1e7 rather than 25 — but it is not what limits accuracy.
+2. **How π is advected** — **~11 % of the gap, measured.** Re-running the leg with
+   `pi_advection: upwind` against MUSIC's Kurganov–Tadmor treatment of $W^{\mu\nu}$:
+
+   | | pooled rel $L^2$ of `e` | at freeze-out | FV energy drift |
+   |---|---|---|---|
+   | `centred` (shipped) | 7.60e-3 | 1.39e-2 | −8.78 % |
+   | `upwind` | 6.93e-3 | 1.24e-2 | −8.72 % |
+   | MUSIC | — | — | −9.96 % |
+
+   Real but small, and **it is not that upwind is better physics**: on the Gubser problem
+   upwind makes `π` converge *worse* (order 0.87 against 1.28 over 128 → 256). It is a
+   different truncation that happens to land nearer MUSIC on this event.
+3. **How π is regulated** — **ruled out.** `pi_rho_max = None, pi_e_min = None` on the Gubser
+   ladder is **bit-identical** to the shipped guards at every resolution up to n = 512. They
+   never fire on a fluid that is behaving.
 4. A genuine but probably inert difference: MUSIC clamps
    $\tau_\pi \in [3\Delta\tau, 10]$ fm (`:193`) where `fast_data` floors at
    `tau_min = 0.02`. With $\tau_\pi \approx 0.2$ fm in the hot core, neither bound binds
    there; they differ only in the cold tail.
 
-This matters for what to do next: with the couplings matched, (1) is the leading suspect rather
-than one of several, which is what [`PLAN_fv_vs_music_next.md`](PLAN_fv_vs_music_next.md)
-section B targets.
+**What the measurements point at instead.** Extending the Gubser ladder to n = 512 — one point
+past where it had ever been run — `π` stalls at order 0.39 and drags `e` and `u` to 1.12 and
+0.77. The ideal sector on the identical box, mask and τ window does not (1.74 and 1.82), so it
+is not the box, the mask, the η direction, the reference or the recovery. Holding Δτ fixed for
+every resolution reproduces the stall, so it is not the time step. Binning the error in radius,
+**80 % of it is in $1.5 < r < 2.5$ fm, and in $1.5 < r < 2.0$ the absolute error *grows* under
+refinement** (1.44e-1 → 1.78e-1) after converging at order 1.52 over the previous step. An error
+that gets bigger when the grid is refined is not truncation — something switches on between
+n = 256 and n = 512.
+
+This is on the *Gubser* problem at dx = 0.031 fm. The comparison here runs at 0.3125 fm, nine
+times coarser, so it is not an explanation for the 1.4e-2 — it is a separate finding, and a
+reason the convergence ladder below matters more than it did.
+[`PLAN_fv_vs_music_next.md`](PLAN_fv_vs_music_next.md) §B0c has the numbers and §B1 the next
+step.
 
 ## Two X-SCAPE traps found along the way
 
@@ -221,6 +262,13 @@ is energy-weighted and masked.
 
 ## Things tried that turned out not to matter
 
+> **Read these with the date in mind.** Everything in this section, and the longer elimination
+> table in `fv.test_gubser_viscous`'s docstring, was measured while some *other* error
+> dominated — the EoS bug for the rows below, the pre-fix `∂_τu` for the ones in the docstring.
+> "Changed nothing" means "was not the dominant term then". It does not mean "does not matter
+> now", and at least one of those rows will need re-running before the π stall above is found.
+
+
 Measured on leg 1 *before* the EoS bug was found, so the absolute numbers are void, but the
 insensitivities are real and were each a separate run:
 
@@ -239,10 +287,11 @@ The last one was the clue that the disagreement was not longitudinal at all — 
 These, and the `fast_data` fixes this study turned up, are scoped in
 [`PLAN_fv_vs_music_next.md`](PLAN_fv_vs_music_next.md).
 
-- **The `evolve_event` remainder-substep bug** above is diagnosed but not fixed — the fix
-  belongs in `fast_data`, not in this comparison's harness, which works around it by snapping
-  its τ grid. `EvolutionDiverged`'s message ("evolved far past freeze-out") is actively
-  misleading for this failure mode and should name the τ-grid case too.
+- ~~**The `evolve_event` remainder-substep bug**~~ — **fixed**, see above, along with
+  `EvolutionDiverged`'s misleading message.
+- **The π stall in the dilute ring**, the one thing the follow-up work opened rather than
+  closed. Located to $1 < r < 4$ fm on the Gubser problem but not yet to a term;
+  [`PLAN_fv_vs_music_next.md`](PLAN_fv_vs_music_next.md) §B has the next two steps.
 - **Transverse convergence.** A 130×130 × 0.15625 fm ladder point was generated
   (`ic_fvmusic_AuAu_b0_fineXY.h5`) but its MUSIC leg predates the EoS fix; rerun it to confirm
   the ~3e-3 agreement is convergent rather than coincidental.

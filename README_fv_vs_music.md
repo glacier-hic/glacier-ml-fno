@@ -332,13 +332,17 @@ shipped configs; this is for when you change something.
   `3`. `music_input_fv` sets it to `0`.
 - **`<Preequilibrium><taus>` is MUSIC's $\tau_0$**, not `<MUSIC><Initial_time_tau_0>`.
   `run_music_leg.py` refuses to run if it disagrees with the IC file.
-- **A fixed FV substep must divide the record spacing exactly.** MUSIC's native store is
-  float32, so its τ axis arrives as `0.5799999833… + k·0.1000000015…`; `evolve_event` then
-  leaves a ~1e-9 fm/c remainder step at every frame, `∂_τu` is a difference of recovered
-  velocities *divided by that*, and the Israel–Stewart run dies at τ ≈ 1.6 fm. The ideal
-  sector never touches `∂_τu` and is unaffected, which is why it presents as an IS
-  instability. `fvmusic_run_fv.py` snaps the axis to 6 decimals — **`round(x, 9)` is not
-  enough**: `round(0.5799999833106995, 9) = 0.579999983`.
+- **A fixed FV substep must divide the record spacing.** MUSIC's native store is float32, so
+  its τ axis arrives as `0.5799999833… + k·0.1000000015…`. `evolve_event` used to leave a
+  ~1e-9 fm/c remainder step at every frame, and since `∂_τu` is a difference of recovered
+  velocities *divided by that*, the Israel–Stewart run died at τ ≈ 1.6 fm — the ideal sector
+  never touches `∂_τu`, which is why it presented as an IS instability. **Fixed:**
+  `evolve_event` now merges a residual below `fv.DTAU_ABSORB = 1e-6` of the step into the step
+  before it, and refuses outright a fixed `hydro_dtau` that a record spacing does not divide.
+  `fvmusic_run_fv.py --no-tau-snap` runs the raw float32 axis end to end and agrees with the
+  snapped run to 3.7e-8 in `e`. The snap stays the default because it costs nothing and keeps
+  the τ axis this study *writes* readable — **`round(x, 9)` would not be enough**:
+  `round(0.5799999833106995, 9) = 0.579999983`.
 - **η offset.** MUSIC's axis is $\eta_i = i\,d\eta - n_\eta d\eta/2$; `fast_data`'s is
   symmetric. Half a cell is $\Delta v_z \approx 0.155$ for a fluid *at rest in the lab*. Milne
   is η-translation invariant so it is only a labelling question, but `fvmusic_run_fv.py`
@@ -380,7 +384,8 @@ exist but were last run before the EoS fix in §7. See the *Open* section of
 |---|---|
 | gate fails on the arg-max cell | index ordering — the IC is not reaching MUSIC as C-order `(nx, ny, neta)` |
 | gate passes but a leg disagrees at the 0.5 level | the EoS actually loaded; grep the log for `reading EOS` |
-| `EvolutionDiverged` at τ ≈ 1.6 on the viscous leg only | the τ-axis remainder (§7). Its own message blames freeze-out and is wrong here |
+| `EvolutionDiverged` at τ ≈ 1.6 on the viscous leg only | the τ-axis remainder (§7), fixed — if you see this on an older `fast_data`, that is it, and the message's freeze-out advice is wrong for it |
+| `ValueError: a fixed substep of … does not divide the record spacing` | `evolve_event` refusing a τ axis up front (§7). Snap the axis or pass `--hydro-dtau 0` |
 | `tau_min: fv … != music …` | the compare tolerance; snapped vs raw float32 differ by ~2e-8 while describing the same τ |
 | MUSIC runs to 30 fm | `--tau-max` not set. MUSIC only self-terminates when `frozen == 1 && tau > source_tau_max`, which never fires without sources |
 | `ModuleNotFoundError: jetscape` | wrong conda env, or `pyjetscape_core` built against a different Python than the env |

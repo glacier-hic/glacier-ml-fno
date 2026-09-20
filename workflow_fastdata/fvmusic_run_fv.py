@@ -73,6 +73,16 @@ def main(argv=None):
     ap.add_argument("--hydro-dtau", type=float, default=MUSIC_DELTA_TAU,
                     help="fixed substep; None-like 0 falls back to the CFL condition")
     ap.add_argument("--eta-axis", choices=("music", "symmetric"), default="music")
+    ap.add_argument("--pi-advection", choices=("centred", "upwind"), default=None,
+                    help="stencil the shear stress is advected with (default: Transport's own, "
+                         "'centred').  The cheap discriminator for PLAN_fv_vs_music_next.md "
+                         "section B: how much of the viscous leg's gap against MUSIC moves "
+                         "without touching d_tau u at all.")
+    ap.add_argument("--no-tau-snap", action="store_true",
+                    help="use MUSIC's float32 tau axis as it comes, without rounding it to 6 "
+                         "decimals.  Since the substep-absorption fix in evolve_event this "
+                         "runs to completion on its own; before it, the Israel-Stewart leg "
+                         "died at tau ~ 1.6 fm/c.  Here to keep that verifiable.")
     ap.add_argument("--ntau", type=int, default=None,
                     help="truncate the tau grid (default: all MUSIC frames)")
     a = ap.parse_args(argv)
@@ -93,15 +103,20 @@ def main(argv=None):
     # 0.5799999833106995 + k*0.10000000149011612.  Snap it to 6 decimals (-> 0.58, 0.1) so a
     # fixed hydro_dtau divides the record spacing EXACTLY.
     #
-    # This is load-bearing, not tidiness.  evolve_event clips the last substep of each frame to
-    # `tau_rec - tau` and only skips it when it is below 1e-12, so a float32 crumb leaves a
-    # ~1e-9 fm/c step at every frame boundary.  d_tau u is then (u_after - u_before)/1e-9 --
-    # a difference of two Newton-recovered velocities divided by almost nothing -- which feeds
-    # the shear source and blows the Israel-Stewart run up at tau ~ 1.6 fm/c.  The ideal sector
-    # never touches d_tau u and is unaffected, which is what makes this look like an IS
-    # instability when it is really a time-axis bug.  (Rounding to 9 decimals is NOT enough:
+    # This used to be load-bearing.  evolve_event clipped the last substep of each frame to
+    # `tau_rec - tau` and only skipped it below 1e-12, so a float32 crumb left a ~1e-9 fm/c
+    # step at every frame boundary.  d_tau u is then (u_after - u_before)/1e-9 -- a difference
+    # of two Newton-recovered velocities divided by almost nothing -- which feeds the shear
+    # source and blew the Israel-Stewart run up at tau ~ 1.6 fm/c.  The ideal sector never
+    # touches d_tau u and was unaffected, which is what made it look like an IS instability
+    # when it was really a time-axis bug.  (Rounding to 9 decimals is NOT enough:
     # round(0.5799999833106995, 9) = 0.579999983, crumb intact.)
-    tau0, dtau = round(tau0, 6), round(dtau, 6)
+    #
+    # evolve_event now absorbs a crumb-sized residual into the step before it, so --no-tau-snap
+    # completes too -- measured, not assumed.  The snap stays the default anyway: it costs
+    # nothing, and it keeps the tau axis this script WRITES readable (0.58, not 0.5799999833).
+    if not a.no_tau_snap:
+        tau0, dtau = round(tau0, 6), round(dtau, 6)
     if a.ntau is not None:
         ntau = min(ntau, a.ntau)
     tau_grid = [tau0 + k * dtau for k in range(ntau)]
@@ -143,9 +158,11 @@ def main(argv=None):
 
     # ---- transport ----------------------------------------------------------------------
     if a.leg == "is_eos91":
-        transport = _fv.Transport(eta_over_s=ETA_OVER_S, zeta_over_s=0.0)
+        kw = {"pi_advection": a.pi_advection} if a.pi_advection else {}
+        transport = _fv.Transport(eta_over_s=ETA_OVER_S, zeta_over_s=0.0, **kw)
         tr_desc = (f"Israel-Stewart shear, eta/s = {ETA_OVER_S}, zeta/s = 0, "
-                   f"tau_pi_coeff = {transport.tau_pi_coeff}")
+                   f"tau_pi_coeff = {transport.tau_pi_coeff}, "
+                   f"pi_advection = {transport.pi_advection}")
     else:
         transport = None
         tr_desc = "ideal"
@@ -162,18 +179,18 @@ def main(argv=None):
           f"device = {a.device}")
     if hydro_dtau is not None:
         sub = dtau / hydro_dtau
-        if abs(sub - round(sub)) > 1e-9:
+        off = abs(sub - round(sub))
+        if off > _fv.DTAU_ABSORB:
+            # evolve_event refuses this outright; say so here, where the tau axis came from.
             print(f"  WARNING: record spacing {dtau} is not an integer multiple of "
-                  f"hydro_dtau {hydro_dtau} ({sub:.6f}).  evolve_event will clip the last "
-                  f"substep of every frame; a very small clipped step breaks the "
-                  f"Israel-Stewart d(u)/d(tau) difference.  Use --hydro-dtau 0 (CFL) instead.")
+                  f"hydro_dtau {hydro_dtau} ({sub:.6f}).  evolve_event will refuse it: the "
+                  f"residual step at every frame boundary destroys the Israel-Stewart "
+                  f"d(u)/d(tau) difference.  Use --hydro-dtau 0 (CFL) instead.")
+        elif off > 0.0:
+            print(f"                  {round(sub)} substeps per recorded frame, to within "
+                  f"{off:.1e} of the ratio -- a float32 crumb, which evolve_event absorbs")
         else:
             print(f"                  {round(sub)} substeps per recorded frame, exactly")
-    if a.leg == "is_eos91" and hydro_dtau is not None and abs(sub - round(sub)) > 1e-9:
-        print("  NOTE: the record spacing does not divide the substep exactly, and the "
-              "Israel-Stewart\n        sector does not survive that -- see the comment on the "
-              "tau snap above.  Either fix\n        the tau grid or pass --hydro-dtau 0 for "
-              "adaptive CFL.")
 
     t0 = time.perf_counter()
     diag = evolve_event(q, pi, Pi, tau_grid, grid, eos, transport=transport, source=None,

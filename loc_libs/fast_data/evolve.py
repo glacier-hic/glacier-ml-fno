@@ -5,10 +5,10 @@
 the output is float32 and only needs (e, vx, vy, vz), converting each record as it is produced and
 dropping the float64 state costs one pass and bounds the memory at two frame buffers.
 
-The loop is otherwise a line-for-line copy of `rollout` -- same
-``min(dtau_cfl, dtau_max, tau_end - tau, next_rec - tau)`` clipping, same `strang_step` call, same
-`src` accumulation between records -- so `tests/test_fast_data_evolve.py` can assert the two agree
-record for record, and `rollout` stays available for interactive use and parity checks.
+The loop is otherwise a line-for-line copy of `rollout` -- same clipping of the step to the next
+record boundary (including the same absorption of a residual step into the one before it, see
+`_substeps_per_frame`), same `strang_step` call, same `src` accumulation between records -- so the
+two agree record for record, and `rollout` stays available for interactive use and parity checks.
 """
 
 from __future__ import annotations
@@ -26,13 +26,65 @@ __all__ = ["evolve_event", "EvolutionDiverged"]
 #: float32 cannot hold more than this, and a training file must never contain inf or NaN
 _F32_MAX = float(np.finfo(np.float32).max)
 
+#: One definition, shared with `fv.rollout`, which clips to its record boundary the same way
+_ABSORB = _fv.DTAU_ABSORB
+
+#: below this fraction of the nominal step, a substep is not a small step, it is an amplifier
+_STUB = 1e-3
+
 
 class EvolutionDiverged(RuntimeError):
     """The solver produced a frame that cannot be written as valid training data."""
 
 
-def _diagnosis(has_source):
-    """The two things that actually cause a divergence, named for whichever applies."""
+def _substeps_per_frame(tau_grid, nominal):
+    """Refuse a record axis that a fixed substep does not divide.  Returns the substep count.
+
+    A fixed substep that does not divide the record spacing leaves a residual step at every
+    frame boundary, and `fv.strang_step` forms d_tau u as a difference of two Newton-recovered
+    velocities *divided by the step*: at a residual of 1e-9 fm/c that is recovery noise
+    amplified by 1e7.  It goes into the shear source, and the Israel-Stewart run dies a few
+    frames later -- looking like an IS instability, since the ideal sector never consumes
+    d_tau u and so never notices.
+
+    Residuals below `_ABSORB` of the nominal step are float representation crumbs (a tau axis
+    that has been through float32 anywhere carries them) and the loop absorbs those.  Anything
+    larger was asked for, and is refused here rather than quietly turned into noise.
+    """
+    counts = []
+    for k in range(1, len(tau_grid)):
+        rec = tau_grid[k] - tau_grid[k - 1]
+        ratio = rec / nominal
+        n = round(ratio)
+        if abs(ratio - n) > _ABSORB:
+            what = ("it is larger than that spacing, so every step would be clipped to it"
+                    if ratio < 1.0 else
+                    f"every frame would end on a residual step of "
+                    f"{rec - int(ratio) * nominal:.3g} fm/c")
+            raise ValueError(
+                f"a fixed substep of {nominal!r} fm/c does not divide the record spacing "
+                f"tau_grid[{k}] - tau_grid[{k - 1}] = {rec!r} fm/c: the ratio is {ratio!r}, not "
+                f"an integer, so {what}.  d_tau u is a difference of recovered velocities "
+                f"divided by the step, which is what that destroys.  Snap the tau grid, or pass "
+                f"hydro_dtau=None for adaptive CFL.")
+        counts.append(int(n))
+    return counts
+
+
+def _diagnosis(has_source, dtau=None, nominal=None):
+    """The things that actually cause a divergence, named for whichever applies.
+
+    The substep branch goes first and is not a guess: a stub step is a mechanism, and the
+    freeze-out text below is confidently wrong about it.  Acting on that text -- shortening
+    tau_end -- makes the symptom disappear without touching the cause, which is the worst
+    possible outcome.
+    """
+    if dtau is not None and nominal is not None and 0.0 < dtau < _STUB * nominal:
+        return (f"The last substep before this frame was {dtau:.1e} fm/c against a nominal "
+                f"{nominal:.4g} -- a record grid that does not divide the substep leaves a "
+                f"residual step, and d_tau u is a difference of recovered velocities divided by "
+                f"it, which destroys the Israel-Stewart source.  Snap the tau grid, or pass "
+                f"hydro_dtau=None for adaptive CFL.")
     if has_source:
         return ("The usual cause is a jet deposit landing in a nearly empty cell, where the "
                 "Landau match has no subluminal solution. Reduce the parton energy, place it "
@@ -44,25 +96,28 @@ def _diagnosis(has_source):
             "time.tau_end.")
 
 
-def _check_frame(frame, k, tau, has_source=False):
+def _check_frame(frame, k, tau, has_source=False, dtau=None, nominal=None):
     """Refuse to write a frame that is not physical.
 
     Writing NaN or a superluminal velocity into a training file is worse than failing: the file
     loads, trains, and quietly poisons the model.
+
+    `dtau`/`nominal` are the last substep taken before this frame and the step that was asked
+    for; they only steer the diagnosis text.
     """
+    why = _diagnosis(has_source, dtau, nominal)
     if not np.isfinite(frame).all():
         n = int((~np.isfinite(frame)).sum())
         raise EvolutionDiverged(
-            f"frame {k} (tau = {tau:.3f}) has {n} non-finite value(s). {_diagnosis(has_source)}")
+            f"frame {k} (tau = {tau:.3f}) has {n} non-finite value(s). {why}")
     vmax = float(np.abs(frame[1:4]).max())
     if vmax > 1.0:
         raise EvolutionDiverged(
             f"frame {k} (tau = {tau:.3f}) has |v| = {vmax:.4f} > 1: the energy-momentum tensor "
-            f"went spacelike. {_diagnosis(has_source)}")
+            f"went spacelike. {why}")
     if float(np.abs(frame).max()) > _F32_MAX:
         raise EvolutionDiverged(
-            f"frame {k} (tau = {tau:.3f}) exceeds the float32 range and cannot be stored. "
-            f"{_diagnosis(has_source)}")
+            f"frame {k} (tau = {tau:.3f}) exceeds the float32 range and cannot be stored. {why}")
 
 
 def evolve_event(q, pi, Pi, tau_grid, grid, eos, *, transport=None, source=None,
@@ -73,6 +128,12 @@ def evolve_event(q, pi, Pi, tau_grid, grid, eos, *, transport=None, source=None,
 
     out     : (4, nx, ny, neta, ntau) float32 -- [e, vx, vy, vz]
     src_out : the same shape, or None -- Delta q accumulated per record, contravariant Milne
+
+    A fixed `hydro_dtau` must divide every record spacing in `tau_grid`, and that is checked
+    against the floats themselves before the first step rather than assumed from the config --
+    an axis read back out of a float32 store does not arrive exact.  Crumb-sized residuals are
+    absorbed into the preceding step; anything larger is a ValueError.  Both are
+    `_substeps_per_frame`, which says why the residual matters.
 
     `stop_at_freezeout` ends the loop once the fireball has cooled below T_fo everywhere (and,
     with a source, once every droplet has fired).  The frames past freeze-out are zeroed in any
@@ -99,7 +160,15 @@ def evolve_event(q, pi, Pi, tau_grid, grid, eos, *, transport=None, source=None,
     P_cart = np.zeros((T, 4))
     n_steps = 0
     dtau_seen = []
+    last_step = (None, None)          # (substep taken, substep asked for) -- for _diagnosis
     stopped_early = None
+
+    if hydro_dtau is not None and T > 1:
+        # On the actual floats, not on the config: derived_tau_grid builds an exact axis, but
+        # an axis read back out of a file -- MUSIC's float32 native store, a downsampled
+        # dataset, an `f4` attribute -- does not arrive exact, and that is the direction this
+        # keeps going.  Cheap, once, and it names both numbers.
+        _substeps_per_frame(tau_grid, min(hydro_dtau, dtau_max) if dtau_max else hydro_dtau)
 
     has_source = source is not None
     frame, temp = q_to_fno_frame(q, pi, Pi, tau, grid, eos)
@@ -114,15 +183,19 @@ def evolve_event(q, pi, Pi, tau_grid, grid, eos, *, transport=None, source=None,
     for k in range(1, T):
         tau_rec = tau_grid[k]
         while tau < tau_rec - 1e-12:
-            dtau = hydro_dtau if hydro_dtau is not None else grid.max_dtau(tau, cfl)
+            nominal = hydro_dtau if hydro_dtau is not None else grid.max_dtau(tau, cfl)
             if dtau_max is not None:
-                dtau = min(dtau, dtau_max)
-            dtau = min(dtau, tau_rec - tau)
-            if hydro_dtau is not None and abs(dtau - hydro_dtau) > 1e-12 and dtau < hydro_dtau:
-                # A fixed step was requested but the record boundary cut it short.  That is only
-                # a problem for mode="xscape", whose window assumes the C++'s uniform grid; the
-                # config validator forbids that combination, so this is a belt-and-braces note.
-                pass
+                nominal = min(nominal, dtau_max)
+            rem = tau_rec - tau
+            dtau = min(nominal, rem)
+            if 0.0 < rem - dtau < _ABSORB * nominal:
+                # The record boundary is one crumb past the end of this step.  Take one
+                # imperceptibly long step instead of leaving a ~0 one to be taken next
+                # iteration: d_tau u is a difference of recovered velocities divided by the
+                # step, so a residual is not a small step, it is an amplifier.  The overshoot
+                # is bounded by _ABSORB of the step, i.e. nothing -- including against the CFL
+                # bound on the adaptive path.
+                dtau = rem
             q, pi, Pi, dudtau = _fv.strang_step(q, pi, Pi, tau, dtau, grid, eos, transport,
                                                 slope_fn, source, dudtau, speed)
             if source is not None and source.last_dq is not None:
@@ -134,10 +207,11 @@ def evolve_event(q, pi, Pi, tau_grid, grid, eos, *, transport=None, source=None,
             tau += dtau
             n_steps += 1
             dtau_seen.append(dtau)
+            last_step = (dtau, nominal)
 
         frame, temp = q_to_fno_frame(q, pi, Pi, tau, grid, eos)
         f = frame[0].detach().cpu().numpy()
-        _check_frame(f, k, tau, has_source)
+        _check_frame(f, k, tau, has_source, *last_step)
         out[..., k] = f.astype(np.float32)
         T_max[k] = float(temp.max()) if freezeout != "central_T" else \
             float(temp[0, nx // 2, ny // 2, nz // 2])
