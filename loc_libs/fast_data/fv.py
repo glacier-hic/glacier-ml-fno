@@ -1608,11 +1608,32 @@ def test_gubser_viscous(dev, dt):
 def run_selftests(device="cpu", dtype=None):
     """Run the full physics suite.  The tolerances are tuned for float64; MPS has no float64,
     so a float32 run there is a smoke test, not a physics gate (use tests/test_fast_data_device.py
-    for backend coverage)."""
+    for backend coverage).
+
+    A float32 run prints a banner saying so, because the bare FAIL list reads like a broken port
+    and is not one: on MPS, recovery/telescoping/bjorken/is_algebra/jet fail at ~1e-6 and
+    is_vacuum at 7.3e-04 on |u.u+1|, and CPU float32 reproduces every one at the same magnitude.
+    is_vacuum's `worst rho` is worth singling out -- in float32 that deep-vacuum toy is chaotic
+    (cpu 4.4e+03 / mps 3.6e+01 before the d_tau u fix, cpu 8.6e+02 / mps 9.4e+02 after, against
+    1.2 and 7.0 in float64), so the `worst < 20` bound carries no meaning outside float64.  The
+    physics it stands in for is measured on production Au+Au instead, where |pi|/(e+p) in the hot
+    fluid is 0.200 on cpu/float64, cpu/float32 and mps/float32 alike.
+
+    The float32 run does still return False.  Reporting success there would mask a genuine
+    backend regression; the banner is for reading the output, not for softening the gate."""
     dev = torch.device(device)
     if dtype is None:
         dtype = torch.float32 if dev.type == "mps" else torch.float64
     dt = dtype
+    if dt == torch.float32:
+        print(f"NOTE: running in float32 on {dev.type}.  Every tolerance below is tuned for "
+              f"float64, so the\n      gates that measure an exact identity -- recovery, "
+              f"telescoping, bjorken, is_algebra, jet,\n      and is_vacuum's |u.u+1| -- report "
+              f"FAIL at ~1e-6 here purely from rounding.  That is\n      expected, and the exit "
+              f"status will be non-zero.  To tell a float32 effect from a BACKEND\n      bug, run "
+              f"the same suite with --device cpu --dtype float32: anything that fails there too\n"
+              f"      is the dtype, not {dev.type}.  For real backend coverage use "
+              f"tests/test_fast_data_device.py.\n")
     previous_default = torch.get_default_dtype()
     torch.set_default_dtype(dt)          # restored in the finally below, so importing and
     try:                                 # running this does not change global state for anyone else
@@ -1634,6 +1655,13 @@ def run_selftests(device="cpu", dtype=None):
     finally:
         torch.set_default_dtype(previous_default)
     print("\n" + "  ".join(f"{k}:{'PASS' if v else 'FAIL'}" for k, v in results.items()))
+    if dt == torch.float32 and not all(results.values()):
+        bad = [k for k, v in results.items() if not v]
+        print(f"      ^ float32: {len(bad)} FAIL -- read the NOTE above before calling this a "
+              f"regression.\n        {', '.join(bad)}\n        Compare against --device cpu "
+              f"--dtype float32 first: what fails there too is the dtype.")
+    # deliberately strict: a float32 run still returns False, so this can never mask a real
+    # backend regression behind a dtype excuse.  The banner explains the exit status instead.
     return all(results.values())
 
 
