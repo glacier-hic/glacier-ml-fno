@@ -23,11 +23,11 @@ Israel–Stewart shear.**
 | 3 | EOS 91 | Israel–Stewart shear, η/s = 0.08 | τ 0.58 → 8.48 fm/c | **1.4e-2** (peak 2.8e-2 at τ ≈ 3.4) | 1.3e-3 |
 
 All three legs run on MUSIC's own substep, Δτ = 0.02 fm/c, so time integration is removed as a
-variable throughout. Leg 3's ~1–3 % against the ideal legs' ~0.3 % is the expected cost of two
-different Israel–Stewart implementations: `fast_data` omits the second-order couplings
-`tau_pipi`, `phi_7`, `lambda_piPi`, `lambda_Pipi`, which is why MUSIC runs with
-`Include_second_order_terms 0` here, but the two still differ in how π is advected and
-regulated.
+variable throughout.
+
+Leg 3's ~1–3 % against the ideal legs' ~0.3 % is **not** explained by the second-order
+couplings, which are matched — see [Why the viscous leg is worse](#why-the-viscous-leg-is-worse)
+below.
 
 For context, the ideal-leg numbers grow smoothly from `2.4e-8` at τ₀ (pure float32 round-off)
 and are still below 4e-3 at freeze-out. Peak energy density tracks to 0.13 % (leg 1, τ = 4.68:
@@ -128,6 +128,46 @@ Two things follow.
   remainder below some fraction of `hydro_dtau` (say 1e-6 of it) into the preceding step
   instead of taking it as its own, and extend the integer-ratio check to any fixed
   `hydro_dtau`.
+
+## Why the viscous leg is worse
+
+Not the second-order couplings. That was claimed here at first and it was wrong: with
+`Include_second_order_terms 0` MUSIC omits *the same set* `fast_data` omits, which is the whole
+reason the flag is set. Verified term by term in `external_packages/music4gpu/src/dissipative.cpp`:
+
+| term in MUSIC's shear source | coefficient | gated by | active in these runs |
+|---|---|---|---|
+| `NS_term` = $-2\eta\sigma^{\mu\nu}$ | — | never gated | **yes** |
+| `tempf` = $-(1+\delta_{\pi\pi}\theta)W^{\mu\nu}$ | `delta_pipi_coeff` = **4/3** (`:230`) | **never gated** (`:228`) | **yes** |
+| `Wsigma_term` ($\tau_{\pi\pi}$) | 10/7 | `include_second_order_terms == 1` (`:174`) | no |
+| `WW_term` ($\phi_7$) | 9/70 | same | no |
+| `Coupling_to_Bulk` ($\lambda_{\pi\Pi}$) | — | same (`:344`) | no |
+| `Vorticity_term` | $2\tau_\pi$ | `Include_vorticity_terms`, an **independent** flag, default 0 | no |
+
+`fast_data`'s `Transport` keeps `delta_pipi = 4/3` — the identical value — and omits
+`tau_pipi`, `phi_7`, `lambda_piPi`, `lambda_Pipi`, with no vorticity term. So both codes are
+solving the same truncation of the Israel–Stewart equations. The η definition also matches:
+MUSIC uses $\eta = (\eta/s)\,s_{\rm EoS}$ and `fast_data` $(\eta/s)(e+p)/T$, equal at
+$\mu_B=0$ up to the EoS floor measured in Phase 0.
+
+What is left, in order of suspicion:
+
+1. **$\partial_\tau u$.** $\sigma^{\mu\nu}$ feeds *both* surviving terms, and `fast_data`
+   builds its τ-component by differencing two Newton-recovered velocities
+   (`fv.py:870`). `finite_difference_dU`'s docstring already calls this the accuracy
+   bottleneck of the viscous sector, and its fragility is what produced the crash above.
+2. **How π is advected** — `fast_data`'s `pi_advection` stencil (`centred` by default) against
+   MUSIC's Kurganov–Tadmor treatment of $W^{\mu\nu}$ (`Diss::Make_uWRHS`).
+3. **How π is regulated** — `fv.regulate_pi` (`pi_rho_max = 1`, `pi_e_min = 1e-3`, frozen in
+   velocity-capped cells) against MUSIC's own violation handling.
+4. A genuine but probably inert difference: MUSIC clamps
+   $\tau_\pi \in [3\Delta\tau, 10]$ fm (`:193`) where `fast_data` floors at
+   `tau_min = 0.02`. With $\tau_\pi \approx 0.2$ fm in the hot core, neither bound binds
+   there; they differ only in the cold tail.
+
+This matters for what to do next: with the couplings matched, (1) is the leading suspect rather
+than one of several, which is what [`PLAN_fv_vs_music_next.md`](PLAN_fv_vs_music_next.md)
+section B targets.
 
 ## Two X-SCAPE traps found along the way
 

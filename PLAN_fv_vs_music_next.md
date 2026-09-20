@@ -190,15 +190,20 @@ Three instruments, in increasing realism:
    | ideal, conformal | 3.8e-3 |
    | **Israel–Stewart** | **1.4e-2** |
 
-   Part of that ~5× gap is irreducible — `fast_data` omits `tau_pipi`, `phi_7`, `lambda_piPi`,
-   `lambda_Pipi`, and the two codes advect and regulate π differently. But if `∂_τu` is holding
-   π's convergence near zero, a real fraction should be recoverable. Re-running
-   `fvmusic_run_fv.py --leg is_eos91` and `fvmusic_compare.py` after a change gives the number
-   in about 15 minutes.
+   The ~5× gap is **not** the second-order couplings. Those are matched: with
+   `Include_second_order_terms 0` MUSIC drops exactly the set `fast_data` drops
+   (`tau_pipi`, `phi_7`, `lambda_piPi`), both keep `delta_pipi = 4/3`, and vorticity is off on
+   both — verified term by term in
+   [*Why the viscous leg is worse*](RESULTS_fv_vs_music.md). So the gap is `∂_τu`, π advection,
+   or π regulation, and (1) is the leading suspect because σ feeds both surviving terms.
+   Re-running `fvmusic_run_fv.py --leg is_eos91` and `fvmusic_compare.py` after a change gives
+   the number in about 15 minutes.
 
-**Honest caveat.** It is possible the whole gap is the omitted couplings and `∂_τu` buys
-nothing measurable at this resolution. B0 and instrument 2 are cheap and will say which,
-before committing to (c).
+**Honest caveat.** The gap may turn out to be π advection (`fv.pi_advection` vs MUSIC's KT
+treatment of `W^{μν}` in `Diss::Make_uWRHS`) or π regulation rather than `∂_τu`, in which case
+this work buys nothing measurable. B0 and instrument 2 are cheap and will say which before
+committing to (c). A cheap discriminator: rerun leg 3 with `pi_advection: upwind` and see how
+much of the 1.4e-2 moves without touching `∂_τu` at all.
 
 ---
 
