@@ -115,7 +115,8 @@ def run(cfg, *, log=print, shard=None, resume=False, dry_run=False):
         t = cfg["transport"]
         transport = _fv.Transport(eta_over_s=t["eta_over_s"], zeta_over_s=t["zeta_over_s"],
                                   tau_pi_coeff=t["tau_pi_coeff"], delta_pipi=t["delta_pipi"],
-                                  delta_PiPi=t["delta_PiPi"], tau_min=t["tau_min"])
+                                  delta_PiPi=t["delta_PiPi"], tau_min=t["tau_min"],
+                                  pi_rho_max=t["pi_rho_max"], pi_e_min=t["pi_e_min"])
         log("WARNING: transport.mode=israel_stewart -- the solver's transverse-gradient viscous "
             "terms and several second-order couplings are NOT validated (see README_FastData.md)")
 

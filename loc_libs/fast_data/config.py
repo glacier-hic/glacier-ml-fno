@@ -89,6 +89,8 @@ DEFAULTS = {
         "delta_pipi": 4.0 / 3.0,
         "delta_PiPi": 2.0 / 3.0,
         "tau_min": 0.02,
+        "pi_rho_max": 1.0,          # rescale pi above this |pi|/(e+p); null disables (see fv.regulate_pi)
+        "pi_e_min": 1e-3,           # GeV/fm^3; freeze pi below this e and in capped cells; null disables
     },
     "source": {
         "enabled": False,

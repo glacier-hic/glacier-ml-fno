@@ -139,7 +139,7 @@ class TabulatedEoS:
     materialised ONCE on `device`/`dtype`.  Two reasons this matters:
       * MPS has no float64 at all, so a float64 table simply cannot be moved there
         (`TypeError: Cannot convert a MPS Tensor to float64 dtype`);
-      * `primitive_recovery` calls the EoS inside a 20-iteration Newton loop, so a per-call
+      * `primitive_recovery` calls the EoS inside its Newton loop, so a per-call
         `.to(e.device)` would copy the tables host->device thousands of times per step.
     Pass device=None/dtype=torch.float64 for the historical CPU behaviour.
     """
@@ -156,7 +156,7 @@ class TabulatedEoS:
 
         # Resample onto a grid that is UNIFORM in log(e).  MUSIC's tables are only piecewise
         # uniform (a coarse low-e extension in front of the fine part), so a lookup needs a
-        # binary search -- and primitive_recovery calls the EoS inside a 20-iteration Newton
+        # binary search -- and primitive_recovery calls the EoS inside a multi-iteration Newton
         # loop, several times per step, which made a tabulated run ~30x slower than a conformal
         # one.  On a uniform grid the index is arithmetic, so the lookup is O(1) and vectorises
         # cleanly on the GPU.  N_UNIFORM is chosen finer than the source table everywhere, so
@@ -194,10 +194,17 @@ class TabulatedEoS:
     def _interp(self, e, tab):
         loge = torch.log(e.clamp_min(1e-30)).to(tab.dtype)
         f = ((loge - self.loge0) / self.dloge).clamp(0.0, self.n - 1 - 1e-6)
-        i = f.long()
+        # Bound the INDEX, not just f.  A NaN e survives both clamp_min and clamp (torch
+        # propagates NaN through them), and NaN.long() is an out-of-range integer -- which
+        # indexes the table out of bounds, fires a device-side assert, and takes the CUDA
+        # context down with a traceback pointing nowhere near the divergence that caused it.
+        # Clamping after the cast is robust to whatever the cast produced, and is free: it
+        # replaces the clamp that guarded i + 1.  w still carries the NaN, so a diverged e
+        # propagates as NaN and evolve._check_frame reports it as the divergence it is.
+        i = f.long().clamp(0, self.n - 2)
         w = f - i.to(f.dtype)
         y0 = tab[i]
-        y1 = tab[(i + 1).clamp(max=self.n - 1)]
+        y1 = tab[i + 1]
         return (y0 + w * (y1 - y0)).to(e.dtype)
 
     def p(self, e):
@@ -300,17 +307,39 @@ def metric_low(tau: float, like: torch.Tensor):
 
 V_CAP = 0.9999      # |v| cap in primitive recovery (gamma ~ 70); only unphysical states hit it
 
+#: Newton iterations in primitive_recovery, by working precision.  With a TABULATED EoS the
+#: iteration is only linearly convergent (~1 digit per step): cs2 is read from its own table and
+#: is not exactly dp/de of the p interpolant, so this is an inexact Newton, not a quadratic one.
+#: Measured on central Au+Au, max rel. error in e against n_iter=200, over tau = 2, 5 and 8 fm
+#: and |v| up to 0.996, and against shear up to |pi|/e = 0.4 and bulk over Pi/p in [-0.9, +0.3]
+#: (viscous states are marginally BETTER conditioned -- pi lowers M^2/K^tau, so the v -> 1
+#: initial guess starts nearer the root):
+#:
+#:      n_iter      4        6        8       10       12       16       20
+#:      float32   2e-07    5e-07      0        0        0        0        0     (float32 eps)
+#:      float64   2e-07    5e-10    1e-12    2e-14    1e-15      0        0
+#:
+#: float32 has fully settled by 8; float64 needs 16 to reach its own epsilon, so it keeps the
+#: historical 20 and its results are unchanged.  A conformal EoS converges by 4 either way.
+NEWTON_ITERS = {torch.float64: 20}
+NEWTON_ITERS_DEFAULT = 8
+
 
 def primitive_recovery(q: torch.Tensor, pi: Optional[torch.Tensor], Pi: Optional[torch.Tensor],
-                       tau: float, eos, n_iter: int = 20, e_floor: float = 1e-12,
-                       v_cap: float = V_CAP) -> Dict[str, torch.Tensor]:
+                       tau: float, eos, n_iter: Optional[int] = None, e_floor: float = 1e-12,
+                       v_cap: float = V_CAP, tol: Optional[float] = None) -> Dict[str, torch.Tensor]:
     """Landau matching: (q, pi, Pi) -> (e, p, T, u^mu, ...).
 
     With K^nu = T^{tau nu} - pi^{tau nu} and P = p + Pi:
         K^tau + P = w (u^tau)^2,  K^i = w u^tau u^i,  w = e + P,
         M^2 = K_x^2 + K_y^2 + tau^2 (K^eta)^2 = (K^tau + P)^2 v^2,
         e   = K^tau - M^2 / (K^tau + P(e)).
-    Newton on the last line (unrolled, differentiable).  f'(e) = 1 - v^2 cs^2 > 0.
+    Newton on the last line (unrolled, differentiable).  f'(e) = 1 - v^2 cs^2 > 0 -- bounded
+    below by 1 - cs2_max for any physical EoS, and independent of pi and Pi, which enter only as
+    the constants K^nu and an e-independent shift of P.  `n_iter` therefore does not depend on
+    the transport mode; None picks it from the working precision (see NEWTON_ITERS).  `tol` adds
+    a relative-step early exit, which costs a device sync per iteration and so is off by default:
+    on CUDA the loop is launch-bound, and a sync in it costs more than the iterations it saves.
     Vacuum is regularised by e_floor.  A solution with |v| < 1 exists iff M <= K^tau (+Pi terms);
     states violating this (they can only arise from reconstruction, never from a physical q)
     are capped at |v| = v_cap so that fluxes stay finite — the reconstruction fallback in
@@ -328,13 +357,19 @@ def primitive_recovery(q: torch.Tensor, pi: Optional[torch.Tensor], Pi: Optional
     M2 = Kx ** 2 + Ky ** 2 + tau ** 2 * Ke ** 2
     tiny = torch.finfo(q.dtype).tiny * 1e10
 
+    if n_iter is None:
+        n_iter = NEWTON_ITERS.get(q.dtype, NEWTON_ITERS_DEFAULT)
+
     e = (Kt - torch.sqrt(M2 + tiny)).clamp_min(e_floor)      # v -> 1 guess; f(e) < 0 there
     for _ in range(n_iter):
         P = eos.p(e) + Pi_
         den = Kt + P
         f = e - Kt + M2 / (den + tiny)
         fp = 1.0 - M2 * eos.cs2(e) / (den ** 2 + tiny)
-        e = (e - f / fp.clamp_min(1e-3)).clamp_min(e_floor)
+        de = f / fp.clamp_min(1e-3)
+        e = (e - de).clamp_min(e_floor)
+        if tol is not None and float((de.abs() / e.clamp_min(e_floor)).max()) < tol:
+            break
 
     p = eos.p(e)
     P = p + Pi_
@@ -345,9 +380,30 @@ def primitive_recovery(q: torch.Tensor, pi: Optional[torch.Tensor], Pi: Optional
     u_x = Kx / wut
     u_y = Ky / wut
     u_eta = Ke / wut
+    # u^tau comes from the CAPPED v^2, but u^i = K^i/(w u^tau) does not, so wherever the cap
+    # (or e_floor, or the `tiny` guards) bites, u stops being a unit vector: u^tau saturates at
+    # 1/sqrt(1 - v_cap^2) ~ 70 while u^i keeps growing without bound.  The ideal sector never
+    # notices -- it only ever contracts u into fluxes -- but the Israel-Stewart sector takes
+    # finite differences of u to build dU, theta and sigma, and those inherit the full
+    # magnitude: measured on central Au+Au, |u^i| reached 1.2e12 against u^tau = 70.72 and
+    # sigma overflowed float32 in 304 vacuum cells.  Rescale the spatial part back onto
+    # u.u = -1.  The scale is exactly 1 in every consistent cell, so the ideal path is
+    # bit-for-bit unchanged.
+    # Gate on the EXACT conditions under which u is inconsistent -- the |v| cap saturated, or e
+    # sitting on its floor -- not on a numerical |u.u + 1| test.  sp2 and need are equal only
+    # analytically; they are computed by different float paths and disagree by a few eps, so a
+    # tolerance test rescales healthy cells by 1 +- 1e-6 and perturbs the ideal sector
+    # everywhere.  With this predicate every consistent cell keeps its bits exactly.
+    sp2 = u_x ** 2 + u_y ** 2 + tau ** 2 * u_eta ** 2
+    need = v2 * u_tau ** 2                         # = u_tau^2 - 1, without the cancellation
+    capped = (v2 >= v_cap ** 2) | (e <= e_floor)
+    scale = torch.where(capped, torch.sqrt(need / sp2.clamp_min(tiny)), torch.ones_like(sp2))
+    u_x, u_y, u_eta = u_x * scale, u_y * scale, u_eta * scale
     u = torch.stack([u_tau, u_x, u_y, u_eta], 1)             # (B,4,X,Y,Z)
     return {"e": e, "p": p, "P": P, "w": w, "T": eos.T(e), "cs2": eos.cs2(e), "Pi": Pi_,
-            "u": u, "u_tau": u_tau, "u_x": u_x, "u_y": u_y, "u_eta": u_eta}
+            "u": u, "u_tau": u_tau, "u_x": u_x, "u_y": u_y, "u_eta": u_eta,
+            "capped": capped}    # cells whose u had to be regularised; the viscous sector
+                                 # must not build velocity gradients out of these
 
 
 def conserved_from_primitives(e, u, tau: float, eos, pi=None, Pi=None) -> torch.Tensor:
@@ -514,6 +570,9 @@ class Transport:
     delta_pipi: float = 4.0 / 3.0
     delta_PiPi: float = 2.0 / 3.0
     tau_min: float = 0.02      # fm; floor on relaxation times (avoids 1/0 in the vacuum)
+    pi_rho_max: Optional[float] = 1.0   # rescale pi above this |pi|/(e+p); see regulate_pi
+    pi_e_min: Optional[float] = 1e-3    # GeV/fm^3; freeze pi below this e, and wherever the
+                                        # velocity had to be capped -- see viscous_step
 
     def _eval(self, f, T):
         return f(T) if callable(f) else torch.full_like(T, float(f))
@@ -603,8 +662,35 @@ def _upwind_advect(f: torch.Tensor, u: torch.Tensor, grid: Grid) -> torch.Tensor
     return out
 
 
+def regulate_pi(pi4: torch.Tensor, w: torch.Tensor, tau: float,
+                rho_max: Optional[float]) -> torch.Tensor:
+    """Rescale pi^{mu nu} so that sqrt(pi_{mu nu} pi^{mu nu}) <= rho_max * (e + p).
+
+    pi is relaxed on the WHOLE grid, vacuum included, and in a vacuum cell (e pinned at e_floor,
+    p ~ 0) the Navier-Stokes target it relaxes towards carries no scale that bounds it.  Left
+    alone the ratio runs away -- measured on central Au+Au at eta/s = 0.08, live cells sit at
+    0.10-0.13 for the whole evolution while vacuum cells go 0.44 -> 0.63 -> 9.5 -> 1.9e21 -> NaN
+    in four steps.  Past ~1 the viscous term dominates K^nu = T^{tau nu} - pi^{tau nu} and takes
+    the energy density itself non-finite, so the run dies in the ideal sector with no sign of
+    where it started.  This is the usual MUSIC/DNMR-style rescaling; rho_max=None disables it.
+
+    On its own this is NOT enough: pi can arrive here already 1e6 over the bound, having been
+    amplified inside a single half-step.  Transport.pi_e_min is what prevents that; see the
+    freeze in viscous_step.
+    """
+    if rho_max is None:
+        return pi4
+    sh = [1] * (pi4.dim() - 3)
+    gl = torch.tensor([-1.0, 1.0, 1.0, tau ** 2], dtype=pi4.dtype, device=pi4.device)
+    piSq = (pi4 ** 2 * gl.view(1, 4, 1, *sh) * gl.view(1, 1, 4, *sh)).sum((1, 2))
+    rho = piSq.abs().sqrt() / w.clamp_min(1e-30)
+    s = torch.where(rho > rho_max, rho_max / rho.clamp_min(1e-30), torch.ones_like(rho))
+    return pi4 * s.unsqueeze(1).unsqueeze(1)
+
+
 def viscous_step(pi10: torch.Tensor, Pi: torch.Tensor, prim: Dict[str, torch.Tensor],
-                 dudtau: Optional[torch.Tensor], tau: float, dtau: float, grid: Grid, eos, tr: Transport):
+                 dudtau: Optional[torch.Tensor], tau: float, dtau: float, grid: Grid, eos,
+                 tr: Transport):
     """Israel–Stewart relaxation over dtau (exponential Euler), holding q fixed.
 
     D pi^{mu nu} = (u^mu pi^{a nu} + u^nu pi^{mu a}) Du_a
@@ -646,6 +732,19 @@ def viscous_step(pi10: torch.Tensor, Pi: torch.Tensor, prim: Dict[str, torch.Ten
     E4, phi4 = E.unsqueeze(1).unsqueeze(1), phi.unsqueeze(1).unsqueeze(1)
     pi_new = pi4 * E4 + target * (1.0 - E4) + A * phi4
     pi_new = project_transverse_traceless(pi_new, u, tau)
+    # Freeze pi where the fluid is not a fluid.  Regulating after the fact cannot help here:
+    # measured on central Au+Au, pi reaches the regulator already 1.6e6 times over the bound,
+    # having grown from 0.059 to 3.7e5 inside ONE half-step.  The amplification is in A, which
+    # carries Du and dU -- and those are finite differences of a u that was capped, i.e. of a
+    # velocity field the recovery had to invent.  Holding pi at its incoming value in those
+    # cells stops the garbage entering the relaxation instead of rescaling it afterwards.
+    #
+    # The freeze goes BEFORE the regulator, never after: a frozen cell must still be bounded,
+    # or it keeps a stale pi while e + p collapses around it and the ratio runs to 1e17.
+    if tr.pi_e_min is not None:
+        frozen = (e < tr.pi_e_min) | prim["capped"]
+        pi_new = torch.where(frozen.unsqueeze(1).unsqueeze(1), pi4, pi_new)
+    pi_new = regulate_pi(pi_new, e + p, tau, tr.pi_rho_max)
 
     # bulk
     Pi0 = Pi[:, 0]
@@ -654,6 +753,11 @@ def viscous_step(pi10: torch.Tensor, Pi: torch.Tensor, prim: Dict[str, torch.Ten
     rP = 1.0 / (tau_Pi * ut)
     EP = torch.exp(-rP * dtau)
     Pi_new = Pi0 * EP + targetP * (1.0 - EP) + advP * (1.0 - EP) / rP
+    if tr.pi_e_min is not None:                      # freeze first, then bound -- as for pi
+        Pi_new = torch.where(frozen, Pi0, Pi_new)
+    if tr.pi_rho_max is not None:                    # same bound, same reason as regulate_pi
+        lim = tr.pi_rho_max * (e + p)                # inert at the default zeta_over_s = 0,
+        Pi_new = Pi_new.clamp(-lim, lim)             # where Pi is identically zero
     return pi_10(pi_new), Pi_new.unsqueeze(1)
 
 
@@ -1184,6 +1288,141 @@ def test_wake_linearity(dev, dt):
     return 1.8 < ratio < 2.2
 
 
+def test_recovery_iterations(dev, dt):
+    """The Newton default must be converged for the working precision, on a TABULATED EoS (the
+    conformal one converges by 4 and would not exercise this), and a NaN must leave the table
+    lookup as a NaN rather than as an out-of-bounds index."""
+    torch.manual_seed(0)
+    # a conformal table, so no download is needed; cs2 still comes from torch.gradient of p,
+    # which is what makes the tabulated iteration inexact and only linearly convergent
+    conf = ConformalEoS()
+    e_tab = torch.logspace(-6, 3, 4000, dtype=torch.float64)
+    eos = TabulatedEoS(e_tab, conf.p(e_tab), conf.T(e_tab), device=dev, dtype=dt)
+
+    g = Grid(6, 5, 7, 0.3, 0.3, 0.2, dev, dt)
+    X, Y, ETA = g.mesh()
+    e = _full(g, 5.0 * torch.exp(-(X ** 2 + Y ** 2) / 2.0 - ETA ** 2 / 3.0), 2) + 0.1
+    tau = 1.3
+    u_tau, ux, uy, ue = uniform_cartesian_flow(
+        tau, ETA, 1.0, (math.sqrt(1 + 0.3 ** 2 + 0.2 ** 2 + 0.5 ** 2), 0.3, 0.2, 0.5))
+    u = torch.stack([_full(g, a, 2) for a in (u_tau, ux, uy, ue)], 1)
+    pi4 = 0.05 * torch.randn(2, 4, 4, *e.shape[1:], dtype=dt, device=dev)
+    pi4 = project_transverse_traceless(0.5 * (pi4 + pi4.transpose(1, 2)), u, tau) \
+        * e.unsqueeze(1).unsqueeze(1)
+    pi, Pi = pi_10(pi4), -0.02 * e.unsqueeze(1)
+    q = conserved_from_primitives(e, u, tau, eos, pi, Pi)
+
+    ref = primitive_recovery(q, pi, Pi, tau, eos, n_iter=200)["e"]
+    got = primitive_recovery(q, pi, Pi, tau, eos)["e"]                 # the shipped default
+    conv = float(((got - ref).abs() / ref.clamp_min(1e-30)).max())
+    eps = torch.finfo(dt).eps
+    n_def = NEWTON_ITERS.get(dt, NEWTON_ITERS_DEFAULT)
+
+    # the early exit must land on the same answer as the fixed loop
+    early = primitive_recovery(q, pi, Pi, tau, eos, n_iter=200, tol=1e-3 * eps)["e"]
+    exit_err = float(((early - ref).abs() / ref.clamp_min(1e-30)).max())
+
+    # a NaN must not index the table out of bounds; it must come back as a NaN
+    bad = torch.tensor([float("nan"), float("inf"), -1.0, 1.0], dtype=dt, device=dev)
+    out = eos.p(bad)
+    nan_ok = bool(torch.isnan(out[0])) and bool(torch.isfinite(out[2:]).all())
+
+    print(f"[iterations] tabulated, n_iter={n_def} ({dt}): rel {conv:.2e} (eps {eps:.1e})   "
+          f"early-exit rel {exit_err:.2e}   NaN->NaN {nan_ok}")
+    return conv < 20 * eps and exit_err < 20 * eps and nan_ok
+
+
+def test_is_vacuum_stability(dev, dt):
+    """The two things that made the Israel-Stewart sector die in vacuum cells.
+
+    (a) primitive_recovery must return a unit four-velocity even where the |v| cap bites --
+        u^tau saturates there but u^i = K^i/(w u^tau) does not, and the IS sector differentiates
+        u, so an unnormalised u put sigma over the float32 range.
+    (b) pi must stay bounded relative to (e + p) in vacuum, where the relaxation target carries
+        no scale of its own.  Unregulated it reached 1.9e21 within four steps and then destroyed
+        e itself through K^nu = T^{tau nu} - pi^{tau nu}.
+    """
+    eos = ConformalEoS()
+
+    # (a) a deliberately unphysical cell: almost no energy, plenty of momentum -> M > K^tau
+    g = Grid(4, 4, 4, 0.3, 0.3, 0.3, dev, dt)
+    tau = 1.5
+    q = g.zeros(1, 4)
+    q[:, 0] = 1e-10 * tau
+    q[:, 1] = 1.0 * tau                       # K^x >> K^tau: no subluminal solution exists
+    q[:, 3] = 0.5 * tau
+    u = primitive_recovery(q, None, None, tau, eos)["u"]
+    norm = -u[:, 0] ** 2 + u[:, 1] ** 2 + u[:, 2] ** 2 + tau ** 2 * u[:, 3] ** 2
+    unit = float((norm + 1.0).abs().max())
+
+    # (b) regulate_pi must pull a runaway back to the bound and leave a healthy pi alone
+    w = torch.full((1, 4, 4, 4), 2.0, dtype=dt, device=dev)
+    big = torch.randn(1, 4, 4, 4, 4, 4, dtype=dt, device=dev) * 1e6
+    big = project_transverse_traceless(0.5 * (big + big.transpose(1, 2)),
+                                       torch.stack([torch.ones_like(w)] + [torch.zeros_like(w)] * 3, 1), tau)
+    reg = regulate_pi(big, w, tau, 1.0)
+    gl = torch.tensor([-1.0, 1.0, 1.0, tau ** 2], dtype=dt, device=dev)
+    rho = lambda x: ((x ** 2 * gl.view(1, 4, 1, 1, 1, 1) * gl.view(1, 1, 4, 1, 1, 1)).sum((1, 2))
+                     .abs().sqrt() / w)
+    bounded = float(rho(reg).max())
+    small = big * 1e-12
+    untouched = bool(torch.equal(regulate_pi(small, w, tau, 1.0), small))
+
+    # (c) an IS evolution on a fireball with vacuum around it must stay finite.  This needs a
+    # TABULATED EoS (its lowest table entry floors T, which is what keeps tau_pi short enough in
+    # vacuum for pi to be driven at all) and enough rapidity range for the Milne terms to bite:
+    # at +-4 the unregulated run goes non-finite by step ~41, at +-1.6 it never develops.
+    e_tab = torch.logspace(-6, 3, 4000, dtype=torch.float64)
+    tab = TabulatedEoS(e_tab, eos.p(e_tab), eos.T(e_tab), device=dev, dtype=dt)
+    g2 = Grid(20, 20, 16, 0.5, 0.5, 0.5, dev, dt)
+    X, Y, ETA = g2.mesh()
+    e0 = _full(g2, 15.0 * torch.exp(-(X ** 2 + Y ** 2) / 4.0 - ETA ** 2 / 2.0), 1) + 1e-12
+    tr = Transport(eta_over_s=0.08, zeta_over_s=0.0)          # bulk off: the shipped default
+    qq = initial_state_from_energy(e0, 0.6, tab)
+    pi, Pi, t_, dud = g2.zeros(1, 10), g2.zeros(1, 1), 0.6, None
+    worst, finite = 0.0, True
+    for _ in range(50):
+        dtau = g2.max_dtau(t_, 0.4)
+        qq, pi, Pi, dud = strang_step(qq, pi, Pi, t_, dtau, g2, tab, tr, minmod_slope, None, dud)
+        t_ += dtau
+        if not (torch.isfinite(qq).all() and torch.isfinite(pi).all()):
+            finite = False
+            break
+        pr = primitive_recovery(qq, pi, Pi, t_, tab)
+        g4 = torch.tensor([-1.0, 1.0, 1.0, t_ ** 2], dtype=dt, device=dev)
+        pi4 = pi_full(pi)
+        rho_seen = ((pi4 ** 2 * g4.view(1, 4, 1, 1, 1, 1) * g4.view(1, 1, 4, 1, 1, 1)).sum((1, 2))
+                    .abs().sqrt() / (pr["e"] + pr["p"]).clamp_min(1e-30))
+        # measure in the LIVE fluid only.  Outside it, e + p is recomputed here after the step
+        # and can have collapsed by orders of magnitude since the regulator last used it, so the
+        # ratio is not well defined there -- pi is re-bounded on the next half-step anyway.
+        live = pr["e"] >= Transport().pi_e_min
+        if live.any():
+            worst = max(worst, float(rho_seen[live].max()))
+
+    # (d) the freeze must actually hold pi in capped cells.  The integration in (c) does not
+    # reach the velocity cap, so without this the freeze could be deleted and (c) would pass.
+    pr_d = primitive_recovery(qq, pi, Pi, t_, tab)
+    pr_d["capped"] = torch.zeros_like(pr_d["e"], dtype=torch.bool)
+    pr_d["capped"][..., :4, :, :] = True                  # an arbitrary slab of "capped" cells
+    small = pi * 1e-6                                     # well under the regulator's bound
+    kept, _ = viscous_step(small, Pi, pr_d, None, t_, 1e-3, g2, tab,
+                           Transport(eta_over_s=0.08, zeta_over_s=0.0))
+    loose, _ = viscous_step(small, Pi, pr_d, None, t_, 1e-3, g2, tab,
+                            Transport(eta_over_s=0.08, zeta_over_s=0.0, pi_e_min=None))
+    m = pr_d["capped"]
+    held = bool(torch.allclose(pi_full(kept)[..., m[0]], pi_full(small)[..., m[0]],
+                               rtol=1e-6, atol=1e-30))
+    moved = not bool(torch.allclose(pi_full(loose)[..., m[0]], pi_full(small)[..., m[0]],
+                                    rtol=1e-6, atol=1e-30))
+    print(f"[is_vacuum]  freeze holds pi in capped cells {held} (and it moves without it {moved})")
+
+    print(f"[is_vacuum]  |u.u+1| at the cap {unit:.2e}   regulated rho {bounded:.3f} "
+          f"(healthy pi untouched {untouched})   50 IS steps finite {finite}, worst rho {worst:.2f}")
+    return (unit < 1e-5 and bounded <= 1.0 + 1e-5 and untouched and finite and worst < 5.0
+            and held and moved)
+
+
 def run_selftests(device="cpu", dtype=None):
     """Run the full physics suite.  The tolerances are tuned for float64; MPS has no float64,
     so a float32 run there is a smoke test, not a physics gate (use tests/test_fast_data_device.py
@@ -1197,6 +1436,8 @@ def run_selftests(device="cpu", dtype=None):
     try:                                 # running this does not change global state for anyone else
         results = {
             "recovery": test_recovery_roundtrip(dev, dt),
+            "iterations": test_recovery_iterations(dev, dt),
+            "is_vacuum": test_is_vacuum_stability(dev, dt),
             "telescoping": test_telescoping(dev, dt),
             "bjorken": test_bjorken_ideal(dev, dt),
             "gubser_local": test_gubser_ideal(dev, dt, "local"),
