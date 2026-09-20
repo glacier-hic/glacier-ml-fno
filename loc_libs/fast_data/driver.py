@@ -107,6 +107,11 @@ def run(cfg, *, log=print, shard=None, resume=False, dry_run=False):
     nevents = int(run_cfg["nevents"])
 
     grid = build_grid(cfg)
+    if run_cfg["compile"] and not dry_run:
+        _fv.enable_compiled_recovery(True)
+        log("compile: primitive_recovery via torch.compile(dynamic=True) -- the first call pays "
+            "~16 s, and output is NOT bit-identical to an eager run (1.5e-06 relative above "
+            "T_fo, more in the dilute tail; see fv.enable_compiled_recovery)")
     np_eos, fv_eos = resolve_eos(cfg["eos"], device=grid.device, dtype=grid.dtype)
     log(f"eos: {eos_descriptor(np_eos)}")
 

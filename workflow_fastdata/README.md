@@ -33,7 +33,17 @@ Useful flags:
 --resume             continue an incomplete output file
 --no-source          background-only run
 --selftest           the solver and Glauber physics self-tests
+--compile            torch.compile the primitive recovery; ~2.2x/event, NOT bit-identical
 ```
+
+`--compile` fuses `primitive_recovery`, which is ~95% of the kernel launches in a step -- the
+solver is launch-bound, not compute-bound. It is worth 2.7x per event at steady state
+(4.5 -> 2.1 s/event on central Au+Au here), but it compiles on first use (~16 s, cached in
+`/tmp`, so cold again after a reboot) and the fused kernel reassociates in float32. Break-even
+is **8 events on a cold cache, 2 on a warm one**, so leave it off for the 3-event viewing runs
+and turn it on for the 25-event production ones. The hot fluid agrees to 1.5e-06 relative and
+`ntau_freezeout` is unchanged, but the dilute tail moves by a few percent; `README_FastData.md`
+and `fv.enable_compiled_recovery` have the numbers.
 
 Run outputs land in `./out/`, and a downloaded EoS table in `./eos/`; `.gitignore` covers both.
 

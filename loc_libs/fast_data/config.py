@@ -37,6 +37,10 @@ DEFAULTS = {
         "dtype": "float64",         # solver precision; `arr` is always float32 on disk
         "log": True,
         "progress_every": 1,
+        "compile": False,           # torch.compile primitive_recovery (dynamic shapes).  Worth
+                                    # ~2.7x/event at steady state but NOT bit-identical, and it
+                                    # only pays from ~8 events cold / ~2 warm.  See
+                                    # fv.enable_compiled_recovery.
     },
     "grid": {"nx": 65, "ny": 65, "neta": 33, "dx": 0.3125, "dy": 0.3125, "deta": 0.3125},
     "time": {

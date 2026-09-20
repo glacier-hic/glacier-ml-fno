@@ -406,6 +406,55 @@ def primitive_recovery(q: torch.Tensor, pi: Optional[torch.Tensor], Pi: Optional
                                  # must not build velocity gradients out of these
 
 
+_EAGER_RECOVERY = None
+
+
+def enable_compiled_recovery(enable: bool = True, dynamic: bool = True,
+                             recompile_limit: int = 128) -> bool:
+    """Swap primitive_recovery for a torch.compile'd one, process-wide.  Returns True if on.
+
+    The solver is launch-bound, not compute-bound: one strang_step issues ~7400 kernels whose
+    mean duration is 2.7 us against 2.7 us of host time just to launch each, GPU busy sits at
+    ~55%, and primitive_recovery is ~95% of the launches.  Fusing it is worth 29x on the
+    function, 5.1x on a step, and 2.7x per event at steady state (4.38 -> 1.62 s/event on
+    central Au+Au, CUDA, float32).
+
+    `dynamic` must stay True.  primitive_recovery runs both on cell centres (nx) and, through
+    flux_divergence_along, on reconstructed interface states (nx + 1 on the axis being
+    differenced).  With static shapes Inductor compiles a kernel per shape -- measured 155
+    s/event -- and under the DEFAULT recompile limit Dynamo gives up after 8 and silently falls
+    back to eager, so you pay the compile and get nothing.  Hence the limit is raised here too.
+
+    Two costs, which is why this is opt-in.  The fused kernel reassociates in float32, so the
+    output is NOT bit-identical to an eager run.  Measured over 12 central Au+Au events, energy
+    channel, against the same seeds run eagerly:
+
+        max absolute difference            1.2e-04 GeV/fm^3
+        max relative, e > 0.15 (above T_fo)  1.5e-06
+        max relative, e > 1e-3 (dilute tail) 5.6e-02
+        total energy per frame               agrees to 7 significant figures
+        ntau_freezeout                       identical on all 12 events
+
+    i.e. the hot fluid is untouched at 1e-06, and it is only in the dilute tail, where that same
+    1e-04 absolute is a large fraction of e, that it shows.  Worth knowing before training on
+    the tail.  The other cost is the first compile, ~16 s, cached under TORCHINDUCTOR_CACHE_DIR
+    -- /tmp by default, so it is cold again after a reboot.  Break-even is 8 events cold, 2 warm.
+    """
+    global primitive_recovery, _EAGER_RECOVERY
+    if enable:
+        if _EAGER_RECOVERY is None:
+            import torch._dynamo
+            torch._dynamo.config.recompile_limit = max(
+                getattr(torch._dynamo.config, "recompile_limit", 8), recompile_limit)
+            _EAGER_RECOVERY = primitive_recovery
+            primitive_recovery = torch.compile(primitive_recovery, dynamic=dynamic)
+        return True
+    if _EAGER_RECOVERY is not None:
+        primitive_recovery = _EAGER_RECOVERY
+        _EAGER_RECOVERY = None
+    return False
+
+
 def conserved_from_primitives(e, u, tau: float, eos, pi=None, Pi=None) -> torch.Tensor:
     """q = tau T^{tau nu} from e (B,X,Y,Z) and u (B,4,X,Y,Z) (+ optional pi, Pi)."""
     Pi_ = Pi[:, 0] if Pi is not None else torch.zeros_like(e)

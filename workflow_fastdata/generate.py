@@ -49,6 +49,10 @@ def build_parser():
     ap.add_argument("--seed", type=int, help="shortcut for --set run.seed=...")
     ap.add_argument("--device", choices=["cpu", "cuda", "mps"],
                     help="shortcut for --set run.device=... (mps implies float32)")
+    ap.add_argument("--compile", action="store_true",
+                    help="torch.compile primitive_recovery (shortcut for --set run.compile=true); "
+                         "~2.7x/event at steady state, but results are NOT bit-identical and it "
+                         "only pays from ~8 events on a cold Inductor cache")
     ap.add_argument("--overwrite", action="store_true", help="replace an existing output file")
     ap.add_argument("--no-source", action="store_true",
                     help="background-only run (shortcut for --set source.enabled=false)")
@@ -82,6 +86,8 @@ def main(argv=None):
         ov.append(f"run.device={args.device}")
         if args.device == "mps":
             ov.append("run.dtype=float32")
+    if args.compile:
+        ov.append("run.compile=true")
     if args.overwrite:
         ov.append("run.overwrite=true")
     if args.no_source:
