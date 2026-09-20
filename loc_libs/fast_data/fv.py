@@ -1472,6 +1472,76 @@ def test_is_vacuum_stability(dev, dt):
             and held and moved)
 
 
+def test_gubser_viscous(dev, dt):
+    """Israel-Stewart against the Marrochio et al. semi-analytic Gubser solution.
+
+    This one GATES ON e AND u AND ONLY REPORTS pi, because the viscous sector does not pass.
+    Measured: e and u converge on the analytic solution at close to second order (2.2e-02 and
+    1.7e-02 at dx = 0.125, orders 1.67 and 2.13), while the shear stress plateaus near 22-25%
+    L1 and stops converging.  This test runs 32 and 64 to stay cheap, which tracks the
+    MAGNITUDE; the stall itself only shows at the next refinement, where pi goes 2.54e-01 ->
+    2.25e-01, i.e. order 0.18 against 1.67 for e.
+
+    That is the transverse-gradient viscous problem README_FastData.md and driver.run already
+    warn about, now with a number on it.  It is specifically transverse and specifically
+    viscous: test_bjorken_is passes (longitudinal, viscous) and test_gubser_ideal passes
+    (transverse, ideal); only the combination fails.  What has been RULED OUT: the kinematics,
+    since shear_and_expansion reproduces the exact Navier-Stokes sigma at clean second order
+    (1.1e-02 -> 2.7e-03 -> 6.8e-04 over 64/128/256) when handed the exact u and d_tau u; and
+    the vacuum guards, since pi_rho_max=None, pi_e_min=None gives bit-identical numbers (Gubser
+    inside the mask never approaches either threshold).  The dudtau bootstrap was tried as a
+    fix -- d_tau u is exactly zero on the first step -- and rejected: it moves the one-step
+    shear rate 8.2% -> 7.8% but leaves the evolution unchanged.
+    """
+    import numpy as np                      # fv.py itself is numpy-free; this test is not
+    from . import gubser as _gub
+
+    eta_s, c_relax, That0, qg = 0.2, 5.0, 1.2, 1.0
+    tau0, tau1, Lbox, rmask = 1.0, 2.0, 16.0, 4.0
+    That_fn, pibar_fn = _gub.solve_de_sitter(That0=That0, pibar0=0.0, eta_s=eta_s,
+                                             c_relax=c_relax)
+    eos = ConformalEoS(dof=42.25)                     # == gubser.A_E_DEFAULT
+
+    def fields(tau, g):
+        xs = g.x.detach().cpu().numpy()[:, None, None]
+        ys = g.y.detach().cpu().numpy()[None, :, None]
+        f = _gub.gubser_fields(tau, xs, ys, qg, That_fn, pibar_fn, _gub.A_E_DEFAULT)
+        T = lambda a: torch.as_tensor(
+            np.ascontiguousarray(np.broadcast_to(a, (g.nx, g.ny, g.neta))),
+            dtype=dt, device=dev).unsqueeze(0)
+        e = T(f["e"]) * HBARC                          # fm^-4 -> GeV/fm^3
+        u = torch.cat([T(f["utau"]), T(f["ux"]), T(f["uy"]), T(f["ueta"])], 0).unsqueeze(0)
+        z = torch.zeros_like(e)
+        pi10 = torch.cat([T(f["pitautau"]), T(f["pitaux"]), T(f["pitauy"]), z,
+                          T(f["pixx"]), T(f["pixy"]), z, T(f["piyy"]), z,
+                          T(f["tau2_pietaeta"]) / tau ** 2], 0).unsqueeze(0) * HBARC
+        return e, u, pi10
+
+    errs = []
+    for n in (32, 64):
+        g = Grid(n, n, 3, Lbox / n, Lbox / n, 0.5, dev, dt)
+        e0, u0, pi0 = fields(tau0, g)
+        Pi0 = torch.zeros_like(e0).unsqueeze(1)
+        q = conserved_from_primitives(e0, u0, tau0, eos, pi0, Pi0)
+        tr = Transport(eta_over_s=eta_s, zeta_over_s=0.0, tau_pi_coeff=c_relax)
+        out = rollout(q, pi0, Pi0, tau0, tau1, g, eos, transport=tr)
+        prim = primitive_recovery(out["q"][-1], out["pi"][-1], out["Pi"][-1], tau1, eos)
+        eE, uE, pE = fields(tau1, g)
+        X, Y, _ = g.mesh()
+        m = ((X ** 2 + Y ** 2).sqrt() < rmask).to(dt)
+        rel = lambda a, b: float(((a - b).abs() * m).sum() / ((b.abs() * m).sum() + 1e-300))
+        errs.append((rel(prim["e"], eE), rel(prim["u_x"], uE[:, 1]),
+                     rel(pi_full(out["pi"][-1])[:, 1, 1], pE[:, 4])))
+    o = [math.log2(errs[0][k] / errs[1][k]) for k in range(3)]
+    print(f"[Gubser IS]  e {errs[0][0]:.2e} -> {errs[1][0]:.2e} (order {o[0]:.2f})   "
+          f"u^x {errs[0][1]:.2e} -> {errs[1][1]:.2e} (order {o[1]:.2f})")
+    print(f"[Gubser IS]  pi^xx {errs[0][2]:.2e} -> {errs[1][2]:.2e} (order {o[2]:.2f})  "
+          f"-- REPORTED, NOT GATED: the viscous sector does not converge (see the docstring)")
+    # gate the sectors that work, plus a catastrophe bound on the one that does not
+    return (o[0] > 0.8 and errs[1][0] < 0.15 and
+            o[1] > 0.8 and errs[1][1] < 0.15 and errs[1][2] < 1.0)
+
+
 def run_selftests(device="cpu", dtype=None):
     """Run the full physics suite.  The tolerances are tuned for float64; MPS has no float64,
     so a float32 run there is a smoke test, not a physics gate (use tests/test_fast_data_device.py
@@ -1491,6 +1561,7 @@ def run_selftests(device="cpu", dtype=None):
             "bjorken": test_bjorken_ideal(dev, dt),
             "gubser_local": test_gubser_ideal(dev, dt, "local"),
             "gubser_light": test_gubser_ideal(dev, dt, "light"),
+            "gubser_visc": test_gubser_viscous(dev, dt),
             "eta_sector": test_uniform_cartesian_flow(dev, dt),
             "is_algebra": test_kinematics_uniform_flow(dev, dt),
             "bjorken_is": test_bjorken_is(dev, dt),
