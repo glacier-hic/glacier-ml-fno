@@ -1378,6 +1378,112 @@ def test_wake_linearity(dev, dt):
     return 1.8 < ratio < 2.2
 
 
+def test_jet_israel_stewart(dev, dt):
+    """The jet source with the viscous sector LIVE -- the combination nothing else covered.
+
+    test_jet_bookkeeping and test_wake_linearity both run ideal (paired_rollout(q0, None, None,
+    ...)), so until this gate nothing exercised a deposit landing in a fluid that carries pi.
+    That is the interaction worth pinning, because of where the source sits in strang_step: it is
+    added to q AFTER ideal_step and BEFORE prim_new, and prim_new is what sets d_tau u.  A
+    deposit therefore reaches theta, sigma and the Navier-Stokes target as a Delta u / dtau spike
+    in the very step it fires -- and the source itself never writes pi at all
+    (PLAN_jet_source.md, J3: injection is in (e, u^mu) only; the viscous channels pass through).
+
+      (a) J5 with pi live: a jet that deposits nothing leaves q AND pi bitwise alone.
+      (b) the deposit stays exact in q with pi live.  viscous_step only ever returns (pi, Pi) --
+          it does not touch q -- so after one step (q_jet - q_nojet) is the deposited Cartesian
+          four-momentum to machine precision.  This is what would break if the source were ever
+          moved inside the viscous substep.
+      (c) pi RESPONDS, within a measured band.  Since J3 gives the deposit no shear of its own,
+          the only route from jet to shear stress is the kinematics of the flow it modifies.
+          This pins that the route exists and is about the size it is today (0.145).  It is a
+          characterisation, not a sharp guard -- see the mutation note below.
+      (d) the coupled run stays finite and pi stays bounded in the live fluid.  The d_tau u spike
+          in (b) is the one place this combination could run away; the bound is loose because it
+          is a catastrophe check, not a physics gate (production Au+Au reads 0.19-0.20).
+
+    Mutation-tested, because a gate that cannot fail is worth nothing:
+      * deposit moved BEFORE ideal_step, so q_new = ideal(q + dq) instead of ideal(q) + dq:
+        CAUGHT.  (b) reads 2.8e-02 against a 2.2e-13 tolerance.
+      * deposit moved AFTER prim_new, severing the jet from d_tau u in the step it fires:
+        NOT CAUGHT, and that is the more useful result.  The pi response moves only 0.145 ->
+        0.142, because the deposit is in q, so the NEXT step's prim recovers it and the coupling
+        simply returns one step late.  The jet -> shear route is robust to that ordering; do not
+        read (c) as defending it.
+      Nothing else in the suite notices either mutation -- jet, wake, gubser_visc and bjorken_is
+      all still pass -- which is the reason this gate exists.
+
+    What this does NOT establish: that the deposit SHOULD carry no pi.  A parton depositing into
+    the medium does generate shear stress directly, and that channel is absent by construction --
+    J3 assigns it to the learned operator W, not to the solver.  This gate pins the behaviour the
+    code intends, not the physics of the omission.
+    """
+    eos = ConformalEoS()
+    g = Grid(24, 24, 16, 0.5, 0.5, 0.25, dev, dt)
+    tau0, tau1 = 1.0, 2.0
+    e = smooth_initial_energy(g, e0=[10.0], R=3.0, a2=0.1, eta_flat=1.0, sigma_eta=0.7)
+    q0 = initial_state_from_energy(e, tau0, eos)
+    tr = Transport(eta_over_s=0.08, zeta_over_s=0.0)
+    T = lambda a: torch.tensor([[a]], dtype=dt, device=dev)
+    mk = lambda E: JetSource(x0=T(0.0), y0=T(0.0), rapidity=T(0.0), phi=T(0.0), energy=E,
+                             loss_rate=constant_loss(3.0), sigma_perp=0.6, sigma_eta=0.4)
+    z10, z1 = g.zeros(1, 10), g.zeros(1, 1)
+
+    # (a) an exhausted jet (E = 0) deposits nothing, so nothing may move -- bitwise, pi included
+    b_a, n_a = paired_rollout(q0, z10, z1, tau0, 1.2, g, eos, mk(0.0), transport=tr)
+    inert = bool(torch.equal(b_a["q"][-1], n_a["q"][-1]) and
+                 torch.equal(b_a["pi"][-1], n_a["pi"][-1]))
+
+    # (b) one step, pi live: Delta q is exactly the deposited Cartesian four-momentum
+    dtau, src = 0.02, mk(20.0)
+    qA, *_ = strang_step(q0.clone(), z10.clone(), z1.clone(), tau0, dtau, g, eos, tr,
+                         minmod_slope, None, None)
+    qB, *_ = strang_step(q0.clone(), z10.clone(), z1.clone(), tau0, dtau, g, eos, tr,
+                         minmod_slope, src, None)
+    dE, chy, thy = src.deposited, torch.cosh(src.y), torch.tanh(src.y)
+    want = torch.stack([dE.sum(1), (dE * torch.cos(src.phi) / chy).sum(1),
+                        (dE * torch.sin(src.phi) / chy).sum(1), (dE * thy).sum(1)], 1)
+    # field by field: nothing in the viscous substep touches q, so the difference of the two
+    # states IS the source's own last_dq.  This is the cancellation-free form of the check.
+    err_field = float(((qB - qA) - src.last_dq).abs().max() / src.last_dq.abs().max())
+    # and it arrives as the right Cartesian four-momentum.  This form differences two totals of
+    # order P_tot to resolve a deposit of order |want|, so its floor is eps * (P_tot / want),
+    # not eps -- about 4e3 here.  Scale by the measured cancellation rather than by a constant
+    # tuned until it passed.
+    got = (cartesian_four_momentum(qB, tau0 + dtau, g) -
+           cartesian_four_momentum(qA, tau0 + dtau, g))
+    amp = float(cartesian_four_momentum(qA, tau0 + dtau, g).abs().max() / want.abs().max())
+    err_dep = float((got - want).abs().max() / want.abs().max())
+
+    # (c) + (d) the full coupled run
+    base, jet = paired_rollout(q0, z10, z1, tau0, tau1, g, eos, mk(20.0), transport=tr)
+    piN, piJ = pi_full(base["pi"][-1]), pi_full(jet["pi"][-1])
+    resp = float((piJ - piN).abs().max() / piN.abs().max())
+    finite = bool(torch.isfinite(jet["q"][-1]).all() and torch.isfinite(jet["pi"][-1]).all())
+    pr = primitive_recovery(jet["q"][-1], jet["pi"][-1], jet["Pi"][-1], tau1, eos)
+    g4 = torch.tensor([-1.0, 1.0, 1.0, tau1 ** 2], dtype=dt, device=dev)
+    rho = ((piJ ** 2 * g4.view(1, 4, 1, 1, 1, 1) * g4.view(1, 1, 4, 1, 1, 1)).sum((1, 2))
+           .abs().sqrt() / (pr["e"] + pr["p"]).clamp_min(1e-30))
+    live = pr["e"] >= Transport().pi_e_min
+    worst = float(rho[live].max()) if bool(live.any()) else 0.0
+
+    # dtype-aware, so this gate holds in float32 too -- one of the few here that does.  (a), (c)
+    # and (d) are dtype-independent; only (b) is a floating-point identity.
+    # NB the four-momentum tolerance is ~3e-01 in float32 (eps x 4.9e4), which is too loose to
+    # be a gate.  That is the honest consequence of the cancellation, not something to tune away:
+    # in float32 the field form above is the one carrying the check, and it stays at ~2e-05.
+    eps = torch.finfo(dt).eps
+    tol_field, tol_dep = 1e3 * eps, 50.0 * amp * eps
+    print(f"[jet + IS]   zero-source inert {inert};  deposit in q {err_field:.1e} "
+          f"(tol {tol_field:.1e}), as four-momentum {err_dep:.1e} (tol {tol_dep:.1e}, "
+          f"cancellation x{amp:.0f});  pi response {resp:.3f} of |pi|;  finite {finite}, "
+          f"worst rho {worst:.2f}")
+    # two-sided on resp: 0 means the jet stopped reaching the shear sector at all, and a large
+    # value means the d_tau u spike is driving pi instead of the physics.  Measured 0.145.
+    return (inert and err_field < tol_field and err_dep < tol_dep
+            and 0.02 < resp < 1.0 and finite and worst < 5.0)
+
+
 def test_recovery_iterations(dev, dt):
     """The Newton default must be converged for the working precision, on a TABULATED EoS (the
     conformal one converges by 4 and would not exercise this), and a NaN must leave the table
@@ -1651,6 +1757,7 @@ def run_selftests(device="cpu", dtype=None):
             "bjorken_is": test_bjorken_is(dev, dt),
             "jet": test_jet_bookkeeping(dev, dt),
             "wake": test_wake_linearity(dev, dt),
+            "jet_is": test_jet_israel_stewart(dev, dt),
         }
     finally:
         torch.set_default_dtype(previous_default)

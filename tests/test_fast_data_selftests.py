@@ -15,7 +15,7 @@ from fast_data import fv, glauber                      # noqa: E402
 
 @pytest.mark.parametrize("name", ["recovery", "telescoping", "eta_sector"])
 def test_cheap_solver_selftests(name):
-    """The three fastest of the solver's ten gates: Landau round trip, exact telescoping
+    """The three fastest of the solver's fourteen gates: Landau round trip, exact telescoping
     conservation, and the eta sector with u^eta != 0."""
     torch.set_default_dtype(torch.float64)
     dev, dt = torch.device("cpu"), torch.float64
