@@ -346,18 +346,63 @@ never mixed by accident:
 - **Shorter lifetimes.** With the conformal EoS these events live 4–12 frames against MUSIC's
   15–36; with hotQCD, 12–21. The gap is dominated by the **equation of state**, not by the
   missing viscosity — worth knowing before blaming the transport.
-- **Ideal by default.** Israel–Stewart shear is available and validated: against the Marrochio
-  et al. semi-analytic Gubser solution, `e`, `u` and `π` converge *together* at orders 1.3–1.6
-  (`fv.test_gubser_viscous`; L1 inside |r| < 4 fm at dx = 0.062 fm: 9.0e-3, 7.4e-3, 5.3e-2).
-  Two limits remain, and `generate.py` says so when the mode is selected. The second-order
-  couplings `tau_pipi`, `phi_7`, `lambda_piPi`, `lambda_Pipi` are omitted — the same truncation
-  as the reference solution, so that comparison is like for like. And bulk viscosity
-  (`zeta_over_s > 0`) has never been exercised; Π is identically zero at the default. Three
-  transport knobs guard the vacuum and set the shear stencil: `pi_rho_max`, `pi_e_min`,
-  `pi_advection` (see `loc_libs/fast_data/config.py`).
+- **Ideal by default.** Israel–Stewart shear is available and validated; bulk is not. What that
+  means, with numbers, is the next section.
 - **Normalisation is a choice.** `config_dAu.yaml` calibrates to `target_T = 0.20`, which
   reproduces MUSIC's peak energy density (per-event `e_max` mean 6.0 / median 5.7 GeV/fm³ against
   6.9 / 5.7). Change it and the energy scale moves.
+
+## What is validated, and what it is for
+
+The short version: **the ideal sector and the Israel–Stewart shear sector work and are safe to
+generate data with; use them for testing and for variant datasets, not as a replacement for MUSIC
+in production.** The value of that sentence is in exactly where "work" stops, so here is the
+boundary drawn by measurement rather than by intent.
+
+### Established
+
+| sector | validated against | status |
+|---|---|---|
+| ideal | Gubser (L1 order 1.88 to n = 256), Bjorken, exact telescoping conservation | production-ready; every shipped config already uses it |
+| IS shear, transverse | Marrochio et al. semi-analytic Gubser: `e`, `u`, `π` converge *together* at orders 1.3–1.6 | correct and convergent for the equations it implements |
+| IS shear, longitudinal | Bjorken with shear | passes |
+| vacuum handling (`u` cap, π regulator, π freeze) | production Au+Au at η/s = 0.005 … 0.16 | stable; lifetime monotonic in η/s; `\|π\|/(e+p)` = 0.19 in the hot fluid |
+
+The Gubser numbers, shipped defaults, L1 relative inside |r| < 4 fm over τ = 1 → 2 fm
+(`fv.test_gubser_viscous` gates all three at 32/64; the full ladder is in its docstring):
+
+| n | dx [fm] | e | u^x | π^xx |
+|---|---|---|---|---|
+| 64 | 0.250 | 7.99e-2 | 7.52e-2 | 3.57e-1 |
+| 128 | 0.125 | 2.70e-2 | 2.12e-2 | 1.28e-1 |
+| 256 | 0.062 | 9.03e-3 | 7.44e-3 | 5.26e-2 |
+| order 128 → 256 | | 1.58 | 1.51 | 1.28 |
+
+### Not established — and why this is not MUSIC
+
+- **Bulk viscosity has never been exercised.** Π ≡ 0 at the default `zeta_over_s = 0`; the freeze
+  and bound that guard it have never executed against a nonzero value.
+- **The second-order couplings `tau_pipi`, `phi_7`, `lambda_piPi`, `lambda_Pipi` are omitted.**
+  The Gubser comparison is like for like only because the reference omits them too. MUSIC can
+  include them.
+- **Non-conformal viscous evolution has no analytic benchmark.** The hotQCD-EoS Israel–Stewart
+  runs are *stable and physically sensible*, not *validated* — Gubser requires conformality. That
+  is true of every code, but MUSIC has years of comparisons to data standing in for it, and this
+  solver has none.
+- **π converges at ~1.3–1.5, not 2.** What is left at first order is the lagged backward
+  difference for ∂_τu — which MUSIC shares, so it is not a disadvantage, but it is not a strength.
+- **It is an evolution generator, not an event pipeline.** No freeze-out surface, no Cooper–Frye,
+  no baryon diffusion, and no η-dependent viscous benchmark beyond Bjorken.
+- **Relative accuracy against MUSIC at production resolution is unmeasured.** The two have not
+  been run on an identical setup.
+
+### The one test that would close the gap
+
+If Israel–Stewart data from here is ever used for something that matters, run one identical Au+Au
+event through both codes — same initial condition, same EoS, same η/s, MUSIC with
+`include_second_order_terms = 0` — and compare the evolutions. The pieces exist: MUSIC's source
+is the reference this solver was checked against, and `convert.py` already reads
+`HydroinfoMUSIC`'s format.
 
 ## Caveats worth knowing before you trust a number
 
