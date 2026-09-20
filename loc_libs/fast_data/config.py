@@ -95,6 +95,7 @@ DEFAULTS = {
         "tau_min": 0.02,
         "pi_rho_max": 1.0,          # rescale pi above this |pi|/(e+p); null disables (see fv.regulate_pi)
         "pi_e_min": 1e-3,           # GeV/fm^3; freeze pi below this e and in capped cells; null disables
+        "pi_advection": "centred",  # centred | upwind; the stencil pi is advected with (see fv._upwind_advect)
     },
     "source": {
         "enabled": False,
@@ -237,6 +238,8 @@ def validate_config(cfg):
 
     if cfg["transport"]["mode"] not in ("ideal", "israel_stewart"):
         raise ConfigError(f"unknown transport.mode {cfg['transport']['mode']!r}")
+    if cfg["transport"]["pi_advection"] not in ("centred", "upwind"):
+        raise ConfigError(f"unknown transport.pi_advection {cfg['transport']['pi_advection']!r}")
     if out["freezeout"] not in ("max_T", "central_T", "never"):
         raise ConfigError(f"unknown output.freezeout {out['freezeout']!r}")
 

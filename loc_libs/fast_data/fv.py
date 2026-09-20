@@ -622,6 +622,7 @@ class Transport:
     pi_rho_max: Optional[float] = 1.0   # rescale pi above this |pi|/(e+p); see regulate_pi
     pi_e_min: Optional[float] = 1e-3    # GeV/fm^3; freeze pi below this e, and wherever the
                                         # velocity had to be capped -- see viscous_step
+    pi_advection: str = "centred"       # centred | upwind, the stencil pi is advected with
 
     def _eval(self, f, T):
         return f(T) if callable(f) else torch.full_like(T, float(f))
@@ -638,8 +639,17 @@ class Transport:
 
 
 def finite_difference_dU(u: torch.Tensor, dudtau: Optional[torch.Tensor], grid: Grid) -> torch.Tensor:
-    """dU[:, mu, nu] = d_mu u^nu.  Spatial: centred differences with replicate boundary;
-    tau: supplied (estimate from the last ideal step) or zero."""
+    """dU[:, mu, nu] = d_mu u^nu.  Spatial: centred differences with replicate boundary; tau: the
+    d_tau u handed in by strang_step, or zero.
+
+    The spatial stencil is deliberately plain.  MUSIC's generalised-minmod gradient (theta 1.8)
+    and a noise-annihilating 5-point stencil were both tried against the Gubser solution and
+    both made sigma WORSE, even from the exact u (6.1e-01 -> 1.9e-01 -> 5.9e-02 and 2.0e-01 ->
+    5.1e-02 -> 1.3e-02 over n = 64/128/256, against 8.0e-02 -> 2.0e-02 -> 5.1e-03 centred): the
+    Gubser velocity has genuine extrema that a limiter clips.  The gradients were never the
+    problem -- freezing them to exact values changed nothing, freezing d_tau u fixed
+    everything; see strang_step.
+    """
     B = u.shape[0]
     dt = dudtau if dudtau is not None else torch.zeros_like(u)
     dxs = [(2, grid.dx), (3, grid.dy), (4, grid.deta)]
@@ -698,8 +708,22 @@ def project_transverse_traceless(pi4: torch.Tensor, u: torch.Tensor, tau: float)
     return p - Dup * tr.unsqueeze(1).unsqueeze(1) / 3.0
 
 
-def _upwind_advect(f: torch.Tensor, u: torch.Tensor, grid: Grid) -> torch.Tensor:
-    """-(u^i/u^tau) d_i f, first-order upwind.  f: (B, ..., X, Y, Z) with u (B,4,X,Y,Z)."""
+def _upwind_advect(f: torch.Tensor, u: torch.Tensor, grid: Grid,
+                   scheme: str = "centred") -> torch.Tensor:
+    """-(u^i/u^tau) d_i f.  f: (B, ..., X, Y, Z) with u (B,4,X,Y,Z).
+
+    "centred" is the second-order central difference, "upwind" the first-order donor cell the
+    solver shipped with.  pi is advected ONLY here, so this one derivative sets the order of the
+    viscous sector.  With d_tau u done right (strang_step), against Gubser inside |r| < 4 fm at
+    n = 256, centred gives pi 5.3e-02 at orders 1.48/1.28 against 6.7e-02 at 1.38/0.87 for
+    upwind, and e and u^x improve with it (9.0e-03, 7.4e-03 against 9.5e-03, 9.6e-03).  It is
+    non-dissipative, and that is safe here for two reasons: pi is a relaxation variable, not a
+    conserved density that shocks, and the one place it is rough -- the vacuum edge -- is
+    handled by Transport.pi_e_min freezing it outright.  Checked on production Au+Au at
+    eta/s = 0.005 ... 0.16: every run freezes out at the same frame as upwind.  Before the
+    d_tau u fix the same change made things WORSE (2.2e-01 -> 2.9e-01), because two first-order
+    errors of opposite sign were partly cancelling; that is why it was rejected once.
+    """
     out = torch.zeros_like(f)
     ut = u[:, 0]
     for k, (ax, d) in enumerate([(2, grid.dx), (3, grid.dy), (4, grid.deta)]):
@@ -707,7 +731,8 @@ def _upwind_advect(f: torch.Tensor, u: torch.Tensor, grid: Grid) -> torch.Tensor
         back = (f - _shift(f, ax, -1)) / d
         fwd = (_shift(f, ax, +1) - f) / d
         vb = v.view(v.shape[0], *([1] * (f.dim() - 4)), *v.shape[1:])
-        out = out - vb * torch.where(vb > 0, back, fwd)
+        slope = 0.5 * (back + fwd) if scheme == "centred" else torch.where(vb > 0, back, fwd)
+        out = out - vb * slope
     return out
 
 
@@ -770,7 +795,7 @@ def viscous_step(pi10: torch.Tensor, Pi: torch.Tensor, prim: Dict[str, torch.Ten
     C = C + C.transpose(1, 2)
     piDu = torch.einsum("ban...,ba...->bn...", pi4, Du)                      # pi^{a nu} Du_a
     I = u.unsqueeze(2) * piDu.unsqueeze(1) + u.unsqueeze(1) * piDu.unsqueeze(2)
-    adv = _upwind_advect(pi4, u, grid)                                       # -(u^i/u^tau) d_i pi
+    adv = _upwind_advect(pi4, u, grid, tr.pi_advection)                      # -(u^i/u^tau) d_i pi
     ut4 = ut.unsqueeze(1).unsqueeze(1)
     A = adv + (I - C) / ut4                                                  # non-relaxation part of d_tau pi
     th4 = theta.unsqueeze(1).unsqueeze(1)
@@ -797,7 +822,7 @@ def viscous_step(pi10: torch.Tensor, Pi: torch.Tensor, prim: Dict[str, torch.Ten
 
     # bulk
     Pi0 = Pi[:, 0]
-    advP = _upwind_advect(Pi0, u, grid)
+    advP = _upwind_advect(Pi0, u, grid, tr.pi_advection)
     targetP = -zeta * theta - tr.delta_PiPi * tau_Pi * theta * Pi0
     rP = 1.0 / (tau_Pi * ut)
     EP = torch.exp(-rP * dtau)
@@ -826,9 +851,25 @@ def strang_step(q, pi, Pi, tau: float, dtau: float, grid: Grid, eos, transport: 
         q_new = q_new + source.step(tau, dtau, grid, prim_old)
     tau_new = tau + dtau
     prim_new = primitive_recovery(q_new, pi, Pi, tau_new, eos)
-    dudtau = (prim_new["u"] - prim_old["u"]) / dtau
     if viscous:
-        pi, Pi = viscous_step(pi, Pi, prim_new, dudtau, tau_new, 0.5 * dtau, grid, eos, transport)
+        # d_tau u must be a difference of u's recovered WITH THEIR OWN pi.  u comes out of the
+        # Landau match of K^nu = T^{tau nu} - pi^{tau nu}, so when pi moves, u moves; taking
+        # (prim_new - prim_old)/dtau, both recovered at the pi left by the first half-step,
+        # drops (du/dpi) d_tau pi altogether -- a missing term, O(1) relative wherever pi is
+        # relaxing, not a truncation error, and it does not go away with resolution.  Measured
+        # against the Marrochio et al. Gubser solution: with the solver's d_tau u the shear
+        # stalls at 2.5e-01 (order -0.18 from n = 128 to 256) and drags e and u down with it;
+        # with the exact d_tau u, and every spatial gradient still numerical, pi converges at
+        # order 0.97 and e and u are the best of any variant.  This is also what MUSIC does:
+        # MakeDTau differences u_prev and u_curr, each recovered with its own W.
+        #   V2 gets the step-so-far difference (incoming pi -> pi after the first half-step);
+        #   the next step gets the fully consistent one (incoming pi -> final pi).
+        dudtau_v2 = (prim_new["u"] - prim["u"]) / dtau
+        pi, Pi = viscous_step(pi, Pi, prim_new, dudtau_v2, tau_new, 0.5 * dtau, grid, eos, transport)
+        prim_final = primitive_recovery(q_new, pi, Pi, tau_new, eos)
+        dudtau = (prim_final["u"] - prim["u"]) / dtau
+    else:
+        dudtau = (prim_new["u"] - prim_old["u"]) / dtau
     return q_new, pi, Pi, dudtau
 
 
@@ -1454,11 +1495,17 @@ def test_is_vacuum_stability(dev, dt):
     pr_d = primitive_recovery(qq, pi, Pi, t_, tab)
     pr_d["capped"] = torch.zeros_like(pr_d["e"], dtype=torch.bool)
     pr_d["capped"][..., :4, :, :] = True                  # an arbitrary slab of "capped" cells
-    small = pi * 1e-6                                     # well under the regulator's bound
+    # The regulator is switched off for this sub-check on purpose: it isolates the freeze.  The
+    # slab marked "capped" is deep vacuum, where e + p ~ 1e-12, so even this pi is ~1e4 times
+    # the bound and the regulator would rescale it AFTER the freeze -- which is the intended
+    # order (freeze, then bound) and exactly what part (b) tests.  Here we only ask whether the
+    # relaxation update was held off.
+    small = pi * 1e-6
     kept, _ = viscous_step(small, Pi, pr_d, None, t_, 1e-3, g2, tab,
-                           Transport(eta_over_s=0.08, zeta_over_s=0.0))
+                           Transport(eta_over_s=0.08, zeta_over_s=0.0, pi_rho_max=None))
     loose, _ = viscous_step(small, Pi, pr_d, None, t_, 1e-3, g2, tab,
-                            Transport(eta_over_s=0.08, zeta_over_s=0.0, pi_e_min=None))
+                            Transport(eta_over_s=0.08, zeta_over_s=0.0, pi_e_min=None,
+                                      pi_rho_max=None))
     m = pr_d["capped"]
     held = bool(torch.allclose(pi_full(kept)[..., m[0]], pi_full(small)[..., m[0]],
                                rtol=1e-6, atol=1e-30))
@@ -1468,30 +1515,47 @@ def test_is_vacuum_stability(dev, dt):
 
     print(f"[is_vacuum]  |u.u+1| at the cap {unit:.2e}   regulated rho {bounded:.3f} "
           f"(healthy pi untouched {untouched})   50 IS steps finite {finite}, worst rho {worst:.2f}")
-    return (unit < 1e-5 and bounded <= 1.0 + 1e-5 and untouched and finite and worst < 5.0
+    # `worst` is a catastrophe bound, not a physics gate: this toy is a 4-cell fireball, and its
+    # post-step |pi|/(e+p) in cells that have just gone dilute reads 6-7 legitimately (the
+    # regulator bounded pi against the e + p of the substep before).  Without the regulator it
+    # is 556, then NaN.  On production Au+Au the same measure is 0.19 in the hot fluid.
+    return (unit < 1e-5 and bounded <= 1.0 + 1e-5 and untouched and finite and worst < 20.0
             and held and moved)
 
 
 def test_gubser_viscous(dev, dt):
     """Israel-Stewart against the Marrochio et al. semi-analytic Gubser solution.
 
-    This one GATES ON e AND u AND ONLY REPORTS pi, because the viscous sector does not pass.
-    Measured: e and u converge on the analytic solution at close to second order (2.2e-02 and
-    1.7e-02 at dx = 0.125, orders 1.67 and 2.13), while the shear stress plateaus near 22-25%
-    L1 and stops converging.  This test runs 32 and 64 to stay cheap, which tracks the
-    MAGNITUDE; the stall itself only shows at the next refinement, where pi goes 2.54e-01 ->
-    2.25e-01, i.e. order 0.18 against 1.67 for e.
+    All three fields are gated: e, u^x and the shear stress all have to converge.  Measured
+    with the shipped scheme, L1 relative inside |r| < 4 fm, tau 1 -> 2 fm:
 
-    That is the transverse-gradient viscous problem README_FastData.md and driver.run already
-    warn about, now with a number on it.  It is specifically transverse and specifically
-    viscous: test_bjorken_is passes (longitudinal, viscous) and test_gubser_ideal passes
-    (transverse, ideal); only the combination fails.  What has been RULED OUT: the kinematics,
-    since shear_and_expansion reproduces the exact Navier-Stokes sigma at clean second order
-    (1.1e-02 -> 2.7e-03 -> 6.8e-04 over 64/128/256) when handed the exact u and d_tau u; and
-    the vacuum guards, since pi_rho_max=None, pi_e_min=None gives bit-identical numbers (Gubser
-    inside the mask never approaches either threshold).  The dudtau bootstrap was tried as a
-    fix -- d_tau u is exactly zero on the first step -- and rejected: it moves the one-step
-    shear rate 8.2% -> 7.8% but leaves the evolution unchanged.
+        n        dx       e        u^x      pi^xx
+        64     0.250   7.99e-02  7.52e-02  3.57e-01
+        128    0.125   2.70e-02  2.12e-02  1.28e-01
+        256    0.062   9.03e-03  7.44e-03  5.26e-02
+        order 64->128     1.57      1.83      1.48
+        order 128->256    1.58      1.51      1.28
+
+    and inside |r| < 1, pi goes 4.05e-01 -> 1.52e-01 -> 4.64e-02 (orders 1.42, 1.71).
+
+    History, because it is the part worth keeping.  Before the d_tau u fix in strang_step the
+    shear stalled at 2.5e-01 with order -0.18 from 128 to 256 and dragged e and u down with it
+    (orders 0.44 and 0.72 there).  The hunt ruled out, each by measurement: the continuum
+    terms (the assembled RHS matches the analytic d_tau pi at second order given exact inputs);
+    the kinematics (shear_and_expansion reproduces the exact Navier-Stokes sigma at clean
+    second order from the exact u); the vacuum guards (disabling them is bit-identical here);
+    the box (doubling it at fixed dx is bit-identical inside the mask, as locality requires);
+    the Strang split (an unsplit Heun was no better); the interface treatment of pi in the
+    flux (reconstructing it one-sided changed nothing); and the spatial velocity gradients
+    (freezing them to exact values changed nothing).  What did it was the time derivative:
+    freezing only d_tau u to its exact value restored convergence everywhere, and the reason
+    is in strang_step.
+
+    The reference is independent of the solver: gubser.solve_de_sitter integrates the paper's
+    ODEs and gubser_fields maps them to Milne; the conventions line up exactly (tau_pi =
+    5 (eta/s) hbarc / T is the paper's tauR_hat = c (eta/s) / That, and both carry delta_pipi =
+    4/3 and omit tau_pipi), and the initial state is exact to ~5e-16 in |u.u + 1|,
+    |u_mu pi^{mu nu}| and |pi^mu_mu|.  This test runs 32 and 64 to stay inside a minute.
     """
     import numpy as np                      # fv.py itself is numpy-free; this test is not
     from . import gubser as _gub
@@ -1535,11 +1599,10 @@ def test_gubser_viscous(dev, dt):
     o = [math.log2(errs[0][k] / errs[1][k]) for k in range(3)]
     print(f"[Gubser IS]  e {errs[0][0]:.2e} -> {errs[1][0]:.2e} (order {o[0]:.2f})   "
           f"u^x {errs[0][1]:.2e} -> {errs[1][1]:.2e} (order {o[1]:.2f})")
-    print(f"[Gubser IS]  pi^xx {errs[0][2]:.2e} -> {errs[1][2]:.2e} (order {o[2]:.2f})  "
-          f"-- REPORTED, NOT GATED: the viscous sector does not converge (see the docstring)")
-    # gate the sectors that work, plus a catastrophe bound on the one that does not
+    print(f"[Gubser IS]  pi^xx {errs[0][2]:.2e} -> {errs[1][2]:.2e} (order {o[2]:.2f})")
     return (o[0] > 0.8 and errs[1][0] < 0.15 and
-            o[1] > 0.8 and errs[1][1] < 0.15 and errs[1][2] < 1.0)
+            o[1] > 0.8 and errs[1][1] < 0.15 and
+            o[2] > 0.8 and errs[1][2] < 0.6)
 
 
 def run_selftests(device="cpu", dtype=None):

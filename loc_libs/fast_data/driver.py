@@ -121,9 +121,12 @@ def run(cfg, *, log=print, shard=None, resume=False, dry_run=False):
         transport = _fv.Transport(eta_over_s=t["eta_over_s"], zeta_over_s=t["zeta_over_s"],
                                   tau_pi_coeff=t["tau_pi_coeff"], delta_pipi=t["delta_pipi"],
                                   delta_PiPi=t["delta_PiPi"], tau_min=t["tau_min"],
-                                  pi_rho_max=t["pi_rho_max"], pi_e_min=t["pi_e_min"])
-        log("WARNING: transport.mode=israel_stewart -- the solver's transverse-gradient viscous "
-            "terms and several second-order couplings are NOT validated (see README_FastData.md)")
+                                  pi_rho_max=t["pi_rho_max"], pi_e_min=t["pi_e_min"],
+                                  pi_advection=t["pi_advection"])
+        log("NOTE: transport.mode=israel_stewart -- shear is validated against the Marrochio et al. "
+            "Gubser solution (fv.test_gubser_viscous: e, u and pi converge together at orders "
+            "1.3-1.6); the second-order couplings tau_pipi, phi_7, lambda_piPi, lambda_Pipi are "
+            "omitted, and bulk (zeta_over_s > 0) is untested -- see README_FastData.md")
 
     params = LiquefierParams.from_config(src_cfg["params"]) if src_cfg["enabled"] else None
     ic_seeds, src_seeds = partons.seed_streams(run_cfg["seed"], nevents)

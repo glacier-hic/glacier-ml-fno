@@ -346,10 +346,15 @@ never mixed by accident:
 - **Shorter lifetimes.** With the conformal EoS these events live 4–12 frames against MUSIC's
   15–36; with hotQCD, 12–21. The gap is dominated by the **equation of state**, not by the
   missing viscosity — worth knowing before blaming the transport.
-- **Ideal by default.** Israel–Stewart is available, but the solver's own docstring marks the
-  transverse-gradient viscous terms, several second-order couplings
-  (`tau_pipi`, `phi_7`, `lambda_piPi`, `lambda_Pipi`) and viscous advection of π beyond uniform
-  flow as not yet validated. `generate.py` prints that warning when the mode is selected.
+- **Ideal by default.** Israel–Stewart shear is available and validated: against the Marrochio
+  et al. semi-analytic Gubser solution, `e`, `u` and `π` converge *together* at orders 1.3–1.6
+  (`fv.test_gubser_viscous`; L1 inside |r| < 4 fm at dx = 0.062 fm: 9.0e-3, 7.4e-3, 5.3e-2).
+  Two limits remain, and `generate.py` says so when the mode is selected. The second-order
+  couplings `tau_pipi`, `phi_7`, `lambda_piPi`, `lambda_Pipi` are omitted — the same truncation
+  as the reference solution, so that comparison is like for like. And bulk viscosity
+  (`zeta_over_s > 0`) has never been exercised; Π is identically zero at the default. Three
+  transport knobs guard the vacuum and set the shear stencil: `pi_rho_max`, `pi_e_min`,
+  `pi_advection` (see `loc_libs/fast_data/config.py`).
 - **Normalisation is a choice.** `config_dAu.yaml` calibrates to `target_T = 0.20`, which
   reproduces MUSIC's peak energy density (per-event `e_max` mean 6.0 / median 5.7 GeV/fm³ against
   6.9 / 5.7). Change it and the energy scale moves.
