@@ -9,6 +9,8 @@
 #
 # Override any of these from the environment:
 export XSCAPE="${XSCAPE:-$HOME/JetScape/X-SCAPE}"
+# The build tree is not always build_gpu.  run_music_leg.py reads XSCAPE_BUILD too.
+export XSCAPE_BUILD="${XSCAPE_BUILD:-$XSCAPE/build_gpu}"
 export FNO4D="${FNO4D:-$HOME/FNO4d}"
 CONDA_ENV="${CONDA_ENV:-fno_env}"
 OMP_NUM_THREADS="${OMP_NUM_THREADS:-8}"
@@ -17,8 +19,8 @@ set -euo pipefail
 MODE="${1:-all}"
 WF="$FNO4D/workflow_fastdata"
 OUT="$WF/out"                                  # gitignored
-MOUT="$XSCAPE/build_gpu/out_fvcmp"
-EOSB="$XSCAPE/build_gpu/EOS/hotQCD/hrg_hotqcd_eos_SMASH_binary.dat"
+MOUT="$XSCAPE_BUILD/out_fvcmp"
+EOSB="$XSCAPE_BUILD/EOS/hotQCD/hrg_hotqcd_eos_SMASH_binary.dat"
 IC="$OUT/ic_fvmusic_AuAu_b0.h5"
 ICP="$OUT/ic_fvmusic_probe.h5"
 LEGS=(ideal_conformal ideal_eos91 is_eos91)
@@ -50,18 +52,20 @@ conda activate "$CONDA_ENV"
 python - <<'PY' || die "preflight"
 import os, sys, importlib.util
 X, F = os.environ["XSCAPE"], os.environ["FNO4D"]
+B = os.environ["XSCAPE_BUILD"]
+print(f"  build tree: {B}")
 ok = True
 def chk(label, cond, hint=""):
     global ok
     ok &= bool(cond)
     print(f"  {'ok     ' if cond else 'MISSING'} {label}" + ("" if cond else f"   -> {hint}"))
 chk("MUSIChydro (standalone, for the EoS dump)",
-    os.path.exists(f"{X}/build_gpu/external_packages/music4gpu/src/MUSIChydro"),
-    "cmake --build build_gpu")
-chk("build_gpu/music_input", os.path.exists(f"{X}/build_gpu/music_input"))
+    os.path.exists(f"{B}/external_packages/music4gpu/src/MUSIChydro"),
+    f"cmake --build {B}")
+chk("music_input in the build tree", os.path.exists(f"{B}/music_input"))
 chk("EOS 91 table",
-    os.path.exists(f"{X}/build_gpu/EOS/hotQCD/hrg_hotqcd_eos_SMASH_binary.dat"),
-    "cd build_gpu/EOS && bash download_hotQCD.sh SMASH_binary .")
+    os.path.exists(f"{B}/EOS/hotQCD/hrg_hotqcd_eos_SMASH_binary.dat"),
+    f"cd {B}/EOS && bash download_hotQCD.sh SMASH_binary .")
 sys.path.insert(0, f"{X}/external_packages/js-contrib/contribs/PyJetscape/python")
 try:
     import jetscape
@@ -72,7 +76,7 @@ try:
         hasattr(jetscape.MpiMusic, "get_native_evolution_numpy"))
 except Exception as e:
     chk(f"pyjetscape_core importable ({e})", False,
-        "cmake --build build_gpu --target pyjetscape_core")
+        f"cmake --build {B} --target pyjetscape_core")
 for m in ("numpy", "h5py", "torch", "matplotlib"):
     chk(f"python: {m}", importlib.util.find_spec(m) is not None)
 sys.exit(0 if ok else 1)
@@ -82,9 +86,9 @@ mkdir -p "$OUT" "$MOUT"
 
 # ------------------------------------------------- 1. MUSIC's own EoS, dumped
 say "1. dump the EoS MUSIC actually uses (running_mode 71)"
-CHECK="$XSCAPE/build_gpu/check_EoS_91_PST.dat"
+CHECK="$XSCAPE_BUILD/check_EoS_91_PST.dat"
 if [ ! -f "$CHECK" ]; then
-  ( cd "$XSCAPE/build_gpu" \
+  ( cd "$XSCAPE_BUILD" \
     && sed -e 's/^mode 2/mode 71/' -e 's/^EOS_to_use .*/EOS_to_use 91/' \
            music_input > /tmp/fvmusic_eoscheck.input \
     && ./external_packages/music4gpu/src/MUSIChydro /tmp/fvmusic_eoscheck.input > /dev/null )
@@ -103,8 +107,8 @@ say "3. the shared initial conditions"
 
 # ------------------------------------------- 4. THE GATE: does the IC arrive intact?
 say "4. GATE -- asymmetric probe through MUSIC, frame 0 must reproduce the input"
-( cd "$XSCAPE/build_gpu" \
-  && "${MUSICENV[@]}" python ../config/FVvsMUSIC/run_music_leg.py \
+( cd "$XSCAPE_BUILD" \
+  && "${MUSICENV[@]}" python "$XSCAPE/config/FVvsMUSIC/run_music_leg.py" \
        --leg ideal_conformal --probe --ic "$ICP" --out "$MOUT/music_probe.npz" ) \
   || die "the IC round-trip gate did not pass -- nothing downstream is meaningful"
 
@@ -113,8 +117,8 @@ if [ "$MODE" = "gate" ]; then say "stopping after the gate, as asked"; exit 0; f
 # ------------------------------------------------------------- 5. the three legs
 for leg in "${LEGS[@]}"; do
   say "5.$leg -- MUSIC"
-  ( cd "$XSCAPE/build_gpu" \
-    && "${MUSICENV[@]}" python ../config/FVvsMUSIC/run_music_leg.py \
+  ( cd "$XSCAPE_BUILD" \
+    && "${MUSICENV[@]}" python "$XSCAPE/config/FVvsMUSIC/run_music_leg.py" \
          --leg "$leg" --ic "$IC" --out "$MOUT/music_$leg.npz" \
        > "$MOUT/leg_$leg.log" 2>&1 ) || { tail -20 "$MOUT/leg_$leg.log"; die "MUSIC $leg"; }
   grep -E "Number of source terms|Total E sources" "$MOUT/leg_$leg.log" | tail -2
@@ -146,7 +150,7 @@ if [ "$MODE" = "ladder" ]; then
     tag="${v%%:*}"; args="${v#*:}"
     ( cd "$WF" && python fvmusic_make_ic.py --mode glauber $args \
         --out "$OUT/ic_fvmusic_AuAu_b0_$tag.h5" --eos-binary "$EOSB" --overwrite )
-    ( cd "$XSCAPE/build_gpu" && "${MUSICENV[@]}" python ../config/FVvsMUSIC/run_music_leg.py \
+    ( cd "$XSCAPE_BUILD" && "${MUSICENV[@]}" python "$XSCAPE/config/FVvsMUSIC/run_music_leg.py" \
         --leg ideal_conformal --tau-max 1.0 --ic "$OUT/ic_fvmusic_AuAu_b0_$tag.h5" \
         --out "$MOUT/music_ideal_conformal_$tag.npz" > "$MOUT/leg_ladder_$tag.log" 2>&1 )
     ( cd "$WF" && python fvmusic_run_fv.py --leg ideal_conformal \

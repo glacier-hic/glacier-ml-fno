@@ -65,7 +65,7 @@ the preflight in §4 checks for you:
 | file | repo | what |
 |---|---|---|
 | `config/FVvsMUSIC/run_music_leg.py` | X-SCAPE | Python `InitialState` subclass + the MUSIC driver |
-| `config/FVvsMUSIC/music_input_fv` | X-SCAPE | pristine MUSIC parameter file (copied per leg at run time) |
+| `config/FVvsMUSIC/music_input_fv` | X-SCAPE | pristine MUSIC parameter file (copied per leg into the build tree at run time) |
 | `config/FVvsMUSIC/fv_vs_music_*.xml` | X-SCAPE | one user XML per leg |
 | `workflow_fastdata/fvmusic_make_ic.py` | FNO4d | writes the shared IC and the probe |
 | `workflow_fastdata/fvmusic_run_fv.py` | FNO4d | the FV leg, on MUSIC's τ grid |
@@ -76,25 +76,26 @@ the preflight in §4 checks for you:
 
 ## 3. Prerequisites
 
-**Build.** X-SCAPE built into `build_gpu/`, giving:
+**Build.** X-SCAPE built into a tree you point `XSCAPE_BUILD` at (`build_gpu/` by
+default), giving:
 
-- `build_gpu/external_packages/music4gpu/src/MUSIChydro` — the *standalone* MUSIC binary. Only
+- `$XSCAPE_BUILD/external_packages/music4gpu/src/MUSIChydro` — the *standalone* MUSIC binary. Only
   used once, to dump the EoS MUSIC actually evaluates (§5.1).
-- `build_gpu/external_packages/music4gpu/src/libmusic.dylib`
+- `$XSCAPE_BUILD/external_packages/music4gpu/src/libmusic.dylib`
 - `pyjetscape_core.cpython-3XX-*.so` under
   `external_packages/js-contrib/contribs/PyJetscape/python/jetscape/`
-  (`cmake --build build_gpu --target pyjetscape_core`)
-- `build_gpu/music_input` — the stock MUSIC parameter file, used as the *template* the study
+  (`cmake --build $XSCAPE_BUILD --target pyjetscape_core`)
+- `$XSCAPE_BUILD/music_input` — the stock MUSIC parameter file, used as the *template* the study
   derives from. Not modified.
 
 ROOT is **not** required: the evolution is exported straight to `.npz` through
 `get_native_evolution_numpy`, which also sidesteps `FastRootBulkWriter`'s 1 GB per-object limit.
 
-**EoS table.** `build_gpu/EOS/hotQCD/hrg_hotqcd_eos_SMASH_binary.dat`. Both codes read this
+**EoS table.** `$XSCAPE_BUILD/EOS/hotQCD/hrg_hotqcd_eos_SMASH_binary.dat`. Both codes read this
 same file. If it is missing:
 
 ```bash
-cd ~/JetScape/X-SCAPE/build_gpu/EOS && bash download_hotQCD.sh SMASH_binary .
+cd $XSCAPE_BUILD/EOS && bash download_hotQCD.sh SMASH_binary .
 ```
 
 **Python.** One conda env for everything, matching the `pyjetscape_core` ABI — the shipped `.so`
@@ -114,18 +115,33 @@ cd ~/FNO4d/workflow_fastdata
 ./fvmusic_run_all.sh ladder       # everything plus the grid-resolution ladder
 ```
 
-Override paths from the environment if your checkouts are elsewhere:
+Override paths from the environment if your checkouts — or your **build tree** — are elsewhere:
+
+| variable | default | what it is |
+|---|---|---|
+| `XSCAPE` | `~/JetScape/X-SCAPE` | the X-SCAPE checkout |
+| `XSCAPE_BUILD` | `$XSCAPE/build_gpu` | **the build tree.** Set this if you built into `build/`, `build_cuda/`, … |
+| `FNO4D` | `~/FNO4d` | the FNO4d checkout |
+| `CONDA_ENV` | `fno_env` | the Python environment |
+| `OMP_NUM_THREADS` | `8` | threads for MUSIC and torch |
 
 ```bash
-XSCAPE=/opt/X-SCAPE FNO4D=/opt/FNO4d CONDA_ENV=myenv ./fvmusic_run_all.sh
+XSCAPE=/opt/X-SCAPE XSCAPE_BUILD=/opt/X-SCAPE/build CONDA_ENV=myenv ./fvmusic_run_all.sh
 ```
+
+`XSCAPE_BUILD` is read by all three entry points — the driver script, the notebook, and
+`run_music_leg.py` (which also takes `--workdir` to override it per invocation) — so setting it
+once is enough. The preflight prints the build tree it resolved. Everything else takes explicit
+file paths on the command line (`--eos-binary`, `--music-npz`, `--music-check`, `--ic`,
+`--out`), so nothing else assumes a build layout.
 
 The preflight prints a checklist and refuses to start if anything is missing:
 
 ```
 ==> 0. preflight
+  build tree: /Users/you/JetScape/X-SCAPE/build_gpu
   ok      MUSIChydro (standalone, for the EoS dump)
-  ok      build_gpu/music_input
+  ok      music_input in the build tree
   ok      EOS 91 table
   ok      pyjetscape_core importable
   ok      InitialState trampoline
@@ -139,10 +155,11 @@ Set these once:
 
 ```bash
 export XSCAPE=~/JetScape/X-SCAPE
+export XSCAPE_BUILD=$XSCAPE/build_gpu              # wherever you built
 export FNO4D=~/FNO4d
-export EOSB=$XSCAPE/build_gpu/EOS/hotQCD/hrg_hotqcd_eos_SMASH_binary.dat
+export EOSB=$XSCAPE_BUILD/EOS/hotQCD/hrg_hotqcd_eos_SMASH_binary.dat
 export OUT=$FNO4D/workflow_fastdata/out            # gitignored
-export MOUT=$XSCAPE/build_gpu/out_fvcmp            # build_gpu is untracked
+export MOUT=$XSCAPE_BUILD/out_fvcmp                # the build tree is untracked
 conda activate fno_env
 ```
 
@@ -152,7 +169,7 @@ conda activate fno_env
 reference for §5.2 — the *interpolant*, not the raw table, because that is what differs.
 
 ```bash
-cd $XSCAPE/build_gpu
+cd $XSCAPE_BUILD
 sed -e 's/^mode 2/mode 71/' -e 's/^EOS_to_use .*/EOS_to_use 91/' \
     music_input > /tmp/fvmusic_eoscheck.input
 ./external_packages/music4gpu/src/MUSIChydro /tmp/fvmusic_eoscheck.input
@@ -167,7 +184,7 @@ agreement can be claimed.
 
 ```bash
 cd $FNO4D/workflow_fastdata
-python fvmusic_eos_check.py --music-check $XSCAPE/build_gpu/check_EoS_91_PST.dat \
+python fvmusic_eos_check.py --music-check $XSCAPE_BUILD/check_EoS_91_PST.dat \
     --eos-binary $EOSB --plot $OUT/fvmusic_eos_check.png
 ```
 
@@ -199,9 +216,9 @@ two axes are interchangeable. It exists only for the gate.
 wrong `s_factor` or a missing `hbarc` would all still produce a plausible fireball.
 
 ```bash
-cd $XSCAPE/build_gpu
+cd $XSCAPE_BUILD
 MUSIC_FORCE_CPU=1 OMP_WAIT_POLICY=passive OMP_NUM_THREADS=8 \
-python ../config/FVvsMUSIC/run_music_leg.py --leg ideal_conformal --probe \
+python $XSCAPE/config/FVvsMUSIC/run_music_leg.py --leg ideal_conformal --probe \
     --ic $OUT/ic_fvmusic_probe.h5 --out $MOUT/music_probe.npz
 ```
 
@@ -221,8 +238,8 @@ MUSIC first (it sets the τ grid), then the FV solver on that grid.
 
 ```bash
 for LEG in ideal_conformal ideal_eos91 is_eos91; do
-  ( cd $XSCAPE/build_gpu && MUSIC_FORCE_CPU=1 OMP_WAIT_POLICY=passive OMP_NUM_THREADS=8 \
-    python ../config/FVvsMUSIC/run_music_leg.py --leg $LEG \
+  ( cd $XSCAPE_BUILD && MUSIC_FORCE_CPU=1 OMP_WAIT_POLICY=passive OMP_NUM_THREADS=8 \
+    python $XSCAPE/config/FVvsMUSIC/run_music_leg.py --leg $LEG \
       --ic $OUT/ic_fvmusic_AuAu_b0.h5 --out $MOUT/music_$LEG.npz \
       2>&1 | tee $MOUT/leg_$LEG.log )
   ( cd $FNO4D/workflow_fastdata && python fvmusic_run_fv.py --leg $LEG \
@@ -296,8 +313,8 @@ Indicative, one M3 Max, 8 threads.
 float64, and this has to match MUSIC's double precision), and the tabulated EoS costs ~5× the
 conformal one.
 
-Both output directories are untracked — `workflow_fastdata/out/` is gitignored and
-`build_gpu/` is not in the X-SCAPE index — so nothing large enters either repo.
+Both output directories are untracked — `workflow_fastdata/out/` is gitignored and the
+build tree is not in the X-SCAPE index — so nothing large enters either repo.
 
 ## 7. Settings that are load-bearing
 
