@@ -94,6 +94,26 @@ Section 7 of the notebook wires this to its own sliders and plots the front angl
 cone is asymptotic — it tightens from 90° at τ = 3 fm to 33° by τ = 8 — and it stops being a
 Mach angle the moment the last droplet fires. `README_FastData.md` has the numbers.
 
+## Viscous vs ideal
+
+```bash
+jupyter lab viscous_vs_ideal.ipynb
+```
+
+Four runs of the *same* central event — ideal and Israel-Stewart, each with and without the jet
+— so that `jet - nojet` isolates the wake and `visc - ideal` isolates the viscosity. It
+generates its own data into `out/` (about a minute on MPS; roughly 0.9 GB, and `out/` is
+gitignored) and caches the reductions beside it.
+
+It exists because the Gubser test in `fv.test_gubser_viscous` shows the viscous sector
+*converges*, which is not the same as showing it behaves like viscosity on a real fireball.
+Each difference is checked against an expectation stated from the sign of π^{μν} before the
+number is read: slower early cooling and faster late dilution, entropy production above the
+scheme's own numerical floor, enhanced radial flow, and a jet wake that is damped and
+broadened. All ten hold, including the one that looks backwards at first — the viscous run
+freezes out *earlier* without a jet but *later* with one, because once a jet is present the
+hottest cell in the fireball is the jet's own deposit, and viscosity keeps it hotter.
+
 The full reference — the YAML schema, the parton grammar, the output layout, and the caveats that
 matter before trusting a number — is in [`README_FastData.md`](../README_FastData.md).
 The design and the measurements behind it are in [`PLAN_fast_data.md`](../PLAN_fast_data.md).
