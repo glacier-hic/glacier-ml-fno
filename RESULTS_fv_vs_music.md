@@ -1,6 +1,7 @@
 # FV solver vs. MUSIC on one shared MC-Glauber IC — results
 
-Companion to [`PLAN_fv_vs_music.md`](PLAN_fv_vs_music.md). Branch `fv_vs_music` in FNO4d and
+Companion to [`PLAN_fv_vs_music.md`](PLAN_fv_vs_music.md); to reproduce any number here,
+see [`README_fv_vs_music.md`](README_fv_vs_music.md). Branch `fv_vs_music` in FNO4d and
 in X-SCAPE. `$XSCAPE` = `/Users/du8478/JetScape/X-SCAPE`.
 
 This closes the gap `README_FastData.md` flags:
@@ -16,7 +17,7 @@ They have now.
 density over the full lifetime of a central Au+Au event in both ideal legs, and to ~1–3 % with
 Israel–Stewart shear.**
 
-| leg | EoS | transport | window | rel L2 of `e`, fluid cells | energy-weighted `⟨\|Δvx\|⟩` |
+| leg | EoS | transport | window | rel L2 of `e`, fluid cells, **at freeze-out** | energy-weighted `⟨\|Δvx\|⟩` |
 |---|---|---|---|---|---|
 | 1 | MUSIC `EOS_to_use 0` ideal gas, dof 42.25 | ideal | τ 0.58 → 4.68 fm/c | **3.8e-3** | 2.4e-4 |
 | 2 | EOS 91 hotQCD/SMASH lattice | ideal | τ 0.58 → 8.78 fm/c | **2.6e-3** | 1.3e-4 |
@@ -30,7 +31,10 @@ couplings, which are matched — see [Why the viscous leg is worse](#why-the-vis
 below.
 
 For context, the ideal-leg numbers grow smoothly from `2.4e-8` at τ₀ (pure float32 round-off)
-and are still below 4e-3 at freeze-out. Peak energy density tracks to 0.13 % (leg 1, τ = 4.68:
+and are still below 4e-3 at freeze-out. These are *per-frame* values at the freeze-out frame;
+`fvmusic_compare.py`'s headline `rel L2, fluid cells` pools every frame in the window and so
+reads lower (9.3e-4, 8.9e-4, 7.6e-3). The at-freeze-out number is quoted throughout because it
+is the conservative one. Peak energy density tracks to 0.13 % (leg 1, τ = 4.68:
 FV 0.98689 vs MUSIC 0.98558 GeV/fm³) and 0.06 % (leg 2, τ = 8.78: 0.25372 vs 0.25358).
 
 That is a much better result than `README_FastData.md` anticipated, and it is a real

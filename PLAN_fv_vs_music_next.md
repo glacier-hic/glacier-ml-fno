@@ -1,7 +1,8 @@
 # FV vs. MUSIC — what to do next
 
 Follow-up to [`PLAN_fv_vs_music.md`](PLAN_fv_vs_music.md) and
-[`RESULTS_fv_vs_music.md`](RESULTS_fv_vs_music.md). Branch `fv_vs_music` in FNO4d and X-SCAPE.
+[`RESULTS_fv_vs_music.md`](RESULTS_fv_vs_music.md); to re-run anything, see
+[`README_fv_vs_music.md`](README_fv_vs_music.md). Branch `fv_vs_music` in FNO4d and X-SCAPE.
 Line numbers are as of commit `92d50a1`.
 
 ## Context

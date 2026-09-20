@@ -129,6 +129,9 @@ EOS 91 lattice table, and Israel-Stewart shear at η/s = 0.08.
 in both ideal legs, and to ~1–3 % with shear.** Energy-weighted velocity differences are 1e-4
 to 1e-3.
 
+Reproduction, end to end and in one command: [`../README_fv_vs_music.md`](../README_fv_vs_music.md)
+and `./fvmusic_run_all.sh`.
+
 Unlike the other notebooks this one does **not** generate its own data: the MUSIC side needs an
 X-SCAPE build and its EOS tables, so it runs as a script. The notebook prints the exact
 commands for anything missing. The runners are `fvmusic_{eos_check,make_ic,run_fv,compare}.py`

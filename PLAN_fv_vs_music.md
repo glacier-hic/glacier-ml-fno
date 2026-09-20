@@ -6,6 +6,8 @@ select MUSIC's EoS, and mismatch 6's τ-axis advice was not strict enough — a 
 to divide the record spacing *exactly*, or `evolve_event`'s remainder step destroys ∂_τu and
 takes the viscous sector with it. Both are documented in the results.
 
+How to actually run it: [`README_fv_vs_music.md`](README_fv_vs_music.md).
+
 Branch `fv_vs_music` in **both** repos. Paths below are relative to the FNO4d root;
 X-SCAPE paths are prefixed `$XSCAPE/` = `/Users/du8478/JetScape/X-SCAPE`.
 
