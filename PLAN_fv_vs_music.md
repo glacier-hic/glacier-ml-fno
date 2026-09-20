@@ -2,8 +2,9 @@
 
 **Executed — results and the numbers are in [`RESULTS_fv_vs_music.md`](RESULTS_fv_vs_music.md).**
 Two items below turned out to be wrong in ways worth knowing: `<MUSIC><EOS>` does not actually
-select MUSIC's EoS, and the Israel–Stewart leg will not run at MUSIC's fixed Δτ. Both are
-documented in the results.
+select MUSIC's EoS, and mismatch 6's τ-axis advice was not strict enough — a fixed substep has
+to divide the record spacing *exactly*, or `evolve_event`'s remainder step destroys ∂_τu and
+takes the viscous sector with it. Both are documented in the results.
 
 Branch `fv_vs_music` in **both** repos. Paths below are relative to the FNO4d root;
 X-SCAPE paths are prefixed `$XSCAPE/` = `/Users/du8478/JetScape/X-SCAPE`.

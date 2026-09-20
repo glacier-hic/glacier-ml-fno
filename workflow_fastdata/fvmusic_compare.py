@@ -110,8 +110,14 @@ def main(argv=None):
     for k in ("nx", "ny", "neta"):
         if int(fv[k]) != int(mu[k]):
             raise SystemExit(f"{k}: fv {int(fv[k])} != music {int(mu[k])}")
-    for k in ("dx", "dy", "deta", "tau_min", "dtau"):
-        if abs(float(fv[k]) - float(mu[k])) > 1e-9:
+    # 1e-6 fm/c, not 1e-9: MUSIC's native store is float32, so its tau axis comes back as
+    # 0.5799999833106995 rather than 0.58, and fvmusic_run_fv.py deliberately snaps its copy
+    # (a fixed substep has to divide the record spacing exactly -- see the comment there).
+    # The two therefore differ by ~2e-8 fm/c while describing the same tau.  Spacings stay at
+    # 1e-9, where a real mismatch would show up.
+    for k, tol in (("dx", 1e-9), ("dy", 1e-9), ("deta", 1e-9),
+                   ("tau_min", 1e-6), ("dtau", 1e-6)):
+        if abs(float(fv[k]) - float(mu[k])) > tol:
             raise SystemExit(f"{k}: fv {float(fv[k])} != music {float(mu[k])}")
 
     n = min(int(fv["ntau"]), int(mu["ntau"]))

@@ -20,14 +20,14 @@ Israel–Stewart shear.**
 |---|---|---|---|---|---|
 | 1 | MUSIC `EOS_to_use 0` ideal gas, dof 42.25 | ideal | τ 0.58 → 4.68 fm/c | **3.8e-3** | 2.4e-4 |
 | 2 | EOS 91 hotQCD/SMASH lattice | ideal | τ 0.58 → 8.78 fm/c | **2.6e-3** | 1.3e-4 |
-| 3 | EOS 91 | Israel–Stewart shear, η/s = 0.08 | τ 0.58 → 8.48 fm/c | **1.4e-2** (peak 2.9e-2 at τ ≈ 3.4) | 1.4e-3 |
+| 3 | EOS 91 | Israel–Stewart shear, η/s = 0.08 | τ 0.58 → 8.48 fm/c | **1.4e-2** (peak 2.8e-2 at τ ≈ 3.4) | 1.3e-3 |
 
-Leg 3 required adaptive CFL stepping rather than MUSIC's fixed Δτ — see below — so its
-substeps do not match MUSIC's, unlike legs 1 and 2. Its ~1–3 % agreement against the ideal
-legs' ~0.3 % is the expected cost of two different Israel–Stewart implementations:
-`fast_data` omits the second-order couplings `tau_pipi`, `phi_7`, `lambda_piPi`,
-`lambda_Pipi`, which is why MUSIC runs with `Include_second_order_terms 0` here, but the two
-still differ in how π is advected and regulated.
+All three legs run on MUSIC's own substep, Δτ = 0.02 fm/c, so time integration is removed as a
+variable throughout. Leg 3's ~1–3 % against the ideal legs' ~0.3 % is the expected cost of two
+different Israel–Stewart implementations: `fast_data` omits the second-order couplings
+`tau_pipi`, `phi_7`, `lambda_piPi`, `lambda_Pipi`, which is why MUSIC runs with
+`Include_second_order_terms 0` here, but the two still differ in how π is advected and
+regulated.
 
 For context, the ideal-leg numbers grow smoothly from `2.4e-8` at τ₀ (pure float32 round-off)
 and are still below 4e-3 at freeze-out. Peak energy density tracks to 0.13 % (leg 1, τ = 4.68:
@@ -82,30 +82,52 @@ The η offset is exactly the predicted `-dη/2`. Because the Milne equations are
 η axis to MUSIC's, and the comparison independently converts both sides back to Milne `u^η`
 using each file's own axis as a cross-check.
 
-## Leg 3 — Israel–Stewart needs adaptive stepping
+## A time-axis bug that masqueraded as an Israel–Stewart instability
 
-With the plan's settings (fixed substep 0.02 fm/c, matching MUSIC's `Delta_Tau`) the FV
-solver **diverges at τ ≈ 1.58 fm/c** — `EvolutionDiverged`, float32 overflow — which is early
-in a fireball that lives to ~9 fm.
+**Corrected.** This was first reported here as "the IS sector diverges at MUSIC's fixed Δτ and
+needs adaptive CFL". That was wrong, and the way it was wrong is worth recording.
 
-Isolated:
+The symptom was real: with `hydro_dtau = 0.02` the viscous leg raised `EvolutionDiverged` at
+τ ≈ 1.58 fm/c, and it failed *earlier* for smaller steps — 1.68 at Δτ = 0.05, 1.58 at 0.02,
+1.48 at 0.01 — while Δτ = 0.1 completed. A smaller step destabilising an explicit scheme is
+not a CFL problem, so the conclusion drawn was "stiff IS relaxation, use adaptive stepping".
 
-| variant | outcome |
-|---|---|
-| fixed `hydro_dtau = 0.02`, MUSIC η axis | diverges, frame 10 |
-| fixed `hydro_dtau = 0.02`, symmetric η axis | diverges, frame 10 — **η override exonerated** |
-| fixed `hydro_dtau = 0.02`, τ grid snapped so it divides exactly | diverges, frame 10 |
-| adaptive CFL (`--hydro-dtau 0`, steps 0.0025 … 0.1) | **completes**, 123 substeps, freeze-out at τ = 8.58 |
+The actual cause is in `evolve_event`, and it is a **time-axis** bug, not a physics one. The τ
+grid is read from MUSIC's native store, which is float32, so it comes back as
+`0.5799999833106995 + k·0.10000000149011612`. `evolve_event` clips the last substep of each
+frame to `tau_rec - tau` and only skips it when it falls below `1e-12`, so every frame boundary
+left a residual step of ~1e-9 fm/c. Then
 
-A *smaller* step destabilising an explicit scheme is the signature of the stiff IS relaxation,
-not of the ideal sector — the ideal legs are untroubled at the same 0.02. `evolve_event`'s own
-error message blames "a fireball evolved far past freeze-out", which is wrong here and would
-send a reader down the wrong path.
+```
+dudtau = (prim_final["u"] - prim["u"]) / dtau
+```
 
-`README_FastData.md` lists IS shear as "production-ready … stable; lifetime monotonic in η/s",
-validated on production Au+Au at η/s = 0.005 … 0.16. That validation evidently did not cover
-a fixed small substep. **This is worth fixing or documenting in `fast_data` independently of
-this comparison.**
+is a difference of two Newton-recovered velocities divided by 1e-9 — garbage, carried into the
+next step as the lagged ∂_τu and fed to the shear source. The **ideal** sector never touches
+∂_τu, which is exactly why only the viscous leg failed and why it looked like an IS problem.
+`fv.finite_difference_dU`'s own docstring had already flagged this term as the fragile one:
+*"freezing d_tau u fixed everything"*.
+
+The earlier "isolation table" listed a row for *"τ grid snapped so it divides exactly — still
+diverges"*, which appeared to rule the crumb out. That row was void: the snap used
+`round(x, 9)`, and `round(0.5799999833106995, 9) = 0.579999983`, so the crumb survived intact.
+Rounding to 6 decimals gives 0.58 / 0.1, and the leg then runs at Δτ = 0.02 to completion —
+600 substeps, exactly 5 per recorded frame, no divergence. Confirmed independently by calling
+`evolve_event` directly on an exact τ grid at Δτ = 0.02, 0.05 and 0.1: all complete.
+
+Two things follow.
+
+- **Adaptive CFL was never the fix and was never missing.** It is already `evolve_event`'s
+  default (`hydro_dtau=None` → `grid.max_dtau`). It only appeared to help because at
+  `record_dtau = 0.1` it takes one 0.1 fm/c step per frame and therefore never generates a
+  remainder.
+- **The latent bug is still in `fast_data`.** `evolve_event`'s `1e-12` threshold is far too
+  small to catch a remainder that matters, and `validate_config` only requires
+  `record_dtau / hydro_dtau` to be an integer for `source.mode: xscape` — every other
+  combination is permitted and will silently produce these crumbs. Suggested fix: absorb a
+  remainder below some fraction of `hydro_dtau` (say 1e-6 of it) into the preceding step
+  instead of taking it as its own, and extend the integer-ratio check to any fixed
+  `hydro_dtau`.
 
 ## Two X-SCAPE traps found along the way
 
@@ -170,9 +192,10 @@ The last one was the clue that the disagreement was not longitudinal at all — 
 
 ## Open
 
-- **Leg 3's IS instability at fixed small Δτ** should be chased down in `fast_data` on its
-  own; the leg was completed here with adaptive CFL instead. Until then, `evolve_event`'s
-  divergence message is actively misleading for this failure mode.
+- **The `evolve_event` remainder-substep bug** above is diagnosed but not fixed — the fix
+  belongs in `fast_data`, not in this comparison's harness, which works around it by snapping
+  its τ grid. `EvolutionDiverged`'s message ("evolved far past freeze-out") is actively
+  misleading for this failure mode and should name the τ-grid case too.
 - **Transverse convergence.** A 130×130 × 0.15625 fm ladder point was generated
   (`ic_fvmusic_AuAu_b0_fineXY.h5`) but its MUSIC leg predates the EoS fix; rerun it to confirm
   the ~3e-3 agreement is convergent rather than coincidental.

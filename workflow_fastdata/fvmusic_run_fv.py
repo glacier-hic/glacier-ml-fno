@@ -90,10 +90,18 @@ def main(argv=None):
     dx, dy, deta = float(m["dx"]), float(m["dy"]), float(m["deta"])
     tau0, dtau, ntau = float(m["tau_min"]), float(m["dtau"]), int(m["ntau"])
     # MUSIC's native store is float32, so its tau axis comes back as
-    # 0.5799999833106995 + k*0.10000000149011612.  Snap it, so that a fixed hydro_dtau
-    # divides the record spacing exactly and evolve_event does not append a ~1e-9 fm/c
-    # clipped substep to every frame.
-    tau0, dtau = round(tau0, 9), round(dtau, 9)
+    # 0.5799999833106995 + k*0.10000000149011612.  Snap it to 6 decimals (-> 0.58, 0.1) so a
+    # fixed hydro_dtau divides the record spacing EXACTLY.
+    #
+    # This is load-bearing, not tidiness.  evolve_event clips the last substep of each frame to
+    # `tau_rec - tau` and only skips it when it is below 1e-12, so a float32 crumb leaves a
+    # ~1e-9 fm/c step at every frame boundary.  d_tau u is then (u_after - u_before)/1e-9 --
+    # a difference of two Newton-recovered velocities divided by almost nothing -- which feeds
+    # the shear source and blows the Israel-Stewart run up at tau ~ 1.6 fm/c.  The ideal sector
+    # never touches d_tau u and is unaffected, which is what makes this look like an IS
+    # instability when it is really a time-axis bug.  (Rounding to 9 decimals is NOT enough:
+    # round(0.5799999833106995, 9) = 0.579999983, crumb intact.)
+    tau0, dtau = round(tau0, 6), round(dtau, 6)
     if a.ntau is not None:
         ntau = min(ntau, a.ntau)
     tau_grid = [tau0 + k * dtau for k in range(ntau)]
@@ -161,12 +169,11 @@ def main(argv=None):
                   f"Israel-Stewart d(u)/d(tau) difference.  Use --hydro-dtau 0 (CFL) instead.")
         else:
             print(f"                  {round(sub)} substeps per recorded frame, exactly")
-    if a.leg == "is_eos91" and hydro_dtau is not None:
-        print("  NOTE: on this setup the Israel-Stewart sector DIVERGES at tau ~ 1.6 fm/c "
-              "with a fixed\n        substep of 0.02 fm/c, and completes with adaptive CFL "
-              "(--hydro-dtau 0).  A smaller\n        step destabilising an explicit scheme "
-              "points at the IS relaxation, not the ideal sector;\n        reproduced with "
-              "both --eta-axis conventions and with an exactly-dividing tau grid.")
+    if a.leg == "is_eos91" and hydro_dtau is not None and abs(sub - round(sub)) > 1e-9:
+        print("  NOTE: the record spacing does not divide the substep exactly, and the "
+              "Israel-Stewart\n        sector does not survive that -- see the comment on the "
+              "tau snap above.  Either fix\n        the tau grid or pass --hydro-dtau 0 for "
+              "adaptive CFL.")
 
     t0 = time.perf_counter()
     diag = evolve_event(q, pi, Pi, tau_grid, grid, eos, transport=transport, source=None,

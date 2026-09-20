@@ -136,9 +136,15 @@ here and `X-SCAPE/config/FVvsMUSIC/run_music_leg.py` there; design and numbers a
 [`../PLAN_fv_vs_music.md`](../PLAN_fv_vs_music.md) and
 [`../RESULTS_fv_vs_music.md`](../RESULTS_fv_vs_music.md).
 
-Two caveats it does not hide: the Israel-Stewart sector will not run at MUSIC's fixed Δτ (it
-diverges at τ ≈ 1.6 fm and needs adaptive CFL — a finding, not a workaround), and convergence
-has not been demonstrated, only agreement at one resolution.
+All three legs step at MUSIC's own Δτ = 0.02 fm/c, so time integration is not a variable.
+Getting the viscous leg there turned up a real bug, written up in section 9: `evolve_event`
+takes a remainder substep whenever the record grid does not divide `hydro_dtau` exactly, and
+because ∂_τu is a difference of recovered velocities *divided by that step*, a ~1e-9 fm/c
+remainder destroys the shear source — breaking the viscous sector only, while the ideal one
+never notices. The harness snaps its τ axis to work around it; the fix belongs in the solver.
+
+The caveat it does not hide: convergence has not been demonstrated, only agreement at one
+resolution.
 
 The full reference — the YAML schema, the parton grammar, the output layout, and the caveats that
 matter before trusting a number — is in [`README_FastData.md`](../README_FastData.md).
