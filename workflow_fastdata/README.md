@@ -144,7 +144,8 @@ remainder destroys the shear source — breaking the viscous sector only, while 
 never notices. The harness snaps its τ axis to work around it; the fix belongs in the solver.
 
 The caveat it does not hide: convergence has not been demonstrated, only agreement at one
-resolution.
+resolution. That, the solver fixes above, and the one change that could actually move the
+viscous number are scoped in [`../PLAN_fv_vs_music_next.md`](../PLAN_fv_vs_music_next.md).
 
 The full reference — the YAML schema, the parton grammar, the output layout, and the caveats that
 matter before trusting a number — is in [`README_FastData.md`](../README_FastData.md).

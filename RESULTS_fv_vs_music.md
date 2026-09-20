@@ -192,6 +192,9 @@ The last one was the clue that the disagreement was not longitudinal at all — 
 
 ## Open
 
+These, and the `fast_data` fixes this study turned up, are scoped in
+[`PLAN_fv_vs_music_next.md`](PLAN_fv_vs_music_next.md).
+
 - **The `evolve_event` remainder-substep bug** above is diagnosed but not fixed — the fix
   belongs in `fast_data`, not in this comparison's harness, which works around it by snapping
   its τ grid. `EvolutionDiverged`'s message ("evolved far past freeze-out") is actively
