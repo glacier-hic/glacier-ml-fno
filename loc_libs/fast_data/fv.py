@@ -620,7 +620,16 @@ def ideal_step(q, pi, Pi, tau: float, dtau: float, grid: Grid, eos, slope_fn=min
 @dataclass
 class Transport:
     """Transport coefficients.  eta_over_s / zeta_over_s: float or callable of T [GeV].
-    DNMR/MUSIC relaxation times: tau_pi = tau_pi_coeff * eta/(e+p),
+
+    `tau_pi_coeff` = 5.0 is the DNMR conformal value, and the one test_gubser_viscous validates
+    against (the Marrochio et al. tauR_hat = c (eta/s)/That with c = 5).  It is also MUSIC's
+    in-code default -- but NOT what a stock MUSIC run uses: `read_in_parameters.cpp:238` reads
+    `shear_relax_time_factor` from the input file, and stock `music_input` ships **4.65**.
+    Nothing in the XML or MusicWrapper overrides it, so "matching MUSIC" here means checking
+    that file, not trusting this docstring.  The fv-vs-MUSIC study ran on the mismatch for its
+    first round; see RESULTS_fv_vs_music.md.
+
+    DNMR relaxation times: tau_pi = tau_pi_coeff * eta/(e+p),
     tau_Pi = zeta / (15 (1/3 - cs2)^2 (e+p)); second-order: delta_pipi = 4/3 tau_pi,
     delta_PiPi = 2/3 tau_Pi.  (tau_pipi, phi_7, lambda_piPi, lambda_Pipi omitted.)"""
     eta_over_s: object = 0.08

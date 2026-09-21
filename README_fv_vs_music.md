@@ -327,6 +327,11 @@ shipped configs; this is for when you change something.
   rewrites the file — so **the file ends up looking right while the run used the old EoS**.
   `run_music_leg.py` therefore writes `EOS_to_use` into its per-leg copy *before* MUSIC is
   constructed. Check the log for `initialze EOS ideal gas` vs `reading EOS hotQCD`.
+- **`shear_relax_time_factor` comes from the input *file*, and stock ships 4.65.** MUSIC's
+  in-code default is 5.0 (`read_in_parameters.cpp:238`) but `music_input` overrides it, and no
+  XML tag touches it — so a run off stock solves τ_π = 4.65 η/(e+p) while `fast_data` solves
+  5.0. `music_input_fv` sets it to 5.0 to match. Check the file, not the docstrings: this one
+  survived a term-by-term audit of the second-order couplings because it is not one of them.
 - **`<temperature_dependent_bulk_viscosity>` can only turn bulk viscosity *on*.** A `0` leaves
   whatever `Include_Bulk_Visc_Yes_1_No_0` the input file had, and stock `music_input` ships
   `3`. `music_input_fv` sets it to `0`.

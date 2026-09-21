@@ -73,6 +73,11 @@ def main(argv=None):
     ap.add_argument("--hydro-dtau", type=float, default=MUSIC_DELTA_TAU,
                     help="fixed substep; None-like 0 falls back to the CFL condition")
     ap.add_argument("--eta-axis", choices=("music", "symmetric"), default="music")
+    ap.add_argument("--tau-pi-coeff", type=float, default=None,
+                    help="shear relaxation time factor, tau_pi = c * eta/(e+p).  fast_data's "
+                         "Transport defaults to 5.0; MUSIC reads it from its input file, where "
+                         "stock music_input ships 4.65 (read_in_parameters.cpp:238 defaults to "
+                         "5.0, but the file overrides).  They have never matched.")
     ap.add_argument("--pi-advection", choices=("centred", "upwind"), default=None,
                     help="stencil the shear stress is advected with (default: Transport's own, "
                          "'centred').  The cheap discriminator for PLAN_fv_vs_music_next.md "
@@ -159,6 +164,8 @@ def main(argv=None):
     # ---- transport ----------------------------------------------------------------------
     if a.leg == "is_eos91":
         kw = {"pi_advection": a.pi_advection} if a.pi_advection else {}
+        if a.tau_pi_coeff is not None:
+            kw["tau_pi_coeff"] = a.tau_pi_coeff
         transport = _fv.Transport(eta_over_s=ETA_OVER_S, zeta_over_s=0.0, **kw)
         tr_desc = (f"Israel-Stewart shear, eta/s = {ETA_OVER_S}, zeta/s = 0, "
                    f"tau_pi_coeff = {transport.tau_pi_coeff}, "

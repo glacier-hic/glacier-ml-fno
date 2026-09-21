@@ -169,8 +169,35 @@ reason the flag is set. Verified term by term in `external_packages/music4gpu/sr
 | `Vorticity_term` | $2\tau_\pi$ | `Include_vorticity_terms`, an **independent** flag, default 0 | no |
 
 `fast_data`'s `Transport` keeps `delta_pipi = 4/3` — the identical value — and omits
-`tau_pipi`, `phi_7`, `lambda_piPi`, `lambda_Pipi`, with no vorticity term. So both codes are
-solving the same truncation of the Israel–Stewart equations. The η definition also matches:
+`tau_pipi`, `phi_7`, `lambda_piPi`, `lambda_Pipi`, with no vorticity term.
+
+> **They were not, however, solving the same equations, and this section said they were.**
+> The audit above covered the second-order *couplings* and missed the coefficient the whole
+> shear sector relaxes on. MUSIC takes `shear_relax_time_factor` from its input file
+> (`read_in_parameters.cpp:238`, default 5.0) and **stock `music_input` ships 4.65**; nothing in
+> the XML, `MusicWrapper` or `run_music_leg.py` overrides it. `fast_data` uses 5.0. So every
+> viscous number in the first round of this study was MUSIC at τ_π = 4.65 η/(e+p) against
+> `fast_data` at 5.0 — a 7.5 % difference in the one timescale the sector is built around, and
+> one no grid refinement can remove.
+>
+> `music_input_fv` now sets **5.0**, which is the DNMR conformal value, MUSIC's own code
+> default, and what `fv.test_gubser_viscous` validates against. Re-running the viscous leg with
+> both codes matched:
+>
+> | | mismatched (as published) | matched |
+> |---|---|---|
+> | τ = 0.98 | 1.58e-3 | **8.23e-4** |
+> | τ = 1.38 | 3.89e-3 | 3.58e-3 |
+> | at freeze-out | 1.390e-2 | 1.391e-2 |
+> | pooled | 7.597e-3 | 7.678e-3 |
+>
+> **It halves the disagreement at early τ** — where the π build-up transient runs and τ_π has
+> the most leverage — **and leaves the headline unchanged.** Both halves of that matter: the
+> flaw was real and is fixed, and the conclusion does not rest on it. The ladder above was run
+> on the mismatch; since the matched and mismatched headline agree to 1 %, its conclusion is
+> unaffected, but the rungs have not been re-measured.
+
+So both codes are now solving the same truncation of the Israel–Stewart equations. The η definition also matches:
 MUSIC uses $\eta = (\eta/s)\,s_{\rm EoS}$ and `fast_data` $(\eta/s)(e+p)/T$, equal at
 $\mu_B=0$ up to the EoS floor measured in Phase 0.
 
