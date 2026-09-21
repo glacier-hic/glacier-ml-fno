@@ -133,10 +133,16 @@ Two things follow.
   and a fixed `hydro_dtau` that does not divide *every* record spacing is refused before the
   first step, on the floats themselves rather than on the config. Measured:
 
-  | | substeps over 10 frames | smallest substep |
-  |---|---|---|
-  | before | 60 | 1.5e-9 fm/c |
-  | after | 50 | 0.02 fm/c |
+  | | substeps over 10 frames | smallest substep | rel L2 of `e` vs the clean-axis answer |
+  |---|---|---|---|
+  | before | 60 | 1.5e-9 fm/c | **1.30e-1** |
+  | after | 50 | 0.02 fm/c | **3.52e-8** |
+
+  **That middle column is the part that matters, and "it crashes at τ ≈ 1.6" undersold it.**
+  The crash is what a large production event does. A smaller or smoother one does not crash —
+  it completes, reports nothing wrong, and hands back a viscous evolution 13 % off in energy
+  density with a peak |v| of 0.973 against a true 0.853. A silent wrong answer is worse than a
+  divergence, and that is what was actually fixed.
 
   `fvmusic_run_fv.py --leg is_eos91 --no-tau-snap` — MUSIC's raw float32 axis, no rounding —
   now runs all 121 frames to τ = 12.58 fm/c, where it used to die at 1.58. The harness keeps

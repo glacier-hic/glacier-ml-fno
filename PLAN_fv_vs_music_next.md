@@ -88,7 +88,10 @@ if hydro_dtau is not None and len(tau_grid) > 1:
 ```
 
 **Measured.** On the float32-poisoned axis, 10 frames at `hydro_dtau = 0.02`: **60 substeps
-with a smallest of 1.5e-9 fm/c before, 50 substeps of exactly 0.02 after.** `generate.py` is
+with a smallest of 1.5e-9 fm/c before, 50 substeps of exactly 0.02 after** — and, against the
+same run on a clean axis, **rel L2 of `e` 1.30e-1 before, 3.52e-8 after**, with peak |v| going
+0.973 → 0.853. That number is the real argument for this fix: the crash at τ ≈ 1.6 is what a
+production-sized event does, but a smaller one completes silently and is 13 % wrong. `generate.py` is
 bit-identical across the change (every dataset, `arr` and `diag/n_steps` included; only
 `diag/wall_s` moves). `fv --selftest` is bit-identical output for output. The end-to-end proof
 is `fvmusic_run_fv.py --leg is_eos91 --no-tau-snap`: MUSIC's raw float32 τ axis, all 121 frames
