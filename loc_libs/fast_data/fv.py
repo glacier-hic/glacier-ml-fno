@@ -73,6 +73,16 @@ import torch.nn.functional as F
 
 HBARC = 0.19733  # GeV fm
 
+#: A residual substep below this fraction of the nominal one is merged into the step before it
+#: instead of being taken on its own.  `strang_step` forms d_tau u as a difference of two
+#: Newton-recovered velocities DIVIDED BY THE STEP, so a residual of 1e-9 fm/c against a
+#: nominal 0.02 is not a small step, it is recovery noise amplified by 1e7 -- straight into the
+#: shear source, and the Israel-Stewart run dies a few frames later.  1e-6 sits well above any
+#: float representation crumb in a tau axis (float32 carries ~1e-7 of them) and well below any
+#: spacing anyone meant to ask for, so the two populations never mix.  `evolve.evolve_event`
+#: uses the same constant, and additionally refuses an axis a fixed substep does not divide.
+DTAU_ABSORB = 1e-6
+
 # ----------------------------------------------------------------------------- grid
 
 
@@ -610,7 +620,16 @@ def ideal_step(q, pi, Pi, tau: float, dtau: float, grid: Grid, eos, slope_fn=min
 @dataclass
 class Transport:
     """Transport coefficients.  eta_over_s / zeta_over_s: float or callable of T [GeV].
-    DNMR/MUSIC relaxation times: tau_pi = tau_pi_coeff * eta/(e+p),
+
+    `tau_pi_coeff` = 5.0 is the DNMR conformal value, and the one test_gubser_viscous validates
+    against (the Marrochio et al. tauR_hat = c (eta/s)/That with c = 5).  It is also MUSIC's
+    in-code default -- but NOT what a stock MUSIC run uses: `read_in_parameters.cpp:238` reads
+    `shear_relax_time_factor` from the input file, and stock `music_input` ships **4.65**.
+    Nothing in the XML or MusicWrapper overrides it, so "matching MUSIC" here means checking
+    that file, not trusting this docstring.  The fv-vs-MUSIC study ran on the mismatch for its
+    first round; see RESULTS_fv_vs_music.md.
+
+    DNMR relaxation times: tau_pi = tau_pi_coeff * eta/(e+p),
     tau_Pi = zeta / (15 (1/3 - cs2)^2 (e+p)); second-order: delta_pipi = 4/3 tau_pi,
     delta_PiPi = 2/3 tau_Pi.  (tau_pipi, phi_7, lambda_piPi, lambda_Pipi omitted.)"""
     eta_over_s: object = 0.08
@@ -646,9 +665,17 @@ def finite_difference_dU(u: torch.Tensor, dudtau: Optional[torch.Tensor], grid: 
     and a noise-annihilating 5-point stencil were both tried against the Gubser solution and
     both made sigma WORSE, even from the exact u (6.1e-01 -> 1.9e-01 -> 5.9e-02 and 2.0e-01 ->
     5.1e-02 -> 1.3e-02 over n = 64/128/256, against 8.0e-02 -> 2.0e-02 -> 5.1e-03 centred): the
-    Gubser velocity has genuine extrema that a limiter clips.  The gradients were never the
-    problem -- freezing them to exact values changed nothing, freezing d_tau u fixed
-    everything; see strang_step.
+    Gubser velocity has genuine extrema that a limiter clips.  That sentence turned out to
+    describe the real bottleneck, in the wrong place -- it is the limiter in the FLUX
+    reconstruction, not in this stencil, that caps the viscous sector; see
+    test_gubser_viscous.
+
+    This stencil is not the problem, and that is now measured rather than inherited.  Taking
+    it to fourth order on the solver's own u -- 150x more accurate, 1.0e-03 -> 6.7e-06 on the
+    initial condition -- moves pi's n = 256 -> 512 convergence from order 0.16 to 0.17.  The
+    older claim, "freezing them to exact values changed nothing", reached the same conclusion
+    by an experiment that does not survive the d_tau u fix: exact gradients belong to a
+    velocity field the solver does not have, and substituting them now makes the run diverge.
     """
     B = u.shape[0]
     dt = dudtau if dudtau is not None else torch.zeros_like(u)
@@ -857,11 +884,15 @@ def strang_step(q, pi, Pi, tau: float, dtau: float, grid: Grid, eos, transport: 
         # (prim_new - prim_old)/dtau, both recovered at the pi left by the first half-step,
         # drops (du/dpi) d_tau pi altogether -- a missing term, O(1) relative wherever pi is
         # relaxing, not a truncation error, and it does not go away with resolution.  Measured
-        # against the Marrochio et al. Gubser solution: with the solver's d_tau u the shear
-        # stalls at 2.5e-01 (order -0.18 from n = 128 to 256) and drags e and u down with it;
-        # with the exact d_tau u, and every spatial gradient still numerical, pi converges at
-        # order 0.97 and e and u are the best of any variant.  This is also what MUSIC does:
-        # MakeDTau differences u_prev and u_curr, each recovered with its own W.
+        # against the Marrochio et al. Gubser solution, and read the tense: with the PRE-FIX
+        # d_tau u -- the (prim_new - prim_old) one this block replaced -- the shear stalled at
+        # 2.5e-01 (order -0.18 from n = 128 to 256) and dragged e and u down with it; with the
+        # exact d_tau u, every spatial gradient still numerical, pi converged at order 0.97.
+        # What is written below is neither: it is the consistent finite difference, and it is
+        # what test_gubser_viscous's ladder measures now (pi^xx order 1.48 at 64->128, 1.28 at
+        # 128->256, 0.39 at 256->512 -- see that docstring; the stall is pushed out by two
+        # refinements, not removed).  This is also what MUSIC does: MakeDTau differences
+        # u_prev and u_curr, each recovered with its own W.
         #   V2 gets the step-so-far difference (incoming pi -> pi after the first half-step);
         #   the next step gets the fully consistent one (incoming pi -> final pi).
         dudtau_v2 = (prim_new["u"] - prim["u"]) / dtau
@@ -885,10 +916,13 @@ def rollout(q, pi, Pi, tau0: float, tau_end: float, grid: Grid, eos, transport=N
     next_rec = tau + (record_dtau if record_dtau else float("inf"))
     dudtau = None
     while tau < tau_end - 1e-12:
-        dtau = grid.max_dtau(tau, cfl)
+        nominal = grid.max_dtau(tau, cfl)
         if dtau_max is not None:
-            dtau = min(dtau, dtau_max)
-        dtau = min(dtau, tau_end - tau, next_rec - tau)
+            nominal = min(nominal, dtau_max)
+        rem = min(tau_end - tau, next_rec - tau)
+        dtau = min(nominal, rem)
+        if 0.0 < rem - dtau < DTAU_ABSORB * nominal:
+            dtau = rem          # absorb the stub; see DTAU_ABSORB -- d_tau u divides by dtau
         q, pi, Pi, dudtau = strang_step(q, pi, Pi, tau, dtau, grid, eos, transport, slope_fn, source, dudtau, speed)
         if source is not None and source.last_dq is not None:
             src_acc = src_acc + source.last_dq
@@ -1633,29 +1667,122 @@ def test_gubser_viscous(dev, dt):
     """Israel-Stewart against the Marrochio et al. semi-analytic Gubser solution.
 
     All three fields are gated: e, u^x and the shear stress all have to converge.  Measured
-    with the shipped scheme, L1 relative inside |r| < 4 fm, tau 1 -> 2 fm:
+    with the shipped scheme, L1 relative inside |r| < 4 fm, tau 1 -> 2 fm, adaptive CFL:
 
         n        dx       e        u^x      pi^xx
         64     0.250   7.99e-02  7.52e-02  3.57e-01
         128    0.125   2.70e-02  2.12e-02  1.28e-01
         256    0.062   9.03e-03  7.44e-03  5.26e-02
+        512    0.031   4.16e-03  4.35e-03  4.02e-02
         order 64->128     1.57      1.83      1.48
         order 128->256    1.58      1.51      1.28
+        order 256->512    1.12      0.77      0.39
 
     and inside |r| < 1, pi goes 4.05e-01 -> 1.52e-01 -> 4.64e-02 (orders 1.42, 1.71).
+    Both tables are `workflow_fastdata/gubser_ladder.py`, which exists so that they can be
+    re-measured rather than believed.
 
-    History, because it is the part worth keeping.  Before the d_tau u fix in strang_step the
-    shear stalled at 2.5e-01 with order -0.18 from 128 to 256 and dragged e and u down with it
-    (orders 0.44 and 0.72 there).  The hunt ruled out, each by measurement: the continuum
-    terms (the assembled RHS matches the analytic d_tau pi at second order given exact inputs);
-    the kinematics (shear_and_expansion reproduces the exact Navier-Stokes sigma at clean
-    second order from the exact u); the vacuum guards (disabling them is bit-identical here);
-    the box (doubling it at fixed dx is bit-identical inside the mask, as locality requires);
-    the Strang split (an unsplit Heun was no better); the interface treatment of pi in the
-    flux (reconstructing it one-sided changed nothing); and the spatial velocity gradients
-    (freezing them to exact values changed nothing).  What did it was the time derivative:
-    freezing only d_tau u to its exact value restored convergence everywhere, and the reason
-    is in strang_step.
+    **Read the last row.**  The ladder used to stop at 256, and stopping there says "pi
+    converges at ~1.3".  It does not: at 512 pi is stalling at 4.0e-02 and dragging e and u
+    down with it -- the same shape as the pre-fix failure in `strang_step`, two refinements
+    further out.
+
+    The substep is NOT what is left.  Holding n = 128 and refining only dtau_max:
+
+        dtau     steps      e        u^x      pi^xx
+        0.05      20     2.696e-02  2.116e-02  1.282e-01     (= the CFL step at this n)
+        0.02      50     2.504e-02  1.986e-02  1.215e-01
+        0.01     100     2.462e-02  1.932e-02  1.251e-01
+        0.005    200     2.446e-02  1.904e-02  1.276e-01
+        0.002    500     2.437e-02  1.887e-02  1.296e-01
+
+    e and u^x fall onto a spatial floor, ~10% below their CFL values.  pi moves by 6% over a
+    25x range of dtau, non-monotonically, and settles near 1.3e-01 -- i.e. at this resolution
+    pi's error is spatial, and the time integration is not what limits it.  A 1/dtau noise term
+    from d_tau u (a difference of Newton-recovered velocities divided by the step) would show
+    up here as pi diverging as dtau -> 0.  It does not, at float64: that mechanism is real but
+    needs the ~1e-9 fm/c residual step that `evolve.evolve_event` used to leave behind, an
+    amplification of 1e7 rather than of 25, which is what the crash in RESULTS_fv_vs_music.md
+    was.  Holding dtau at 0.0125 for EVERY n says the same from the other side: the orders
+    still collapse, to 0.98 / 0.68 / 0.37.
+
+    Four controls say what it is not (all `workflow_fastdata/gubser_ladder.py`):
+
+        vacuum guards off        bit-identical at 128, 256, 512  -> not the regulator or freeze
+        ideal sector, same box   orders 1.74 (e), 1.82 (u^x)     -> not the box, eta, reference,
+                                                                    recovery or ideal flux
+        pi_advection: upwind     orders 0.87 then 0.55           -> not the advection stencil
+        mask tightened to |r|<1  pi orders 1.71 then 1.64        -> not the core
+
+    and a fifth says it is not the way it is being measured.  pi^xx and u^x both change sign
+    across the transverse plane, so an L1 error whose reference nearly cancels is suspect;
+    measured instead on sum|pi^{ab}| over all ten components and on the transverse speed,
+    neither of which has a node, the 256 -> 512 orders are e 1.12, |u_T| 0.72, sum|pi| 0.16 --
+    WORSE, not better.  The stall is real.
+
+    Per annulus, node-free metric, 256 -> 512:
+
+        r [fm]      order    share of the total |pi| error
+        0.0-1.5     2.75 / 1.54 / 0.97     3.1%
+        1.5-2.0    -0.30                  32.7%       <- error GROWS under refinement
+        2.0-2.5     0.10                  47.1%
+        2.5-4.0     1.38 / 0.65 / -1.38   17.0%
+
+    80% of it is in 1.5 < r < 2.5 fm, and over the previous refinement that same annulus
+    converged at 1.52.  An absolute error that grows when the grid is refined is not a
+    truncation error; something switches on between those two resolutions.  It is the limiter
+    -- see the paragraph below, and PLAN_fv_vs_music_next.md B1 for what to do about it.
+
+    What the stall IS: `minmod_slope`.  Reconstructing with `zero_slope` instead -- no limiter,
+    and only first-order accurate -- changes pi's 256 -> 512 order from 0.16 to 1.46, and lands
+    at a LOWER absolute error than minmod does (3.56e-02 against 3.86e-02).  A first-order
+    scheme beating a second-order one at fine resolution is what a floor looks like, and per
+    annulus it is exactly the two rings that were stalling that come back: 1.5-2.0 fm goes
+    -0.19 -> 1.34 and 2.0-2.5 fm goes 0.05 -> 3.11.
+
+    Why the shear sector and not the ideal one: minmod returns ZERO wherever the one-sided
+    differences disagree in sign, i.e. at every local extremum, so the reconstruction drops to
+    first order on a set of cells whose position moves as the grid is refined.  The ideal
+    sector only ever integrates that field.  The shear sector DIFFERENTIATES it -- sigma is
+    built from d_mu u -- which is also why differencing it more accurately does not help (see
+    below), and why `finite_difference_dU` had already noticed that "the Gubser velocity has
+    genuine extrema that a limiter clips" about the gradient stencil.  Treat the mechanism as
+    the best reading of the evidence rather than as proven: the fraction of cells the limiter
+    zeroes falls roughly as dx everywhere (n = 128/256/512: 16.3/8.6/5.6% at 1.5-2.0 fm,
+    5.4/2.6/1.3% at 2.0-2.5), so it is not that the limiter fires more and more.
+
+    History, because it is the part worth keeping -- and re-run against the post-fix solver,
+    because every row of it was measured while the pre-fix d_tau u dominated and so only ever
+    established "not the biggest term in 2025".  Before that fix the shear stalled at 2.5e-01
+    with order -0.18 from 128 to 256 and dragged e and u down with it (orders 0.44 and 0.72
+    there).  The hunt ruled out, each by measurement:
+
+      - the continuum terms (the assembled RHS matches the analytic d_tau pi at second order
+        given exact inputs) and the kinematics (shear_and_expansion reproduces the exact
+        Navier-Stokes sigma at clean second order from the exact u).  Both are statements about
+        the algebra given exact inputs, so the d_tau u fix cannot have changed them.
+      - the vacuum guards (disabling them is bit-identical here) -- RE-VERIFIED, still
+        bit-identical at n = 128, 256 and 512.
+      - the box (doubling it at fixed dx is bit-identical inside the mask, as locality
+        requires) -- RE-VERIFIED, still bit-identical to every digit.
+      - the spatial velocity gradients ("freezing them to exact values changed nothing") --
+        the CONCLUSION survives and the METHOD does not.  Differencing the solver's own u to
+        fourth order instead of second -- 150x more accurate on the initial condition,
+        1.0e-03 -> 6.7e-06 -- moves pi's 256 -> 512 order from 0.16 to 0.17.  Nothing.  But
+        substituting the *exact* gradients, as that row did, now makes the run diverge
+        (orders -2.4, -4.1, -3.0): they belong to a velocity field the solver does not have,
+        and the inconsistency is destabilising.  It was only ever readable because the term it
+        was competing against was enormous.  Use --dxu-order 4, not --exact-dxu.
+      - the Strang split (an unsplit Heun was no better) and the interface treatment of pi in
+        the flux (reconstructing it one-sided changed nothing) -- NOT re-run.  Both need a code
+        variant rather than a flag, and the limiter result above arrived first.
+
+    What did it *then* was the time derivative: freezing only d_tau u to its exact value
+    restored convergence everywhere, and the reason is in strang_step.  That term is fixed, and
+    what it was hiding is the limiter.
+
+    All of this is `workflow_fastdata/gubser_ladder.py`: --slope, --dxu-order, --exact-dxu,
+    --lbox, --no-guards, --limiter-stats, --rmask, --r-bins, --metric, --dtau-max.
 
     The reference is independent of the solver: gubser.solve_de_sitter integrates the paper's
     ODEs and gubser_fields maps them to Milne; the conventions line up exactly (tau_pi =

@@ -114,6 +114,42 @@ broadened. All ten hold, including the one that looks backwards at first — the
 freezes out *earlier* without a jet but *later* with one, because once a jet is present the
 hottest cell in the fireball is the jet's own deposit, and viscosity keeps it hotter.
 
+## FV solver vs MUSIC
+
+```bash
+jupyter lab fv_vs_music.ipynb
+```
+
+The test `viscous_vs_ideal.ipynb` ends by naming: one central Au+Au event through **both** this
+solver and MUSIC, from the *same* MC-Glauber initial condition, no jet source, so nothing is
+left to differ except the hydro. Three legs — ideal with MUSIC's ideal-gas EoS, ideal with the
+EOS 91 lattice table, and Israel-Stewart shear at η/s = 0.08.
+
+**From an identical IC the two codes agree to ~0.3 % in energy density over the full lifetime
+in both ideal legs, and to ~1–3 % with shear.** Energy-weighted velocity differences are 1e-4
+to 1e-3.
+
+Reproduction, end to end and in one command: [`../README_fv_vs_music.md`](../README_fv_vs_music.md)
+and `./fvmusic_run_all.sh`.
+
+Unlike the other notebooks this one does **not** generate its own data: the MUSIC side needs an
+X-SCAPE build and its EOS tables, so it runs as a script. The notebook prints the exact
+commands for anything missing. The runners are `fvmusic_{eos_check,make_ic,run_fv,compare}.py`
+here and `X-SCAPE/config/FVvsMUSIC/run_music_leg.py` there; design and numbers are in
+[`../PLAN_fv_vs_music.md`](../PLAN_fv_vs_music.md) and
+[`../RESULTS_fv_vs_music.md`](../RESULTS_fv_vs_music.md).
+
+All three legs step at MUSIC's own Δτ = 0.02 fm/c, so time integration is not a variable.
+Getting the viscous leg there turned up a real bug, written up in section 9: `evolve_event`
+takes a remainder substep whenever the record grid does not divide `hydro_dtau` exactly, and
+because ∂_τu is a difference of recovered velocities *divided by that step*, a ~1e-9 fm/c
+remainder destroys the shear source — breaking the viscous sector only, while the ideal one
+never notices. The harness snaps its τ axis to work around it; the fix belongs in the solver.
+
+The caveat it does not hide: convergence has not been demonstrated, only agreement at one
+resolution. That, the solver fixes above, and the one change that could actually move the
+viscous number are scoped in [`../PLAN_fv_vs_music_next.md`](../PLAN_fv_vs_music_next.md).
+
 The full reference — the YAML schema, the parton grammar, the output layout, and the caveats that
 matter before trusting a number — is in [`README_FastData.md`](../README_FastData.md).
 The design and the measurements behind it are in [`PLAN_fast_data.md`](../PLAN_fast_data.md).

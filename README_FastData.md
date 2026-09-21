@@ -364,7 +364,7 @@ boundary drawn by measurement rather than by intent.
 | sector | validated against | status |
 |---|---|---|
 | ideal | Gubser (L1 order 1.88 to n = 256), Bjorken, exact telescoping conservation | production-ready; every shipped config already uses it |
-| IS shear, transverse | Marrochio et al. semi-analytic Gubser: `e`, `u`, `π` converge *together* at orders 1.3–1.6 | correct and convergent for the equations it implements |
+| IS shear, transverse | Marrochio et al. semi-analytic Gubser: `e`, `u`, `π` converge *together* at orders 1.3–1.6 **to n = 256, and no further** | correct for the equations it implements; convergent over the resolutions anyone runs, stalling past them |
 | IS shear, longitudinal | Bjorken with shear | passes |
 | vacuum handling (`u` cap, π regulator, π freeze) | production Au+Au at η/s = 0.005 … 0.16 | stable; lifetime monotonic in η/s; `\|π\|/(e+p)` = 0.19 in the hot fluid |
 
@@ -376,7 +376,82 @@ The Gubser numbers, shipped defaults, L1 relative inside |r| < 4 fm over τ = 1 
 | 64 | 0.250 | 7.99e-2 | 7.52e-2 | 3.57e-1 |
 | 128 | 0.125 | 2.70e-2 | 2.12e-2 | 1.28e-1 |
 | 256 | 0.062 | 9.03e-3 | 7.44e-3 | 5.26e-2 |
+| 512 | 0.031 | 4.16e-3 | 4.35e-3 | 4.02e-2 |
 | order 128 → 256 | | 1.58 | 1.51 | 1.28 |
+| **order 256 → 512** | | **1.12** | **0.77** | **0.39** |
+
+The 512 row is new, and it is the honest one. Read only to 256 this table says "π converges at
+~1.3". It does not — π is stalling at 4.0e-2 and dragging `e` and `u` down with it.
+
+**The substep is not what is left.** Holding the grid at n = 128 and refining only Δτ:
+
+| Δτ | substeps | e | u^x | π^xx |
+|---|---|---|---|---|
+| 0.05 (= the CFL step here) | 20 | 2.696e-2 | 2.116e-2 | 1.282e-1 |
+| 0.02 | 50 | 2.504e-2 | 1.986e-2 | 1.215e-1 |
+| 0.01 | 100 | 2.462e-2 | 1.932e-2 | 1.251e-1 |
+| 0.005 | 200 | 2.446e-2 | 1.904e-2 | 1.276e-1 |
+| 0.002 | 500 | 2.437e-2 | 1.887e-2 | 1.296e-1 |
+
+`e` and `u^x` fall onto a spatial floor ~10 % below their CFL values. **π moves by 6 % over a 25×
+range of Δτ, non-monotonically, and settles near 1.3e-1** — so at this resolution π's error is
+spatial, and the time integration is not what limits it. A 1/Δτ noise term from `∂_τu` (a
+difference of Newton-recovered velocities *divided by the step*) would show up here as π
+diverging as Δτ → 0. It does not, in float64. That mechanism is real, but it needs the ~1e-9 fm/c
+residual step `evolve_event` used to leave behind — an amplification of 1e7, not of 25 — which is
+the crash in `RESULTS_fv_vs_music.md`, now fixed.
+
+**Where the stall is**, by elimination — four controls, each a separate run:
+
+| control | result | rules out |
+|---|---|---|
+| Δτ = 0.0125 held for *every* n, so the ladder refines only dx | orders still collapse: **0.98 / 0.68 / 0.37** at 256 → 512 | the time step entirely — the stall is spatial |
+| vacuum guards off (`pi_rho_max = pi_e_min = None`) | **bit-identical** at n = 128, 256, 512 | the π regulator and the velocity-cap freeze |
+| ideal sector, same box / mask / τ window / CFL | orders 1.27 → 1.27 → **1.74** (`e`), 1.86 → 1.85 → **1.82** (`u^x`) | the box, the transverse boundary, the η direction, the reference, the recovery, the ideal flux |
+| `pi_advection: upwind` | π orders **0.87 then 0.55** — stalls too, and worse | the advection stencil as the cause |
+| mask tightened to \|r\| < 1 fm | π orders **1.71 then 1.64** through 512 | the core |
+
+And a fifth control asks whether it is the *measurement*: `π^xx` and `u^x` both change sign
+across the transverse plane, so an L1 error whose reference nearly cancels is suspect. Measured
+instead on `Σ|π^{ab}|` over all ten components and on the transverse speed — neither of which
+has a node — the 256 → 512 orders are **e 1.12, |u_T| 0.72, Σ|π| 0.16**: worse, not better.
+**The stall is real.**
+
+Per annulus, node-free metric, 256 → 512:
+
+| r [fm] | order | share of the total \|π\| error |
+|---|---|---|
+| 0.0–1.5 | 2.75 / 1.54 / 0.97 | 3.1 % |
+| **1.5–2.0** | **−0.30** | **32.7 %** |
+| **2.0–2.5** | **0.10** | **47.1 %** |
+| 2.5–4.0 | 1.38 / 0.65 / −1.38 | 17.0 % |
+
+80 % of the error is in 1.5 < r < 2.5 fm, and over the *previous* refinement that same annulus
+converged at 1.52. An absolute error that **grows** when the grid is refined is not a truncation
+error — something switches on between those two resolutions.
+
+**It is `minmod_slope`.** Reconstructing with `zero_slope` instead — no limiter, and only
+first-order accurate — changes π's 256 → 512 order from 0.16 to **1.46**, at a *lower* absolute
+error than minmod reaches (3.56e-2 vs 3.86e-2). A first-order scheme beating a second-order one
+at fine resolution is what a floor looks like, and per annulus it is exactly the two stalling
+rings that recover: 1.5–2.0 fm goes −0.19 → **1.34**, 2.0–2.5 fm goes 0.05 → **3.11**. Nothing
+else moves it: a 150× more accurate (4th-order) `∂_i u` stencil gives order 0.17, and doubling
+the box at fixed dx is bit-identical.
+
+Minmod returns zero wherever the one-sided differences disagree in sign — at every local
+extremum — so the reconstruction drops to first order on cells whose position moves as the grid
+refines. **The ideal sector only integrates that field; the shear sector differentiates it**,
+since `σ^{μν}` is built from `∂_μ u`. That is why the ideal ladder is untouched, and why a better
+gradient stencil does not help.
+
+None of this changes what the solver produces today: it appears at dx = 0.031 fm, and the shipped
+configs run at 0.3125 fm, where minmod is comfortably the right choice and `zero_slope` would be
+far worse (`e` 6.75e-2 against 9.03e-3 at n = 256). It is a ceiling on refinement, not a defect.
+`PLAN_fv_vs_music_next.md` §B1 has the options.
+
+All of this is `workflow_fastdata/gubser_ladder.py`, which exists so the tables above can be
+re-measured rather than believed — `--no-guards`, `--ideal`, `--rmask`, `--pi-advection`,
+`--metric`, `--r-bins` and `--dtau-max` are the switches that produced them.
 
 ### Not established — and why this is not MUSIC
 
@@ -389,8 +464,10 @@ The Gubser numbers, shipped defaults, L1 relative inside |r| < 4 fm over τ = 1 
   runs are *stable and physically sensible*, not *validated* — Gubser requires conformality. That
   is true of every code, but MUSIC has years of comparisons to data standing in for it, and this
   solver has none.
-- **π converges at ~1.3–1.5, not 2.** What is left at first order is the lagged backward
-  difference for ∂_τu — which MUSIC shares, so it is not a disadvantage, but it is not a strength.
+- **π converges at ~1.3–1.5 only to n = 256; past that it stalls.** What is left is the lagged
+  backward difference for ∂_τu — which MUSIC shares, so it is not a disadvantage against MUSIC,
+  but it is not a strength, and it is now measured rather than asserted (table above). At the
+  0.3125 fm of the shipped configs this is far from binding; it binds on a convergence study.
 - **It is an evolution generator, not an event pipeline.** No freeze-out surface, no Cooper–Frye,
   no baryon diffusion, and no η-dependent viscous benchmark beyond Bjorken.
 - **Relative accuracy against MUSIC at production resolution is unmeasured.** The two have not
