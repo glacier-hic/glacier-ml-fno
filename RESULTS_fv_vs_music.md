@@ -220,6 +220,46 @@ reason the convergence ladder below matters more than it did.
 [`PLAN_fv_vs_music_next.md`](PLAN_fv_vs_music_next.md) §B0c has the numbers and §B1 the next
 step.
 
+## Is the difference truncation error?  The convergence ladder
+
+The headline runs at one resolution, which cannot distinguish "the two codes' truncation errors
+differ" from "the two codes are converging to different answers". Both are consistent
+discretisations of the same equations, so if the difference is truncation it **must** vanish as
+the grid is refined; if it plateaus, something in the two viscous sectors genuinely differs.
+
+Refining each direction **separately** — that is the point, since refining everything at once
+cannot say which one matters — on the same event (same seed, same `K`, Npart = 376 and
+Ncoll = 1194 on every grid), pooled over τ ≤ 3.08:
+
+| variant | ideal, EOS 91 | vs base | Israel–Stewart | vs base |
+|---|---|---|---|---|
+| baseline: dx 0.3125, dη 0.3125, Δτ 0.02 | 8.096e-4 | 1.000 | 5.978e-3 | 1.000 |
+| transverse dx halved (65 → 130) | 8.151e-4 | 1.007 | 5.334e-3 | 0.892 |
+| **longitudinal dη halved (33 → 66)** | **2.724e-4** | **0.336** | 5.969e-3 | 0.999 |
+| FV Δτ halved (0.02 → 0.01) | 8.111e-4 | 1.002 | 5.982e-3 | 1.001 |
+
+**The two legs answer differently, and that is the result.**
+
+- **The ideal difference is truncation error, and it is entirely longitudinal.** Halving dη cuts
+  it by a factor 2.97 — order **1.57** — at every frame, while halving dx or Δτ changes it by
+  under 1 %. At dη = 0.3125 fm the η direction is by far the least resolved, and it sets the
+  whole 0.08 %. The two ideal solvers are converging to the same continuum solution, and the
+  agreement is improvable for free by refining η.
+- **The viscous difference is not truncation.** It is flat under every direction tried: dη gives
+  0.999, Δτ 1.001, and dx 0.892 — and that last one is not convergence either, since per frame it
+  runs from 1.49 at τ = 1.4 to 0.73 at τ = 3.1 rather than falling uniformly. A difference that
+  does not refine away means the two viscous sectors converge to **different** answers.
+
+So the ~5× excess of the viscous leg over the ideal ones is a genuine, resolution-independent
+difference in the viscous implementations — not a numerical artefact that a finer grid would
+remove. Of the candidates in *Why the viscous leg is worse*, that leaves the ones which are
+themselves resolution-independent: the π advection stencil (measured at ~11 % of the gap) and the
+τ_π regularisation, where MUSIC clamps τ_π ∈ [3Δτ, 10] fm and `fast_data` floors at
+`tau_min = 0.02` — a difference in the equations being solved, acting in the dilute tail, which
+no refinement can remove. That one is untested and is the obvious next measurement.
+
+Reproduce with `workflow_fastdata/fvmusic_ladder.sh` (~45 min).
+
 ## Two X-SCAPE traps found along the way
 
 Both are general, not specific to this study.
@@ -288,6 +328,13 @@ insensitivities are real and were each a separate run:
 
 The last one was the clue that the disagreement was not longitudinal at all — it was the EoS.
 
+> **And that η row has since flipped, which is the clearest warning this document can give about
+> its own history.** It was measured when the difference was 5.9e-2; with the EoS fixed it is
+> 8.1e-4, seventy times smaller, and halving dη now cuts it by a factor of three — it is the
+> *dominant* term, not an irrelevant one. The row was never wrong about what it measured; it was
+> measuring a quantity that the EoS bug had swamped. Every "made no difference" in this section
+> and in `fv.test_gubser_viscous`'s History table carries the same caveat.
+
 ## Open
 
 These, and the `fast_data` fixes this study turned up, are scoped in
@@ -298,8 +345,9 @@ These, and the `fast_data` fixes this study turned up, are scoped in
 - **The π stall in the dilute ring**, the one thing the follow-up work opened rather than
   closed. Located to $1 < r < 4$ fm on the Gubser problem but not yet to a term;
   [`PLAN_fv_vs_music_next.md`](PLAN_fv_vs_music_next.md) §B has the next two steps.
-- **Transverse convergence.** A 130×130 × 0.15625 fm ladder point was generated
-  (`ic_fvmusic_AuAu_b0_fineXY.h5`) but its MUSIC leg predates the EoS fix; rerun it to confirm
-  the ~3e-3 agreement is convergent rather than coincidental.
+- ~~**Transverse convergence.**~~ **Done** — see the ladder above, and it is not the transverse
+  direction that matters. What is now open instead: the viscous difference does not refine away
+  in *any* direction, so the next measurement is the τ_π regularisation, the one remaining
+  resolution-independent difference between the two viscous sectors that has not been tested.
 - **More events / centralities.** One `b = 0` event is a single sample of one geometry.
 - **Bulk viscosity** remains untested on both sides.

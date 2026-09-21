@@ -374,8 +374,12 @@ shipped configs; this is for when you change something.
 resolutions. `run_music_leg.py` takes its geometry from the IC file, so **no XML edit is
 needed** — only a different `--neta/--deta` or `--nxy/--dxy` on `fvmusic_make_ic.py`.
 
-This is how convergence would be demonstrated, and it has **not** been done: the ladder points
-exist but were last run before the EoS fix in §7. See the *Open* section of
+That mode refines the transverse grid, which turns out to be the direction that does **not**
+matter. Use **`./fvmusic_ladder.sh`** instead (~45 min): it refines dx, dη and the FV Δτ
+*separately*, on both the ideal and the viscous leg, which is what it takes to say which
+discretisation the FV↔MUSIC difference actually depends on. The answer — the ideal difference is
+longitudinal truncation converging at order 1.57, the viscous difference refines away in no
+direction at all — is in *Is the difference truncation error?* in
 [`RESULTS_fv_vs_music.md`](RESULTS_fv_vs_music.md).
 
 ## 9. If something breaks

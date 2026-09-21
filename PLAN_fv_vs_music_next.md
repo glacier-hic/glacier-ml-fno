@@ -333,16 +333,40 @@ the same annulus effect seen through MUSIC.
 
 ---
 
-## C. Still open on the comparison itself
+## C. Still open on the comparison itself — **the convergence question is answered**
 
-Not repeated here — see the *Open* section of
-[`RESULTS_fv_vs_music.md`](RESULTS_fv_vs_music.md). In short: **convergence is not
-demonstrated** (one resolution only; the transverse ladder point
-`ic_fvmusic_AuAu_b0_fineXY.h5` exists but its MUSIC leg predates the EoS fix and needs
-rerunning), one event at one centrality and one η/s, and bulk viscosity untested on both sides.
+The ladder is run (`workflow_fastdata/fvmusic_ladder.sh`), refining each direction separately,
+and it splits the two legs:
 
-The convergence ladder is a prerequisite for reading much into B: without it there is no way to
-tell a genuine improvement in `∂_τu` from a coincidence at 0.3125 fm.
+| | ideal, EOS 91 | Israel–Stewart |
+|---|---|---|
+| transverse dx halved | 1.007 | 0.892 |
+| **longitudinal dη halved** | **0.336** (order 1.57) | 0.999 |
+| FV Δτ halved | 1.002 | 1.001 |
+
+**The ideal difference is truncation, entirely longitudinal, and improvable for free** — dη is by
+far the least-resolved direction at 0.3125 fm. **The viscous difference is not truncation at
+all**: nothing refines it away, so the two viscous sectors converge to different answers, and the
+~5× excess over the ideal legs is real rather than numerical. Full numbers and what it leaves
+open in [`RESULTS_fv_vs_music.md`](RESULTS_fv_vs_music.md).
+
+That also settles what §B was for. The π stall found in B1(b) is a *fast_data* accuracy ceiling
+at dx ≈ 0.03 fm; it is not what separates the codes at 0.3125 fm, because the transverse
+direction is not what separates them. The two findings are independent.
+
+The remaining items, and one new one:
+
+- **The τ_π regularisation** — MUSIC clamps τ_π ∈ [3Δτ, 10] fm, `fast_data` floors at
+  `tau_min = 0.02`. This is now the *leading* open item: it is a difference in the equations
+  being solved, it acts in the dilute tail, and it is resolution-independent, which is exactly
+  the signature the ladder found. Previously written off as "probably inert"; that was an
+  argument about the hot core, and the ladder says to look in the tail.
+- One event, one centrality, one η/s.
+- **Bulk viscosity** untested on both sides.
+
+Superseded: *"convergence is not demonstrated"* — it is now, and the answer was not the one this
+plan assumed. It expected the ladder to validate the 0.3125 fm numbers; instead it showed the
+ideal agreement is set by dη alone and the viscous disagreement by nothing resolvable at all.
 
 ## Not worth doing
 
