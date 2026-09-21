@@ -312,10 +312,46 @@ at all. The measurement that counts is the one above, on the real event.
 dx, dη *and* Δτ independently, while every term-level candidate checked so far matches: the
 second-order couplings (audited above), δ_ππ (MUSIC's
 `tempf = -(1 + (4/3)τ_π θ)W^{μν}`, divided by τ_π at `:360`, equals `fast_data`'s exponential
-target exactly), the η definition, and the initial π = 0. A difference that survives refinement
-in all three directions should be at the level of the equations, and the equations keep matching.
-The next discriminator worth running is whether the difference scales with η/s: linear would
-point at the shear terms themselves, saturating would point elsewhere.
+target exactly), the η definition, and the initial π = 0.
+
+### Does it scale with η/s?  Yes — linearly, at small η/s
+
+Both codes at η/s ∈ {0.02, 0.04, 0.08, 0.16}, τ_π matched at 5.0, same IC, τ ≤ 3.08, with the
+ideal leg as the η/s → 0 reference:
+
+| η/s | rel L2 | excess over the ideal baseline | local slope |
+|---|---|---|---|
+| 0 (ideal) | 8.096e-4 | — | — |
+| 0.02 | 2.445e-3 | 1.635e-3 | — |
+| 0.04 | 4.000e-3 | 3.191e-3 | **0.96** |
+| 0.08 | 6.064e-3 | 5.255e-3 | 0.72 |
+| 0.16 | 8.208e-3 | 7.399e-3 | 0.49 |
+
+Log-log slope over the whole range 0.725; **0.96 between 0.02 and 0.04**. So the excess is
+**first order in the shear stress** where the shear stress is small, rolling off to sublinear as
+η/s grows — which is what a more diffusive, smoother solution should do, since it shrinks the
+gradients the two schemes can disagree about.
+
+Three things follow, and they narrow the hunt rather than end it.
+
+- **The framing is right: it is the viscous physics.** A fixed offset unrelated to the shear
+  sector would have given slope 0. It did not.
+- **It is not a missing second-order coupling.** Those enter at O(η²) and would have given slope
+  near 2. This is an independent confirmation of the term-by-term audit above, by a route that
+  does not depend on reading either code correctly.
+- **It is something first order in π** — the Navier–Stokes source, the relaxation, or the
+  advection of π — not a threshold, regulator or vacuum guard, which would show up as
+  non-monotone or strongly nonlinear rather than as a clean power law. That is consistent with
+  the direct finding above that the guards fire too late to matter.
+
+Of those, π advection is the only one measured: swapping `centred` → `upwind` moves ~11 % of the
+gap. σ and τ_π are checked and match. The residual is still unexplained, and the honest summary
+is that it is first order in π, resolution independent, and not yet attributed.
+
+**Practical consequence:** the 1.4e-2 is not a fixed defect of the viscous sector. It is a smooth
+function of how much viscosity is being run — roughly (η/s)^0.7 over this range — so a study at
+η/s = 0.02 would see the two codes agree to 2.4e-3, three times the ideal baseline rather than
+seventeen.
 
 ## Two X-SCAPE traps found along the way
 

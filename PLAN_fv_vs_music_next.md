@@ -362,11 +362,14 @@ The remaining items, and one new one:
   was promoted to leading suspect because it *fit the shape* of the plateau, which is not
   evidence. Same for the π regulator: it fires from τ ≈ 5 on, and 86 % of the disagreement is
   already there by τ = 2.58. Both written up in `RESULTS_fv_vs_music.md`.
-- **The open question, sharper than before.** The viscous difference survives refinement in dx,
-  dη and Δτ, yet every term-level candidate audited so far *matches* — couplings, δ_ππ, the η
-  definition, initial π. Next discriminator: scale η/s (0.08 → 0.04) on both codes and see
-  whether the difference scales linearly with it, which would put it in the shear terms, or
-  saturates, which would not.
+- **The open question, narrowed again.** The η/s scan is run (0.02 → 0.16, both codes, τ_π
+  matched): the excess over the ideal baseline goes as **(η/s)^0.96 at small η/s**, rolling off
+  to 0.49 by η/s = 0.16. So it *is* the viscous physics, it is **first order in π**, and it is
+  **not** a missing second-order coupling (that would be slope ≈ 2 — an independent confirmation
+  of the term audit). Combined with the rest: resolution-independent, first order in π, not the
+  guards, not τ_π, not ∂_τu, not the couplings. What is left is the *linear* IS structure —
+  the NS source 2ησ, the relaxation, or π advection — of which only advection has been measured
+  (~11 % of the gap). σ and τ_π are checked and match. Still unattributed.
 - One event, one centrality, one η/s.
 - **Bulk viscosity** untested on both sides.
 

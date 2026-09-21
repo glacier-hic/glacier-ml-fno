@@ -73,6 +73,9 @@ def main(argv=None):
     ap.add_argument("--hydro-dtau", type=float, default=MUSIC_DELTA_TAU,
                     help="fixed substep; None-like 0 falls back to the CFL condition")
     ap.add_argument("--eta-axis", choices=("music", "symmetric"), default="music")
+    ap.add_argument("--eta-over-s", type=float, default=None,
+                    help=f"shear viscosity for the is_eos91 leg (default {ETA_OVER_S}).  Must "
+                         f"match <shear_viscosity_eta_over_s> in the MUSIC leg XML.")
     ap.add_argument("--tau-pi-coeff", type=float, default=None,
                     help="shear relaxation time factor, tau_pi = c * eta/(e+p).  fast_data's "
                          "Transport defaults to 5.0; MUSIC reads it from its input file, where "
@@ -166,8 +169,9 @@ def main(argv=None):
         kw = {"pi_advection": a.pi_advection} if a.pi_advection else {}
         if a.tau_pi_coeff is not None:
             kw["tau_pi_coeff"] = a.tau_pi_coeff
-        transport = _fv.Transport(eta_over_s=ETA_OVER_S, zeta_over_s=0.0, **kw)
-        tr_desc = (f"Israel-Stewart shear, eta/s = {ETA_OVER_S}, zeta/s = 0, "
+        eta_s = a.eta_over_s if a.eta_over_s is not None else ETA_OVER_S
+        transport = _fv.Transport(eta_over_s=eta_s, zeta_over_s=0.0, **kw)
+        tr_desc = (f"Israel-Stewart shear, eta/s = {eta_s}, zeta/s = 0, "
                    f"tau_pi_coeff = {transport.tau_pi_coeff}, "
                    f"pi_advection = {transport.pi_advection}")
     else:
