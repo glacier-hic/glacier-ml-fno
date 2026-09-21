@@ -356,11 +356,17 @@ direction is not what separates them. The two findings are independent.
 
 The remaining items, and one new one:
 
-- **The τ_π regularisation** — MUSIC clamps τ_π ∈ [3Δτ, 10] fm, `fast_data` floors at
-  `tau_min = 0.02`. This is now the *leading* open item: it is a difference in the equations
-  being solved, it acts in the dilute tail, and it is resolution-independent, which is exactly
-  the signature the ladder found. Previously written off as "probably inert"; that was an
-  argument about the hot core, and the ladder says to look in the tail.
+- ~~**The τ_π regularisation**~~ — **tested, dead.** The clamps differ only where T < 7.89 MeV
+  (e < 2.4e-7 GeV/fm³) and **no cell in the comparison mask is ever that cold** — the mask floor
+  is three orders higher and `pi_e_min` four. The original "probably inert" call was right; it
+  was promoted to leading suspect because it *fit the shape* of the plateau, which is not
+  evidence. Same for the π regulator: it fires from τ ≈ 5 on, and 86 % of the disagreement is
+  already there by τ = 2.58. Both written up in `RESULTS_fv_vs_music.md`.
+- **The open question, sharper than before.** The viscous difference survives refinement in dx,
+  dη and Δτ, yet every term-level candidate audited so far *matches* — couplings, δ_ππ, the η
+  definition, initial π. Next discriminator: scale η/s (0.08 → 0.04) on both codes and see
+  whether the difference scales linearly with it, which would put it in the shear terms, or
+  saturates, which would not.
 - One event, one centrality, one η/s.
 - **Bulk viscosity** untested on both sides.
 

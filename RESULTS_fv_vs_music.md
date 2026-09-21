@@ -252,13 +252,43 @@ Ncoll = 1194 on every grid), pooled over τ ≤ 3.08:
 
 So the ~5× excess of the viscous leg over the ideal ones is a genuine, resolution-independent
 difference in the viscous implementations — not a numerical artefact that a finer grid would
-remove. Of the candidates in *Why the viscous leg is worse*, that leaves the ones which are
-themselves resolution-independent: the π advection stencil (measured at ~11 % of the gap) and the
-τ_π regularisation, where MUSIC clamps τ_π ∈ [3Δτ, 10] fm and `fast_data` floors at
-`tau_min = 0.02` — a difference in the equations being solved, acting in the dilute tail, which
-no refinement can remove. That one is untested and is the obvious next measurement.
+remove.
 
 Reproduce with `workflow_fastdata/fvmusic_ladder.sh` (~45 min).
+
+### Two resolution-independent candidates, both tested, both dead
+
+The plateau makes any *resolution-independent* difference a suspect. The two obvious ones were
+measured, and neither survives.
+
+**The τ_π regularisation — never binds.** MUSIC clamps
+`tau_pi = std::min(10., std::max(3.*DATA.delta_tau, tau_pi))` (`dissipative.cpp:194`);
+`fast_data` floors at `tau_min = 0.02` with no ceiling. Since
+τ_π = 5(η/s)ħc/T = 0.0789/T, the two differ only where τ_π > 10 fm, i.e. **T < 7.89 MeV**, which
+on this EoS is e < 2.4e-7 GeV/fm³. The comparison's fluid mask is e > 1e-3·e_max — 2.4e-4
+GeV/fm³ even at the last frame, three orders above — and `fast_data` freezes π entirely below
+e = 1e-3, four orders above that. **Zero cells in the mask are in the band, at every frame.**
+The minimum clamp is inert too: 3Δτ = 0.06 fm needs T > 1.3 GeV, against a T_max of 0.396.
+
+**The π regulator and velocity-cap freeze — fire too late.** Inside the comparison mask
+(|η| ≤ 4.6, edge dropped), no cell has π frozen by `pi_e_min` before τ ≈ 5, and the
+velocity cap touches 0.14 % of cells at τ = 2.58. But by τ = 2.58 the disagreement has already
+reached **86 % of its peak** (2.39e-2 of 2.78e-2). The guards cannot explain something that has
+already happened before they activate. (At τ = 8.58 they do fire — 3.3 % of cells π-frozen — but
+those carry 0.05 % of the energy.)
+
+Note both were also "ruled out" on the Gubser problem, where they are bit-identical — and that
+was not evidence, because Gubser has no vacuum inside the mask and the guards never fire there
+at all. The measurement that counts is the one above, on the real event.
+
+**What that leaves is genuinely puzzling.** The viscous difference is invariant under refining
+dx, dη *and* Δτ independently, while every term-level candidate checked so far matches: the
+second-order couplings (audited above), δ_ππ (MUSIC's
+`tempf = -(1 + (4/3)τ_π θ)W^{μν}`, divided by τ_π at `:360`, equals `fast_data`'s exponential
+target exactly), the η definition, and the initial π = 0. A difference that survives refinement
+in all three directions should be at the level of the equations, and the equations keep matching.
+The next discriminator worth running is whether the difference scales with η/s: linear would
+point at the shear terms themselves, saturating would point elsewhere.
 
 ## Two X-SCAPE traps found along the way
 
