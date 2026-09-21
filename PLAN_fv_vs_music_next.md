@@ -255,18 +255,47 @@ training set actually stores are the least affected.
 | | idea | cost | what it would fix |
 |---|---|---|---|
 | a | ~~**Localise the stall first.**~~ | — | **done — B0c.** 1.5 < r < 2.5 fm, and the error grows there under refinement |
-| b | **Re-run the History elimination table** against the post-fix solver: exact spatial `∂_i u`, one-sided π at the interface, unsplit Heun | small | says which term it is, rather than which term it was in 2025 |
-| c | **The interface treatment of π in the ideal flux.** `ideal_step` carries π through the flux at cell faces; in the dilute ring the reconstruction of a small π against a steep `e` is where a scheme usually loses order | medium | the leading structural candidate once (a) confirms the annulus |
+| b | ~~**Re-run the History elimination table.**~~ | — | **done — B1b below. It is `minmod_slope`.** |
+| c | **A limiter that does not clip smooth extrema.** `minmod_slope` returns zero wherever the one-sided differences disagree in sign — at *every* local extremum — so the reconstruction drops to first order on a set of cells whose position moves under refinement. Options, all standard: an extremum-preserving bound (Suresh–Huynh style), WENO reconstruction, or reconstructing the primitives rather than the conserved variables | medium | **the stall.** Must be measured on the ideal sector too, which currently converges at 1.74–1.88 and has nothing to gain and something to lose |
 | d | ~~Decouple `∂_τu` from the substep / BDF2 / get ∂_τσ from the equations of motion~~ | — | **dropped.** The Δτ scan says there is nothing there to win in float64. Revisit only if `fast_data` ever runs the viscous sector in float32, where the recovery noise floor is 1e-7 rather than 1e-15 and the 1/Δτ amplification becomes real |
+| e | The two History rows still not re-run: the **Strang split** (unsplit Heun) and the **interface treatment of π in the flux** (one-sided reconstruction) | small each | nothing expected — but both need a code variant rather than a flag, and (c) arrived first |
 
-(a) is done, so start at (b). Do not do (c) blind.
+### B1b. The elimination table, re-run — **done, and it is the limiter**
 
-**And start (b) with the question B0c raises**, which is sharper than "which term is
-second-order-inaccurate": *what changes between n = 256 and n = 512 in that annulus?* An error
-that grows under refinement points at something with a threshold in it — `minmod_slope` changing
-which branch it takes as the solution becomes better resolved is the obvious first place to
-look, and `slope_fn` is already a parameter, so comparing against `zero_slope` at both
-resolutions costs one run each even though it drops the scheme to first order.
+Every row of `test_gubser_viscous`'s History table was measured while the pre-fix `∂_τu`
+dominated, so each only ever established *"not the biggest term in 2025"*. Re-run against the
+post-fix solver, at n = 256 → 512, node-free metric (baseline: π 4.31e-2 → 3.86e-2, order 0.16):
+
+| probe | π order 256 → 512 | verdict |
+|---|---|---|
+| **`zero_slope`** — no limiter, first order | **1.46**, and 3.56e-2 at n = 512 | **this is the stall** |
+| `∂_i u` to 4th order on the solver's own `u` | 0.17 | the gradient stencil is **not** it |
+| doubled box at fixed dx | **bit-identical** | the boundary is not it — row confirmed exactly |
+| vacuum guards off | **bit-identical** | the regulator is not it — row confirmed |
+| *exact* `∂_i u`, as the row was written | **−3.03**, diverges | that row's **method** is invalid |
+
+**A first-order scheme beating a second-order one at fine resolution is what a floor looks
+like**, and per annulus it is exactly the two rings that were stalling that come back:
+1.5–2.0 fm goes −0.19 → **1.34**, 2.0–2.5 fm goes 0.05 → **3.11**.
+
+*Why the shear sector and not the ideal one.* `minmod_slope` returns zero at every local
+extremum, so the reconstruction drops to first order on cells whose position moves as the grid
+refines. The ideal sector only ever **integrates** that field; the shear sector
+**differentiates** it, since `σ^{μν}` is built from `∂_μ u`. That also explains why a 150×
+better gradient stencil changed nothing — a more accurate derivative of a roughened field is
+still a derivative of a roughened field.
+
+Hold that mechanism as the best reading of the evidence, not as proven: the fraction of cells
+the limiter zeroes falls roughly as `dx` everywhere (1.5–2.0 fm: 16.3 / 8.6 / 5.6 % at
+n = 128 / 256 / 512; 2.0–2.5 fm: 5.4 / 2.6 / 1.3 %), so it is *not* that the limiter fires more
+and more as the grid refines. What is established by measurement is narrower and still decisive:
+**removing the limiter removes the stall, and nothing else tried does.**
+
+*Two cautions before anyone acts on this.* `zero_slope` is not the fix — it is first order, and
+`e` and `u` pay for it everywhere (6.75e-2 and 3.21e-2 at n = 256, against 9.03e-3 and 6.97e-3
+with minmod). And this appears at dx = 0.031 fm; the shipped configs run at 0.3125 fm, where
+minmod is still comfortably the better choice. This is a ceiling on how far the viscous sector
+can be refined, not a defect in what it currently produces.
 
 ### B2. How to measure it — instruments, and what each of them said
 

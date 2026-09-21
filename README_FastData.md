@@ -428,8 +428,26 @@ Per annulus, node-free metric, 256 → 512:
 
 80 % of the error is in 1.5 < r < 2.5 fm, and over the *previous* refinement that same annulus
 converged at 1.52. An absolute error that **grows** when the grid is refined is not a truncation
-error — something switches on between those two resolutions. That is the open question; it does
-not affect the shipped configs, which run at 0.3125 fm, nine times coarser than where it appears.
+error — something switches on between those two resolutions.
+
+**It is `minmod_slope`.** Reconstructing with `zero_slope` instead — no limiter, and only
+first-order accurate — changes π's 256 → 512 order from 0.16 to **1.46**, at a *lower* absolute
+error than minmod reaches (3.56e-2 vs 3.86e-2). A first-order scheme beating a second-order one
+at fine resolution is what a floor looks like, and per annulus it is exactly the two stalling
+rings that recover: 1.5–2.0 fm goes −0.19 → **1.34**, 2.0–2.5 fm goes 0.05 → **3.11**. Nothing
+else moves it: a 150× more accurate (4th-order) `∂_i u` stencil gives order 0.17, and doubling
+the box at fixed dx is bit-identical.
+
+Minmod returns zero wherever the one-sided differences disagree in sign — at every local
+extremum — so the reconstruction drops to first order on cells whose position moves as the grid
+refines. **The ideal sector only integrates that field; the shear sector differentiates it**,
+since `σ^{μν}` is built from `∂_μ u`. That is why the ideal ladder is untouched, and why a better
+gradient stencil does not help.
+
+None of this changes what the solver produces today: it appears at dx = 0.031 fm, and the shipped
+configs run at 0.3125 fm, where minmod is comfortably the right choice and `zero_slope` would be
+far worse (`e` 6.75e-2 against 9.03e-3 at n = 256). It is a ceiling on refinement, not a defect.
+`PLAN_fv_vs_music_next.md` §B1 has the options.
 
 All of this is `workflow_fastdata/gubser_ladder.py`, which exists so the tables above can be
 re-measured rather than believed — `--no-guards`, `--ideal`, `--rmask`, `--pi-advection`,

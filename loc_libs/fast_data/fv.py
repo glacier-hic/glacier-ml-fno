@@ -656,9 +656,17 @@ def finite_difference_dU(u: torch.Tensor, dudtau: Optional[torch.Tensor], grid: 
     and a noise-annihilating 5-point stencil were both tried against the Gubser solution and
     both made sigma WORSE, even from the exact u (6.1e-01 -> 1.9e-01 -> 5.9e-02 and 2.0e-01 ->
     5.1e-02 -> 1.3e-02 over n = 64/128/256, against 8.0e-02 -> 2.0e-02 -> 5.1e-03 centred): the
-    Gubser velocity has genuine extrema that a limiter clips.  The gradients were never the
-    problem -- freezing them to exact values changed nothing, freezing d_tau u fixed
-    everything; see strang_step.
+    Gubser velocity has genuine extrema that a limiter clips.  That sentence turned out to
+    describe the real bottleneck, in the wrong place -- it is the limiter in the FLUX
+    reconstruction, not in this stencil, that caps the viscous sector; see
+    test_gubser_viscous.
+
+    This stencil is not the problem, and that is now measured rather than inherited.  Taking
+    it to fourth order on the solver's own u -- 150x more accurate, 1.0e-03 -> 6.7e-06 on the
+    initial condition -- moves pi's n = 256 -> 512 convergence from order 0.16 to 0.17.  The
+    older claim, "freezing them to exact values changed nothing", reached the same conclusion
+    by an experiment that does not survive the d_tau u fix: exact gradients belong to a
+    velocity field the solver does not have, and substituting them now makes the run diverge.
     """
     B = u.shape[0]
     dt = dudtau if dudtau is not None else torch.zeros_like(u)
@@ -1713,23 +1721,59 @@ def test_gubser_viscous(dev, dt):
 
     80% of it is in 1.5 < r < 2.5 fm, and over the previous refinement that same annulus
     converged at 1.52.  An absolute error that grows when the grid is refined is not a
-    truncation error; something switches on between those two resolutions.  So: the shear
-    sector's spatial terms, in the dilute ring, and nothing else -- which is the opposite of
-    what PLAN_fv_vs_music_next.md section B assumed when it was written.  That plan's B1 has
-    the next two steps.
+    truncation error; something switches on between those two resolutions.  It is the limiter
+    -- see the paragraph below, and PLAN_fv_vs_music_next.md B1 for what to do about it.
 
-    History, because it is the part worth keeping.  Before the d_tau u fix in strang_step the
-    shear stalled at 2.5e-01 with order -0.18 from 128 to 256 and dragged e and u down with it
-    (orders 0.44 and 0.72 there).  The hunt ruled out, each by measurement: the continuum
-    terms (the assembled RHS matches the analytic d_tau pi at second order given exact inputs);
-    the kinematics (shear_and_expansion reproduces the exact Navier-Stokes sigma at clean
-    second order from the exact u); the vacuum guards (disabling them is bit-identical here);
-    the box (doubling it at fixed dx is bit-identical inside the mask, as locality requires);
-    the Strang split (an unsplit Heun was no better); the interface treatment of pi in the
-    flux (reconstructing it one-sided changed nothing); and the spatial velocity gradients
-    (freezing them to exact values changed nothing).  What did it was the time derivative:
-    freezing only d_tau u to its exact value restored convergence everywhere, and the reason
-    is in strang_step.
+    What the stall IS: `minmod_slope`.  Reconstructing with `zero_slope` instead -- no limiter,
+    and only first-order accurate -- changes pi's 256 -> 512 order from 0.16 to 1.46, and lands
+    at a LOWER absolute error than minmod does (3.56e-02 against 3.86e-02).  A first-order
+    scheme beating a second-order one at fine resolution is what a floor looks like, and per
+    annulus it is exactly the two rings that were stalling that come back: 1.5-2.0 fm goes
+    -0.19 -> 1.34 and 2.0-2.5 fm goes 0.05 -> 3.11.
+
+    Why the shear sector and not the ideal one: minmod returns ZERO wherever the one-sided
+    differences disagree in sign, i.e. at every local extremum, so the reconstruction drops to
+    first order on a set of cells whose position moves as the grid is refined.  The ideal
+    sector only ever integrates that field.  The shear sector DIFFERENTIATES it -- sigma is
+    built from d_mu u -- which is also why differencing it more accurately does not help (see
+    below), and why `finite_difference_dU` had already noticed that "the Gubser velocity has
+    genuine extrema that a limiter clips" about the gradient stencil.  Treat the mechanism as
+    the best reading of the evidence rather than as proven: the fraction of cells the limiter
+    zeroes falls roughly as dx everywhere (n = 128/256/512: 16.3/8.6/5.6% at 1.5-2.0 fm,
+    5.4/2.6/1.3% at 2.0-2.5), so it is not that the limiter fires more and more.
+
+    History, because it is the part worth keeping -- and re-run against the post-fix solver,
+    because every row of it was measured while the pre-fix d_tau u dominated and so only ever
+    established "not the biggest term in 2025".  Before that fix the shear stalled at 2.5e-01
+    with order -0.18 from 128 to 256 and dragged e and u down with it (orders 0.44 and 0.72
+    there).  The hunt ruled out, each by measurement:
+
+      - the continuum terms (the assembled RHS matches the analytic d_tau pi at second order
+        given exact inputs) and the kinematics (shear_and_expansion reproduces the exact
+        Navier-Stokes sigma at clean second order from the exact u).  Both are statements about
+        the algebra given exact inputs, so the d_tau u fix cannot have changed them.
+      - the vacuum guards (disabling them is bit-identical here) -- RE-VERIFIED, still
+        bit-identical at n = 128, 256 and 512.
+      - the box (doubling it at fixed dx is bit-identical inside the mask, as locality
+        requires) -- RE-VERIFIED, still bit-identical to every digit.
+      - the spatial velocity gradients ("freezing them to exact values changed nothing") --
+        the CONCLUSION survives and the METHOD does not.  Differencing the solver's own u to
+        fourth order instead of second -- 150x more accurate on the initial condition,
+        1.0e-03 -> 6.7e-06 -- moves pi's 256 -> 512 order from 0.16 to 0.17.  Nothing.  But
+        substituting the *exact* gradients, as that row did, now makes the run diverge
+        (orders -2.4, -4.1, -3.0): they belong to a velocity field the solver does not have,
+        and the inconsistency is destabilising.  It was only ever readable because the term it
+        was competing against was enormous.  Use --dxu-order 4, not --exact-dxu.
+      - the Strang split (an unsplit Heun was no better) and the interface treatment of pi in
+        the flux (reconstructing it one-sided changed nothing) -- NOT re-run.  Both need a code
+        variant rather than a flag, and the limiter result above arrived first.
+
+    What did it *then* was the time derivative: freezing only d_tau u to its exact value
+    restored convergence everywhere, and the reason is in strang_step.  That term is fixed, and
+    what it was hiding is the limiter.
+
+    All of this is `workflow_fastdata/gubser_ladder.py`: --slope, --dxu-order, --exact-dxu,
+    --lbox, --no-guards, --limiter-stats, --rmask, --r-bins, --metric, --dtau-max.
 
     The reference is independent of the solver: gubser.solve_de_sitter integrates the paper's
     ODEs and gubser_fields maps them to Milne; the conventions line up exactly (tau_pi =

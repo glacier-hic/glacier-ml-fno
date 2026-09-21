@@ -22,6 +22,29 @@ that distinction.  Switches for the two usual suspects:
     --pi-advection upwind    swap the stencil pi is advected with
     --r-bins 8       report the error per annulus instead of one masked total, so a stall can
                      be *located*.  Run two resolutions and compare bin by bin.
+    --slope zero     first-order reconstruction instead of minmod.  Not a scheme anyone wants,
+                     but an error that GROWS under refinement smells like a limiter changing
+                     which branch it takes, and this is the cheapest way to ask.
+    --lbox 32        a bigger box at the same dx -- locality says the mask cannot know, so a
+                     difference here would mean the boundary is reaching further than it should.
+    --dxu-order 4    keep the solver's own u but difference it to FOURTH order instead of
+                     second.  This is the well-posed version of --exact-dxu: same velocity
+                     field, only the stencil changes, so the answer is about the
+                     discretisation and not about a mismatch between two different u's.
+                     Prefer it.  If the stall is the gradient stencil it must move here.
+    --exact-dxu      replace the numerical spatial d_i u by the exact Gubser ones, keeping the
+                     solver's own u everywhere else.  This is PLAN_fv_vs_music_next.md B1(b):
+                     the row of test_gubser_viscous's History table reading "the spatial
+                     velocity gradients (freezing them to exact values changed nothing)" was
+                     measured while the pre-fix d_tau u dominated, so it only ever established
+                     "not the biggest term in 2025".  Read it with care: the exact gradients
+                     belong to a velocity field the solver does not have, so at coarse n this
+                     measures that inconsistency as much as anything.
+    --limiter-stats  report, per annulus, the fraction of cells where `minmod_slope` zeroed the
+                     slope.  It does that wherever the one-sided differences disagree in sign,
+                     i.e. at every local extremum -- dropping the reconstruction to first order
+                     in cells whose POSITION moves as the grid is refined.  The ideal sector
+                     only ever integrates that field; the shear sector DIFFERENTIATES it.
     --metric norm    measure node-free quantities instead of single Cartesian components.
                      pi^xx and u^x both CHANGE SIGN across the transverse plane, and an L1
                      relative error whose reference nearly cancels says as much about the
@@ -46,9 +69,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import numpy as np
 import torch
 
+from fast_data import fv as _fv
 from fast_data import gubser as _gub
 from fast_data.fv import (HBARC, ConformalEoS, Grid, Transport, conserved_from_primitives,
-                          pi_full, primitive_recovery, rollout)
+                          minmod_slope, pi_full, primitive_recovery, rollout, zero_slope)
 
 # The reference's parameters, identical to fv.test_gubser_viscous so the two are comparable.
 ETA_S, C_RELAX, THAT0, QG = 0.2, 5.0, 1.2, 1.0
@@ -71,14 +95,92 @@ def _fields(tau, g, That_fn, pibar_fn, dt, dev):
     return e, u, pi10
 
 
+def _exact_dxu(tau, g, That_fn, pibar_fn, dt, dev, h=1e-5):
+    """Exact d_x u^nu and d_y u^nu of the reference solution, on g's nodes.
+
+    A central difference of the *analytic* field at h = 1e-5 fm: truncation goes as h^2 times
+    the third derivative, ~1e-10 here, and roundoff as eps/h, ~1e-11.  Both are far below
+    anything being measured.  d_eta u is identically zero -- Gubser is boost invariant and
+    u^eta vanishes -- so it is not differenced at all.
+    """
+    xs = g.x.detach().cpu().numpy()[:, None, None]
+    ys = g.y.detach().cpu().numpy()[None, :, None]
+
+    def U(xx, yy):
+        f = _gub.gubser_fields(tau, xx, yy, QG, That_fn, pibar_fn, _gub.A_E_DEFAULT)
+        return np.stack([np.broadcast_to(f[k], (g.nx, g.ny, 1))
+                         for k in ("utau", "ux", "uy", "ueta")], 0)          # (4, nx, ny, 1)
+
+    d = [(U(xs + h, ys) - U(xs - h, ys)) / (2.0 * h),
+         (U(xs, ys + h) - U(xs, ys - h)) / (2.0 * h)]
+    out = [torch.as_tensor(np.ascontiguousarray(np.broadcast_to(a, (4, g.nx, g.ny, g.neta))),
+                           dtype=dt, device=dev).unsqueeze(0) for a in d]
+    out.append(torch.zeros_like(out[0]))                                     # d_eta u == 0
+    return torch.stack(out, 1)                                               # (B,3,4,X,Y,Z)
+
+
+def _dxu_order4(u, g):
+    """d_x, d_y, d_eta of u to fourth order: (-f_{+2} + 8 f_{+1} - 8 f_{-1} + f_{-2}) / 12h.
+
+    Same replicate boundary as `fv.finite_difference_dU`, and the same axis order, so this is
+    a drop-in for its rows 1..3 -- changing only the truncation order of the stencil.
+    """
+    # fv._shift pads a single cell, so a shift of two is two shifts -- which also keeps the
+    # replicate convention at the boundary identical to the second-order stencil's.
+    sh = _fv._shift
+    sh2 = lambda t, ax, k: sh(sh(t, ax, k), ax, k)
+    rows = []
+    for ax, d in ((2, g.dx), (3, g.dy), (4, g.deta)):
+        rows.append((-sh2(u, ax, +1) + 8.0 * sh(u, ax, +1)
+                     - 8.0 * sh(u, ax, -1) + sh2(u, ax, -1)) / (12.0 * d))
+    return torch.stack(rows, 1)                                              # (B,3,4,X,Y,Z)
+
+
+def _counting_slope(acc):
+    """minmod, plus a running count of where it zeroed the slope.
+
+    `acc` is [per-cell count, number of calls].  A cell counts when the limiter returns zero
+    although the neighbours are not equal -- that is the extremum branch, not a flat region.
+    Any of the conserved components triggering it is enough, since they share the flux.
+    """
+    def f(q, axis):
+        dl = q - _fv._shift(q, axis, -1)
+        dr = _fv._shift(q, axis, +1) - q
+        clipped = ((dl * dr) <= 0) & ((dl.abs() + dr.abs()) > 0)
+        c = clipped.any(1).to(q.dtype)
+        acc[0] = c if acc[0] is None else acc[0] + c
+        acc[1] += 1
+        return minmod_slope(q, axis)
+    return f
+
+
+def _patched_shear(tau_fields):
+    """Make `shear_and_expansion` take its spatial rows from the exact solution.
+
+    Deliberately a patch and not a solver flag: the point is to change what the shear source
+    is fed WITHOUT changing the code being measured.  `viscous_step` builds dU via
+    `finite_difference_dU` (row 0 = d_tau, rows 1..3 = d_x, d_y, d_eta) and hands it straight
+    to `shear_and_expansion` along with tau -- the only place the two are in scope together,
+    and so the only place this substitution can be made.
+    """
+    orig = _fv.shear_and_expansion
+
+    def patched(u, dU, tau):
+        dU = dU.clone()
+        dU[:, 1:4] = tau_fields(tau, u)
+        return orig(u, dU, tau)
+    return orig, patched
+
+
 def one(n, dtau_max=None, guards=True, rmask=RMASK, eta_s=ETA_S, ideal=False,
-        pi_advection=None, r_bins=0, metric="component",
+        pi_advection=None, r_bins=0, metric="component", slope="minmod", lbox=LBOX,
+        exact_dxu=False, dxu_order=2, limiter_stats=False,
         dev=torch.device("cpu"), dt=torch.float64):
     """One run at resolution n.  Returns ((e, u^x, pi^xx) L1 rel errors, n_steps, wall_s)."""
     That_fn, pibar_fn = _gub.solve_de_sitter(That0=THAT0, pibar0=0.0, eta_s=eta_s,
                                              c_relax=C_RELAX)
     eos = ConformalEoS(dof=42.25)                      # == gubser.A_E_DEFAULT
-    g = Grid(n, n, NETA, LBOX / n, LBOX / n, 0.5, dev, dt)
+    g = Grid(n, n, NETA, lbox / n, lbox / n, 0.5, dev, dt)
     e0, u0, pi0 = _fields(TAU0, g, That_fn, pibar_fn, dt, dev)
     Pi0 = torch.zeros_like(e0).unsqueeze(1)
     q = conserved_from_primitives(e0, u0, TAU0, eos, pi0, Pi0)
@@ -89,9 +191,22 @@ def one(n, dtau_max=None, guards=True, rmask=RMASK, eta_s=ETA_S, ideal=False,
                                       tau_pi_coeff=C_RELAX, **gk)
 
     t0, steps = time.perf_counter(), [0]
-    out = rollout(q, None if ideal else pi0, None if ideal else Pi0, TAU0, TAU1, g, eos,
-                  transport=tr, dtau_max=dtau_max,
-                  callback=lambda *a: steps.__setitem__(0, steps[0] + 1))
+    acc = [None, 0]
+    orig = None
+    if exact_dxu or dxu_order == 4:
+        sub = ((lambda t, u: _exact_dxu(t, g, That_fn, pibar_fn, dt, dev)) if exact_dxu
+               else (lambda t, u: _dxu_order4(u, g)))
+        orig, patched = _patched_shear(sub)
+        _fv.shear_and_expansion = patched
+    try:
+        out = rollout(q, None if ideal else pi0, None if ideal else Pi0, TAU0, TAU1, g, eos,
+                      transport=tr, dtau_max=dtau_max,
+                      slope_fn=(_counting_slope(acc) if limiter_stats else
+                                zero_slope if slope == "zero" else minmod_slope),
+                      callback=lambda *a: steps.__setitem__(0, steps[0] + 1))
+    finally:
+        if orig is not None:
+            _fv.shear_and_expansion = orig
     wall = time.perf_counter() - t0
 
     pi_last = out["pi"][-1] if out["pi"] is not None else None
@@ -112,6 +227,16 @@ def one(n, dtau_max=None, guards=True, rmask=RMASK, eta_s=ETA_S, ideal=False,
         pi_ref = pE[:, 4]
     err = (rel(prim["e"], eE), rel(u_got, u_ref),
            float("nan") if pi_got is None else rel(pi_got, pi_ref))
+    if limiter_stats and acc[0] is not None:
+        frac = acc[0] / acc[1]                       # (B, X, Y, Z)
+        R = (X ** 2 + Y ** 2).sqrt()[:, 0]           # (B, X, Y, 1) -> broadcastable weight
+        edges = [rmask * k / 8 for k in range(9)]
+        print(f"#   limiter zeroed the slope, n = {n}:")
+        for lo, hi in zip(edges[:-1], edges[1:]):
+            b = ((R >= lo) & (R < hi)).to(frac.dtype)
+            w = b.sum() * frac.shape[-1]
+            print(f"#     {lo:5.2f}-{hi:5.2f} fm   "
+                  f"{float((frac * b).sum() / w.clamp_min(1)):7.3%} of cells")
     if r_bins:
         # Per annulus, as a discrete L1 INTEGRAL -- sum |err| * dx * dy.  The masked total is a
         # ratio of sums, so its cell-count factor cancels; a per-bin sum's does not, and a bin
@@ -162,15 +287,29 @@ def main(argv=None):
     ap.add_argument("--metric", choices=("component", "norm"), default="component",
                     help="'component' = pi^xx and u^x (what the gate uses, and both change "
                          "sign); 'norm' = node-free sum|pi^ab| and transverse speed")
+    ap.add_argument("--slope", choices=("minmod", "zero"), default="minmod",
+                    help="reconstruction for the ideal flux (zero = first order)")
+    ap.add_argument("--lbox", type=float, default=LBOX, help="transverse box size in fm")
+    ap.add_argument("--dxu-order", type=int, choices=(2, 4), default=2,
+                    help="truncation order of the spatial d_i u stencil (B1(b), well-posed)")
+    ap.add_argument("--exact-dxu", action="store_true",
+                    help="feed the shear source the EXACT spatial d_i u (B1(b))")
+    ap.add_argument("--limiter-stats", action="store_true",
+                    help="report where minmod zeroed the slope, per annulus")
     ap.add_argument("--ideal", action="store_true",
                     help="ideal solver vs the ideal reference (pass --eta-s 0) -- a control")
     a = ap.parse_args(argv)
     kw = dict(guards=not a.no_guards, rmask=a.rmask, eta_s=a.eta_s, ideal=a.ideal,
-              pi_advection=a.pi_advection, r_bins=a.r_bins, metric=a.metric)
+              pi_advection=a.pi_advection, r_bins=a.r_bins, metric=a.metric,
+              slope=a.slope, lbox=a.lbox, exact_dxu=a.exact_dxu,
+              dxu_order=a.dxu_order, limiter_stats=a.limiter_stats)
 
     head = (f"# |r| < {a.rmask} fm, tau {TAU0} -> {TAU1}, eta/s = {a.eta_s}, "
             f"guards = {not a.no_guards}, pi_advection = {a.pi_advection or 'centred'}, "
-            f"{'ideal' if a.ideal else 'Israel-Stewart'}, metric = {a.metric}")
+            f"{'ideal' if a.ideal else 'Israel-Stewart'}, metric = {a.metric}, "
+            f"slope = {a.slope}, Lbox = {a.lbox}"
+            + (", EXACT d_i u" if a.exact_dxu else "")
+            + (", d_i u 4th order" if a.dxu_order == 4 else ""))
     if a.dtau_max:
         print(f"{head}, n = {a.fixed_n} FIXED")
         cu, cp = ("|u_T|", "sum|pi|") if a.metric == "norm" else ("u^x", "pi^xx")
@@ -191,7 +330,7 @@ def main(argv=None):
         errs.append(err)
         if a.r_bins:
             binned.append(out[3])
-        print(f"{n:>5} {LBOX / n:>7.4f} {ns:>6} {err[0]:>11.4e} {err[1]:>11.4e} {err[2]:>11.4e} "
+        print(f"{n:>5} {a.lbox / n:>7.4f} {ns:>6} {err[0]:>11.4e} {err[1]:>11.4e} {err[2]:>11.4e} "
               f"{w:>8.1f}", flush=True)
     for i in range(1, len(errs)):
         o = [_order(errs[i - 1][k], errs[i][k]) for k in range(3)]
