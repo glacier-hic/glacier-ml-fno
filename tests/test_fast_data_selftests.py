@@ -13,11 +13,31 @@ torch = pytest.importorskip("torch")
 from fast_data import fv, glauber                      # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _restore_default_dtype():
+    """Put `torch.set_default_dtype` back the way we found it.
+
+    The default dtype is process-wide, and pytest runs the whole suite in one process, so a
+    gate that leaves it at float64 is not a local choice -- it silently re-types every model
+    built after it.  `test_windowing.py` and `test_workflow_model.py` are the ones that
+    noticed: twelve of their tests failed in a full-suite run and passed in isolation, which
+    is the signature of leaked global state rather than of a bug in them.
+
+    `fv.run_selftests` already saves and restores for exactly this reason; this is the same
+    guarantee for the gates this file calls directly, and it covers any added later.
+    """
+    previous = torch.get_default_dtype()
+    try:
+        yield
+    finally:
+        torch.set_default_dtype(previous)
+
+
 @pytest.mark.parametrize("name", ["recovery", "telescoping", "eta_sector"])
 def test_cheap_solver_selftests(name):
     """The three fastest of the solver's fourteen gates: Landau round trip, exact telescoping
     conservation, and the eta sector with u^eta != 0."""
-    torch.set_default_dtype(torch.float64)
+    torch.set_default_dtype(torch.float64)   # restored by _restore_default_dtype
     dev, dt = torch.device("cpu"), torch.float64
     fn = {"recovery": fv.test_recovery_roundtrip,
           "telescoping": fv.test_telescoping,
