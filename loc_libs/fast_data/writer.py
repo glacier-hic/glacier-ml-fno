@@ -145,8 +145,15 @@ class FnoH5Writer:
             a[k] = v
 
         ce = max(1, int(chunk_events))
+        # The tau axis is left extendible so files from separate jobs can be reconciled
+        # to a common choose_ntau afterwards, in place, without a rewrite (see
+        # X-SCAPE js-contrib PyJetscape `python -m jetscape.repad_h5`).  Growing it costs
+        # nothing: the added region is unallocated chunks that read back as the fill
+        # value, exactly 0.0, which is what live_tau_lengths requires.  The event axis
+        # stays fixed -- this writer pre-allocates it on purpose.
         self.arr = self.f.create_dataset(
             "arr", (self.nevents, 4, nx, ny, nz, T), dtype=np.float32,
+            maxshape=(self.nevents, 4, nx, ny, nz, None),
             chunks=(ce, 4, nx, ny, nz, T), compression=compression)
         self.f.create_dataset("ntau_freezeout", (self.nevents,), dtype=np.int32)
         self.f.create_dataset("tau_freezeout", (self.nevents,), dtype=np.float32)
@@ -158,8 +165,10 @@ class FnoH5Writer:
             if source_compression == "gzip":
                 kw.update(compression_opts=4, shuffle=True)
             self.S = g.create_dataset("S", (self.nevents, 4, nx, ny, nz, T), dtype=np.float32,
+                                      maxshape=(self.nevents, 4, nx, ny, nz, None),
                                       chunks=(ce, 4, nx, ny, nz, T), **kw)
-            g.create_dataset("P_cart", (self.nevents, T, 4), dtype=np.float64)
+            g.create_dataset("P_cart", (self.nevents, T, 4), dtype=np.float64,
+                             maxshape=(self.nevents, None, 4), chunks=(1, T, 4))
             g.attrs["convention"] = SOURCE_CONVENTION
             g.attrs["units"] = SOURCE_UNITS
             g.attrs["channels"] = ["S_tau", "S_x", "S_y", "S_eta"]
