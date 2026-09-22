@@ -58,13 +58,8 @@ class EventBrowser:
                     # one chunk is one event; 1009 slots is prime, as HDF5 wants
                     kw = dict(rdcc_nbytes=int(nb * 1.15), rdcc_nslots=1009)
         self.cache_bytes = int(kw.get("rdcc_nbytes", 0))
-        self._f = h5py.File(self.path, "r", **kw)
-        # Hold the dataset handles open.  HDF5 keeps the chunk cache on the dataset, so
-        # `self._f["arr"][...]` -- which opens and drops a handle per call -- throws the cache
-        # away every time and re-decompresses the whole 234 MB chunk: 110 ms a frame instead
-        # of 1.6.  This one line is the difference between browsing and waiting.
-        self._arr = self._f["arr"]
-        self._S = self._f["source/S"] if "source/S" in self._f else None
+        self._kw = kw
+        self._open()
         a = dict(self._f.attrs)
         self.attrs = a
         self.nevents = int(self._f["arr"].shape[0])
@@ -77,6 +72,49 @@ class EventBrowser:
         self.ntau_fo = self._f["ntau_freezeout"][:]
         self.tau_fo = self._f["tau_freezeout"][:]
         self.has_source = bool(a.get("has_source", False)) and "source/S" in self._f
+
+    # ------------------------------------------------------------------ the file handle
+    def _open(self):
+        import h5py
+
+        self._file = h5py.File(self.path, "r", **self._kw)
+        # Hold the dataset handles open.  HDF5 keeps the chunk cache on the dataset, so
+        # `self._f["arr"][...]` -- which opens and drops a handle per call -- throws the cache
+        # away every time and re-decompresses the whole 234 MB chunk: 110 ms a frame instead
+        # of 1.6.  These two lines are the difference between browsing and waiting.
+        self._arr_ds = self._file["arr"]
+        self._S_ds = self._file["source/S"] if "source/S" in self._file else None
+
+    def _ensure_open(self):
+        """Reopen the file if it was closed under us.
+
+        The notebook closes the browser in its last cell, but the sliders of the earlier cells
+        stay live: the next one moved fires a read against a closed file, and h5py answers from
+        inside the widget callback with
+
+            OSError: Can't synchronously read data (identifier is not of specified type)
+
+        -- an error about identifiers, raised in a cell that has nothing to do with closing,
+        with no traceback line pointing at the `close()` that caused it.  Reopening costs one
+        `H5Fopen` and is invisible; the alternative is that message.
+        """
+        if not self._file.id.valid:
+            self._open()
+
+    @property
+    def _f(self):
+        self._ensure_open()
+        return self._file
+
+    @property
+    def _arr(self):
+        self._ensure_open()
+        return self._arr_ds
+
+    @property
+    def _S(self):
+        self._ensure_open()
+        return self._S_ds
 
     # ------------------------------------------------------------------ data access
     def frame(self, event, itau, channel=None):
@@ -131,7 +169,8 @@ class EventBrowser:
         return "\n".join(lines)
 
     def close(self):
-        self._f.close()
+        """Release the handle.  A later read reopens it -- see `_ensure_open`."""
+        self._file.close()
 
     def __enter__(self):
         return self
