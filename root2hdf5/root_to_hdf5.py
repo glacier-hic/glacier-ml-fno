@@ -70,14 +70,6 @@ _THIS_DIR  = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _REPO_ROOT)
 sys.path.insert(0, _THIS_DIR)
 
-# TParameter scalar keys used by MUSIC / production format
-_PROD_SCALAR_KEYS = [
-    "nx", "ny", "neta", "nFeatures",
-    "x_min", "y_min", "eta_min",
-    "dx", "dy", "deta",
-    "tau_min", "tau_min_MUSIC", "dtau",
-]
-
 
 # ---------------------------------------------------------------------------
 # File discovery
@@ -148,7 +140,11 @@ def _read_file_meta(root_path: str, mode: str) -> tuple[dict, np.ndarray, np.nda
             ntau_arr = f["events"]["ntau"].array(library="np")
             tau_fo   = f["events"]["tau_freezeout"].array(library="np")
         else:
-            grid = {k: f[k].member("fVal") for k in _PROD_SCALAR_KEYS if k in f}
+            # read_grid_params owns the TParameter key list and repairs the
+            # native-mode FastRootBulkWriter files whose x_min/dx/y_min/dy/
+            # eta_min/deta are the unused user grid (all 0).
+            from loc_libs.read_3d_hdf5 import read_grid_params
+            grid = read_grid_params(f)
             ntau_arr = ak.to_numpy(f["t"]["ntau_freezeout"].array(library="ak"))
             tau_fo   = ak.to_numpy(f["t"]["tau_freezeout"].array(library="ak"))
 

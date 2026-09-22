@@ -4,6 +4,11 @@ import uproot  as up
 import awkward as ak
 import numpy as np
 
+try:                              # imported as a package (loc_libs.read_3d_root)
+    from .read_3d_hdf5 import read_grid_params
+except ImportError:               # imported flat (loc_libs/ on sys.path)
+    from read_3d_hdf5 import read_grid_params
+
 def read_3d_data(file_path, nevents=-1, choose_ntau=None, local_rank=None,
                  storage_options=None, verbose=False):
     ''' read events from a 3d root file; file_path may be a single path or a list of paths
@@ -32,22 +37,11 @@ def read_3d_data(file_path, nevents=-1, choose_ntau=None, local_rank=None,
 
     # Scalar metadata is read from the first file (assumed consistent across files)
     file0 = up.open(file_paths[0], **open_kwargs)
-    dat = {
-        'nFeatures' : file0['nFeatures'].member('fVal'),
-        'nx' : file0['nx'].member('fVal'),
-        'ny' : file0['ny'].member('fVal'),
-        'neta' : file0['neta'].member('fVal'),
-        'x_min' : file0['x_min'].member('fVal'),
-        'y_min' : file0['y_min'].member('fVal'),
-        'eta_min' : file0['eta_min'].member('fVal'),
-        'dx' : file0['dx'].member('fVal'),
-        'dy' : file0['dy'].member('fVal'),
-        'deta' : file0['deta'].member('fVal'),
-        'tau_min' : file0['tau_min'].member('fVal'),
-        'tau_min_MUSIC' : file0['tau_min_MUSIC'].member('fVal'),
-        'dtau' : file0['dtau'].member('fVal'),
-        'ntau' : file0['ntau'].member('fVal'), # if variable length, then is 0
-    }
+    # read_grid_params owns the TParameter key list and repairs the native-mode
+    # FastRootBulkWriter files whose x_min/dx, y_min/dy and eta_min/deta hold the
+    # unused user grid (all 0 in the shipped XML).  'ntau' is not in that set.
+    dat = read_grid_params(file0)
+    dat['ntau'] = file0['ntau'].member('fVal')  # if variable length, then is 0
 
     if verbose:
         current, peak = tracemalloc.get_traced_memory()

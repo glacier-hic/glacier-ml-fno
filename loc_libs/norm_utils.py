@@ -193,7 +193,7 @@ class Normalizer:
             out, _   = NormFn3d.etau75_eta_shape_3d(data, self.tau_min, self.dtau, shape_ref=self.ref)
             return out
         if self.name == 'cosh_etau75_3d':
-            self._require_eta_params()
+            self._require_eta_params(data)
             return NormFn3d.cosh_etau75_3d(
                 data, self.tau_min, self.dtau, self.eta_min, self.deta, self.alpha)
         raise AssertionError('unreachable')
@@ -227,7 +227,7 @@ class Normalizer:
             self._require_ref()
             out, _ = NormFn3d.etau75_eta_shape_3d(data, self.tau_min, self.dtau, shape_ref=self.ref)
         elif self.name == 'cosh_etau75_3d':
-            self._require_eta_params()
+            self._require_eta_params(data)
             out = NormFn3d.cosh_etau75_3d(
                 data, self.tau_min, self.dtau, self.eta_min, self.deta, self.alpha)
         else:
@@ -251,7 +251,7 @@ class Normalizer:
             self._require_ref()
             out = NormFn3d.inv_etau75_eta_shape_3d(data, self.ref, self.tau_min, self.dtau)
         elif self.name == 'cosh_etau75_3d':
-            self._require_eta_params()
+            self._require_eta_params(data)
             out = NormFn3d.inv_cosh_etau75_3d(
                 data, self.tau_min, self.dtau, self.eta_min, self.deta, self.alpha)
         else:
@@ -305,10 +305,25 @@ class Normalizer:
                 "Call fit_transform() on training data first, or load() a saved normalizer."
             )
 
-    def _require_eta_params(self):
+    def _require_eta_params(self, data=None):
         if self.eta_min is None or self.deta is None:
             raise RuntimeError(
                 f"Normalizer '{self.name}' requires eta_min and deta in grid_params."
+            )
+        # A single eta slice has no spacing to speak of, so deta == 0 is fine there.
+        n_eta = None if data is None else data.shape[4]
+        if self.deta == 0.0 and (n_eta is None or n_eta > 1):
+            # eta = arange(n_eta)*0 + eta_min collapses to a constant, so
+            # cosh(eta)**alpha is a constant and the correction quietly does
+            # nothing -- the transform degrades to plain etau75_3d.  That is the
+            # signature of an h5 converted from a native-mode FastRootBulkWriter
+            # file before read_3d_hdf5.read_grid_params learned the *_MUSIC
+            # fallback; fail loudly rather than train on a silent no-op.
+            raise RuntimeError(
+                f"Normalizer '{self.name}' got deta=0, which makes the cosh(eta) "
+                "correction a no-op. The source file's eta grid is missing -- "
+                "reconvert it (see read_3d_hdf5.apply_music_grid_fallback) or pass "
+                "the real deta/eta_min in grid_params."
             )
 
     def __repr__(self):

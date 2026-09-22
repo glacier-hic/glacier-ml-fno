@@ -45,6 +45,82 @@ _SCALAR_KEYS = [
     'tau_min', 'tau_min_MUSIC', 'dtau',
 ]
 
+# Per-axis (spacing, origin, count) key triples and their MUSIC-native mirrors.
+# Note the capitalised X/Y in the mirror names -- that is what the C++ writes.
+_MUSIC_AXIS_MIRRORS = (
+    (('dx',   'x_min',   'nx'),   ('dX_MUSIC',   'X_min_MUSIC',   'nX_MUSIC')),
+    (('dy',   'y_min',   'ny'),   ('dY_MUSIC',   'Y_min_MUSIC',   'nY_MUSIC')),
+    (('deta', 'eta_min', 'neta'), ('deta_MUSIC', 'eta_min_MUSIC', 'neta_MUSIC')),
+)
+
+_MUSIC_MIRROR_KEYS = [k for _triple, mirror in _MUSIC_AXIS_MIRRORS for k in mirror]
+
+
+def apply_music_grid_fallback(raw, verbose=True):
+    '''Return the `_SCALAR_KEYS` subset of `raw`, repaired if it came from a
+    native-mode FastRootBulkWriter file.
+
+    X-SCAPE's FastRootBulkWriter has two grid modes.  In "grid" mode it fills any
+    user grid parameter the XML left at 0 with MUSIC's own value before writing the
+    TParameters (FastRootBulkWriter.cc, fill_grid).  In "native" mode -- which is
+    the default, and which config/jetscape_main.xml ships with every spatial entry
+    set to 0 -- it does not: the data IS on MUSIC's grid, but x_min/dx, y_min/dy and
+    eta_min/deta keep the unused XML values and the real grid is written only under
+    the `*_MUSIC` mirrors.  Copying the raw keys then gives dx == deta == 0, which
+    does not raise anywhere downstream -- it silently flattens `cosh_etau75_3d`
+    (cosh(0) == 1, so it degrades to plain `etau75_3d`) and the downsample
+    coordinate bookkeeping (0 * factor == 0).
+
+    So, per axis: when the spacing is 0 and the mirror is usable, take the spacing
+    *and* the origin from the mirror.  The spacing is what we test because a zero
+    spacing is never legitimate, whereas an origin of 0 can be.
+
+    `tau_min` and `dtau` are deliberately NOT repaired.  fill_native does set those
+    two from MUSIC (as eff_tau_min / eff_dtau), and `dtau` is `g.dtau * tau_stride`
+    -- the step of the data as actually written -- whereas `dtau_MUSIC` is the
+    unthinned MUSIC step, which is wrong whenever tau_stride > 1.  For tau the plain
+    key is the correct one and the mirror is the trap.
+    '''
+    out = {k: raw[k] for k in _SCALAR_KEYS if k in raw}
+    repaired = []
+
+    for (d_key, min_key, n_key), (d_mir, min_mir, n_mir) in _MUSIC_AXIS_MIRRORS:
+        if d_key not in out or float(out[d_key]) != 0.0:
+            continue                     # grid mode, or nothing claimed for this axis
+        if d_mir not in raw or float(raw[d_mir]) == 0.0:
+            print(f"  [warn] {d_key} is 0 and there is no usable {d_mir}; "
+                  f"{min_key}/{d_key} will be unusable downstream")
+            continue
+        if n_key in out and n_mir in raw and int(out[n_key]) != int(raw[n_mir]):
+            # Not a native-mode dump after all -- the data is on some other grid and
+            # MUSIC's spacing would be the wrong answer.  Leave it visibly broken.
+            print(f"  [warn] {d_key} is 0 but {n_key}={int(out[n_key])} != "
+                  f"{n_mir}={int(raw[n_mir])}; not on MUSIC's grid, leaving it alone")
+            continue
+        out[d_key] = raw[d_mir]
+        fixed = [f"{d_key}={out[d_key]}"]
+        if min_mir in raw:
+            out[min_key] = raw[min_mir]
+            fixed.append(f"{min_key}={out[min_key]}")
+        repaired.append(", ".join(fixed))
+
+    if repaired and verbose:
+        print("  [grid] native-mode file: took the spatial grid from the *_MUSIC "
+              "parameters (" + "; ".join(repaired) + ")")
+
+    return out
+
+
+def read_grid_params(file, verbose=True):
+    '''Read the scalar grid TParameters from an open uproot file.
+
+    Native-mode safe -- see apply_music_grid_fallback().  `file` is anything that
+    supports `k in file` and `file[k].member('fVal')`.
+    '''
+    raw = {k: file[k].member('fVal')
+           for k in list(_SCALAR_KEYS) + _MUSIC_MIRROR_KEYS if k in file}
+    return apply_music_grid_fallback(raw, verbose=verbose)
+
 
 # see also: https://github.com/dev-geof/root2hdf5
 
@@ -77,7 +153,7 @@ def convert_root_to_hdf5(root_file_path, hdf5_file_path,
     file = up.open(root_file_path, **open_kwargs)
 
     # --- read scalar grid parameters ---
-    dat = {k: file[k].member('fVal') for k in _SCALAR_KEYS if k in file}
+    dat = read_grid_params(file)
     nx        = int(dat['nx'])
     ny        = int(dat['ny'])
     neta      = int(dat['neta'])
