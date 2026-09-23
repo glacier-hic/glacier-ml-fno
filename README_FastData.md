@@ -51,6 +51,8 @@ They are **not the same physics**, though — see [Differences from the MUSIC da
 | `config_AuAu200_jet.yaml` | Au+Au 200 GeV | 65x65x33 x 105 | + a back-to-back parton pair |
 | `config_AuAu200_central.yaml` | Au+Au 200 GeV, b = 0 | 65x65x33 x 105 | the no-jet reference leg |
 | `config_AuAu200_central_jet.yaml` | Au+Au 200 GeV, b = 0 | 65x65x33 x 105 | + a jet crossing the fireball; the Mach-cone pair |
+| `config_AuAu200_tune_0_10.yaml` | Au+Au 200 GeV, 0-10% | 65x65x33 x 145 | tuned to 3D MC-Glauber + MUSIC (τ₀ 0.5, `target_T` 0.418, η/s 0.08, ζ/s 0.12); the no-jet reference |
+| `config_AuAu200_tune_0_10_jet.yaml` | Au+Au 200 GeV, 0-10% | 65x65x33 x 145 | + the same jet; the wake pair on the tuned medium |
 
 The Au+Au defaults were measured rather than assumed:
 
@@ -346,8 +348,8 @@ never mixed by accident:
 - **Shorter lifetimes.** With the conformal EoS these events live 4–12 frames against MUSIC's
   15–36; with hotQCD, 12–21. The gap is dominated by the **equation of state**, not by the
   missing viscosity — worth knowing before blaming the transport.
-- **Ideal by default.** Israel–Stewart shear is available and validated; bulk is not. What that
-  means, with numbers, is the next section.
+- **Ideal by default.** Israel–Stewart shear is available and validated; bulk runs (with
+  `transport.Pi_p_bounds`) but is not validated. What that means, with numbers, is the next section.
 - **Normalisation is a choice.** `config_dAu.yaml` calibrates to `target_T = 0.20`, which
   reproduces MUSIC's peak energy density (per-event `e_max` mean 6.0 / median 5.7 GeV/fm³ against
   6.9 / 5.7). Change it and the energy scale moves.
@@ -455,8 +457,23 @@ re-measured rather than believed — `--no-guards`, `--ideal`, `--rmask`, `--pi-
 
 ### Not established — and why this is not MUSIC
 
-- **Bulk viscosity has never been exercised.** Π ≡ 0 at the default `zeta_over_s = 0`; the freeze
-  and bound that guard it have never executed against a nonzero value.
+- **Bulk viscosity runs, but it is not validated.** Π ≡ 0 at the default `zeta_over_s = 0`.
+  The first nonzero use was 0–10% Au+Au (the tune in `config_AuAu200_tune_0_10*`, ζ/s = 0.12).
+  Without a bound on Π/p, it diverges at τ = 5–6 fm/c, while the fireball is still hot:
+  - within a couple of events at ζ/s = 0.04;
+  - about 1 event in 30 at 0.12.
+
+  The mechanism: a corona cell frozen below `pi_e_min` keeps its Π while its p falls, so Π/p runs
+  to −6 and p + Π < 0. The `pi_rho_max·(e+p)` bound does not catch it, because near T_c
+  e + p is 4–7·p. `transport.Pi_p_bounds` (default [−0.9, 0.3], the range the primitive recovery
+  is validated for) now holds Π/p after every step.
+
+  **It is a regulator, not only a guard.** At ζ/s = 0.12 the early near-T_c bulk overshoots it
+  (unbounded Π/p down to −1.1 for τ < 3 fm/c). The bound trims 20–30% of the cells at
+  e = 0.24–1 GeV/fm³ and 2% above that; later it acts almost only on the corona. The effect on
+  the medium is small: at η = 0, removing it changes the total energy by +0.1% and the
+  e-weighted ⟨v_T⟩ by +0.04%. It is inert at ζ = 0, bit for bit. Bulk still has no analytic
+  benchmark, as shear has with Gubser.
 - **The second-order couplings `tau_pipi`, `phi_7`, `lambda_piPi`, `lambda_Pipi` are omitted.**
   The Gubser comparison is like for like only because the reference omits them too. MUSIC can
   include them.
