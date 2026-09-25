@@ -936,6 +936,7 @@ source.  Weight transfer from trained PyTorch checkpoints is supported via `load
 FNO4d/
 ├── README_train.md              # training scripts — parameters, data format, outputs
 ├── README_train_gcs.md          # GCS training — cloud data, streaming vs download, IAM setup
+├── README_h5_data.md            # HDF5 training data — single vs pair files, h5_key/unique_bg, repad, zero padding
 ├── README_eval.md               # evaluation / inference scripts — UI controls, outputs, examples
 ├── README_eval_metric.md        # ModelEval metric suite — math, diagnostics, API reference
 ├── README_mlx.md                # MLX port overview — setup, differences from PyTorch stack
@@ -972,6 +973,8 @@ FNO4d/
 ├── loc_libs/                    # local helper library (data I/O, normalisation, utilities)
 │   ├── read_3d_root.py          # read events from ROOT files (local or cloud)
 │   ├── read_3d_hdf5.py          # ROOT → HDF5 conversion + streaming reads
+│   ├── repad_h5.py              # give HDF5 files a common choose_ntau (README_h5_data.md)
+│   ├── h5_inspect.py            # inspect an HDF5 file: formats, grid, freeze-out, stats
 │   ├── root_pytorch_loader.py   # IterableDataset for large ROOT files
 │   ├── fluid_datasets.py        # in-memory PyTorch Dataset classes
 │   ├── training_utils.py        # RunLog and shared training helpers

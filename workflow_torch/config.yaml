@@ -27,6 +27,11 @@ input_files:              # all the same type; concatenated in order
 
 nevents_in:  10           # events to use (-1 = all across all files)
 start_event:  0           # [HDF5] first global event index
+# h5_key: arr             # [HDF5] evolution to train on. Pair files (FastHydro /
+                          #   PyJetscape PairH5Writer): arr = jet leg (bkg + deposition),
+                          #   arr_bg = background leg (pure hydro)
+# unique_bg: null         # [HDF5] drop events that reuse an earlier background
+                          #   (diag/bg_id); null = on for arr_bg, off for arr
 lazy: true                # true = MultiH5Array, read per-batch (low RAM)
 
 # --- GCS [download] --------------------------------------------------------

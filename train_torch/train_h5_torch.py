@@ -102,6 +102,8 @@ hdf5_files      = cfg['hdf5_files']
 lazy            = cfg.get('lazy', True)
 nevents_in      = cfg.get('nevents_in', -1)
 start_event     = cfg.get('start_event', 0)
+h5_key          = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' (pair files)
+unique_bg       = cfg.get('unique_bg', None)   # [HDF5] drop reused backgrounds; None = on for arr_bg
 
 # GCS download params (ignored when data_source == 'local')
 local_data_dir  = cfg.get('local_data_dir', './data')
@@ -215,6 +217,8 @@ dat = read_3d_data_hdf5(
     start_event=start_event,
     lazy=lazy,
     verbose=True,
+    key=h5_key,
+    unique_bg=unique_bg,
 )
 
 log('Grid parameters:')

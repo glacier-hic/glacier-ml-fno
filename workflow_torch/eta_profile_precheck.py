@@ -89,6 +89,8 @@ input_dir   = cfg.get('input_dir', '../data')
 input_files = cfg.get('input_files', [])
 nevents_in  = cfg.get('nevents_in', -1)
 start_event = cfg.get('start_event', 0)
+h5_key      = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' (pair files)
+unique_bg   = cfg.get('unique_bg', None)   # [HDF5] drop reused backgrounds; None = on for arr_bg
 train_ratio = cfg.get('train_ratio', 0.8)
 xyslice     = _slice(cfg.get('xyslice',  [None, -1]))
 etaslice    = _slice(cfg.get('etaslice', [None, None]))
@@ -112,7 +114,8 @@ for p in source_paths:
 # ---------------------------------------------------------------------------
 t0 = perf_counter()
 source, grid_params = build_source(source_paths, lazy=True, start_event=start_event,
-                                   nevents=nevents_in, verbose=True)
+                                   nevents=nevents_in, verbose=True,
+                                   h5_key=h5_key, unique_bg=unique_bg)
 dkw = parse_downsample_cfg(downsample_cfg)
 if dkw:
     source = DownsampledArrayView(source, **dkw)

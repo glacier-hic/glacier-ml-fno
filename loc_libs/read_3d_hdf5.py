@@ -258,9 +258,80 @@ def convert_root_to_hdf5(root_file_path, hdf5_file_path,
 
 
 # ---------------------------------------------------------------------------
+# Choosing the evolution dataset (pair files)
+# ---------------------------------------------------------------------------
+# A background/jet pair file (FastHydro PairedH5Writer, js-contrib PyJetscape
+# PairH5Writer) holds two evolutions in one file:
+#
+#   arr     -- the jet leg: background IC + the jet's energy deposition
+#   arr_bg  -- the background leg: same IC, no jet (pure bulk hydro)
+#
+# each with its own freeze-out vectors, ntau_freezeout{suffix} and
+# tau_freezeout{suffix}.  `key` selects which evolution is read.
+#
+# With X-SCAPE's setReuseHydro, N jet events share one background, so arr_bg
+# holds each background N times.  PyJetscape records diag/bg_id = the (file-
+# local) index of the first event that used that background; `unique_bg`
+# keeps only those events, so a background is trained on once and cannot
+# appear on both sides of a train/val split.
+
+DEFAULT_KEY = 'arr'
+
+
+def freezeout_names(key):
+    '''-> (ntau_freezeout name, tau_freezeout name) belonging to evolution `key`.
+
+    'arr' -> ('ntau_freezeout', 'tau_freezeout'); 'arr_bg' -> (..._bg, ..._bg);
+    any other key K -> ('ntau_freezeout_K', 'tau_freezeout_K').
+    '''
+    if key == 'arr':
+        suffix = ''
+    elif key.startswith('arr_'):
+        suffix = key[3:]
+    else:
+        suffix = '_' + key
+    return f'ntau_freezeout{suffix}', f'tau_freezeout{suffix}'
+
+
+def unique_bg_indices(hf, n):
+    '''File-local indices of the events that own their background, or None.
+
+    None means "keep all": the file has no diag/bg_id (every fast_data /
+    FastHydro file and every PyJetscape file without hydro reuse).  An event
+    whose bg_id is NaN (diag never written for it) is kept.
+    '''
+    if 'diag' not in hf or 'bg_id' not in hf['diag']:
+        return None
+    bg = np.asarray(hf['diag']['bg_id'][:n], dtype=np.float64)
+    if bg.shape[0] < n:          # diag shorter than arr: missing -> NaN -> keep
+        bg = np.concatenate([bg, np.full(n - bg.shape[0], np.nan)])
+    idx = np.arange(n)
+    keep = np.isnan(bg) | (bg == idx)
+    return idx[keep]
+
+
+def _contiguous_runs(idx):
+    '''Split a sorted int array into [(lo, hi), ...] half-open contiguous runs.'''
+    if len(idx) == 0:
+        return []
+    breaks = np.flatnonzero(np.diff(idx) != 1) + 1
+    starts = np.concatenate([[0], breaks])
+    stops  = np.concatenate([breaks, [len(idx)]])
+    return [(int(idx[a]), int(idx[b - 1]) + 1) for a, b in zip(starts, stops)]
+
+
+_REPAD_HINT = ("  The files have different tau extents; grow them to one with "
+               "`python loc_libs/repad_h5.py FILES...` (repad_h5.repad_to), which "
+               "resizes arr, arr_bg and source/* together without moving data.")
+
+
+def _mismatch(k, p0, v0, p, v):
+    msg = f"Dimension mismatch for '{k}': {p0} has {v0}, {p} has {v}"
+    return ValueError(msg + ('.' + _REPAD_HINT if k == 'choose_ntau' else ''))
+
 
 class MultiH5Array:
-    '''Lazy concatenated view over the "arr" dataset across multiple HDF5 files.
+    '''Lazy concatenated view over one evolution dataset across multiple HDF5 files.
 
     No data is read from disk until the object is indexed.  Supports the
     numpy array protocol (shape, dtype, __len__, __getitem__, __array__) so
@@ -274,41 +345,66 @@ class MultiH5Array:
         full  = mha.load()      # materialises everything
         arr   = np.asarray(mha) # same as load()
 
+        bg = MultiH5Array(pair_files, key='arr_bg', unique_bg=True)
+
     Parameters
     ----------
     file_paths   : list[str] – ordered list of .h5 files
     global_start : int       – first global event index exposed (default 0)
     global_stop  : int|None  – one-past-last global event index (None = all)
+    key          : str       – evolution dataset to read: 'arr' (default) or,
+                               in a pair file, 'arr_bg' (the background leg).
+    unique_bg    : bool      – keep only the events that own their background
+                               (diag/bg_id == event index); files without
+                               diag/bg_id are kept whole.  Global indices,
+                               global_start and global_stop then count the
+                               kept events only.
     '''
 
     # grid-parameter attrs that must agree across files
     _DIM_KEYS = ('nFeatures', 'nx', 'ny', 'neta', 'choose_ntau')
 
-    def __init__(self, file_paths, global_start=0, global_stop=None):
+    def __init__(self, file_paths, global_start=0, global_stop=None, *,
+                 key=DEFAULT_KEY, unique_bg=False):
         try:
             import h5py as _h5py
         except ImportError:
             raise ImportError("h5py is required: pip install h5py")
         self._h5py = _h5py
         self._paths = list(file_paths)
+        self.key = str(key)
+        self.unique_bg = bool(unique_bg)
 
         # read shape / dtype from first file; validate rest
         with _h5py.File(self._paths[0], 'r') as f:
-            self._dtype      = f['arr'].dtype
-            self._item_shape = f['arr'].shape[1:]  # (nFeatures, nx, ny, neta, ntau)
+            if self.key not in f:
+                raise KeyError(f"{self._paths[0]} has no dataset '{self.key}'")
+            self._dtype      = f[self.key].dtype
+            self._item_shape = f[self.key].shape[1:]  # (nFeatures, nx, ny, neta, ntau)
             ref_dims = {k: f.attrs[k] for k in self._DIM_KEYS if k in f.attrs}
 
         lengths = []
+        # per file: sorted file-local event indices exposed, or None = all of them
+        self._select = []
         for p in self._paths:
             with _h5py.File(p, 'r') as f:
                 # dimension check
                 for k, ref in ref_dims.items():
                     if k in f.attrs and f.attrs[k] != ref:
-                        raise ValueError(
-                            f"Dimension mismatch for '{k}': "
-                            f"{self._paths[0]} has {ref}, {p} has {f.attrs[k]}"
-                        )
-                lengths.append(f['arr'].shape[0])
+                        raise _mismatch(k, self._paths[0], ref, p, f.attrs[k])
+                if self.key not in f:
+                    raise KeyError(f"{p} has no dataset '{self.key}'")
+                shp = f[self.key].shape[1:]
+                if shp != self._item_shape:
+                    tau_only = shp[:-1] == self._item_shape[:-1]
+                    raise ValueError(
+                        f"Shape mismatch for '{self.key}': {self._paths[0]} has "
+                        f"{self._item_shape}, {p} has {shp}"
+                        + ('.' + _REPAD_HINT if tau_only else ''))
+                n = f[self.key].shape[0]
+                sel = unique_bg_indices(f, n) if self.unique_bg else None
+                self._select.append(sel)
+                lengths.append(n if sel is None else len(sel))
 
         self._cumlen   = np.concatenate([[0], np.cumsum(lengths)]).astype(np.int64)
         self._raw_total = int(self._cumlen[-1])
@@ -330,8 +426,10 @@ class MultiH5Array:
         return self._length
 
     def __repr__(self):
+        key = '' if self.key == DEFAULT_KEY else f", key='{self.key}'"
+        ubg = ', unique_bg' if self.unique_bg else ''
         return (f"MultiH5Array(files={len(self._paths)}, "
-                f"shape={self.shape}, dtype={self.dtype})")
+                f"shape={self.shape}, dtype={self.dtype}{key}{ubg})")
 
     def __array__(self, dtype=None, copy=None):  # noqa: ARG002
         out = self._read_global(self._offset, self._offset + self._length)
@@ -342,6 +440,18 @@ class MultiH5Array:
     def load(self):
         '''Materialise the entire view into one contiguous ndarray.'''
         return self._read_global(self._offset, self._offset + self._length)
+
+    def source_events(self):
+        '''-> list of (file_path, file-local event index), one per exposed event.
+
+        The provenance of every row of this view, e.g. to look up the droplets,
+        showers or diag entries of an event in a pair file.
+        '''
+        out = []
+        for g in range(self._offset, self._offset + self._length):
+            fi = self._file_for_global(g)
+            out.append((self._paths[fi], self._local(fi, g - int(self._cumlen[fi]))))
+        return out
 
     # ------------------------------------------------------------------ indexing
 
@@ -395,8 +505,8 @@ class MultiH5Array:
                 raise IndexError(f"index {idx} out of bounds for axis 0 with size {self._length}")
             g  = self._offset + int(idx)
             fi = self._file_for_global(g)
-            li = g - int(self._cumlen[fi])
-            return self._open(fi)['arr'][li]
+            li = self._local(fi, g - int(self._cumlen[fi]))
+            return self._open(fi)[self.key][li]
 
         elif isinstance(idx, slice):
             start, stop, step = idx.indices(self._length)
@@ -416,6 +526,20 @@ class MultiH5Array:
         fi = int(np.searchsorted(self._cumlen[1:], gi, side='right'))
         return min(fi, len(self._paths) - 1)
 
+    def _local(self, fi, k):
+        '''The k-th exposed event of file fi -> its file-local event index.'''
+        sel = self._select[fi]
+        return int(k) if sel is None else int(sel[k])
+
+    def _read_file(self, fi, lo, hi):
+        '''Exposed events [lo, hi) of file fi, as a list of ndarray pieces.'''
+        ds  = self._open(fi)[self.key]
+        sel = self._select[fi]
+        if sel is None:
+            return [ds[lo:hi]]
+        # dropped events split the range; read each contiguous run in one go
+        return [ds[a:b] for a, b in _contiguous_runs(sel[lo:hi])]
+
     def _read_global(self, g_start, g_stop):
         '''Read global event range [g_start, g_stop) from the file set.'''
         if g_start >= g_stop:
@@ -428,7 +552,7 @@ class MultiH5Array:
             hi = min(g_stop,  fstop)  - fstart
             if lo >= hi:
                 continue
-            pieces.append(self._open(fi)['arr'][lo:hi])
+            pieces.extend(self._read_file(fi, lo, hi))
         if not pieces:
             return np.empty((0,) + self._item_shape, dtype=self._dtype)
         return np.concatenate(pieces, axis=0) if len(pieces) > 1 else pieces[0].copy()
@@ -437,7 +561,7 @@ class MultiH5Array:
 # ---------------------------------------------------------------------------
 
 def read_3d_data_hdf5(hdf5_file_path, nevents=-1, start_event=0,
-                      verbose=False, lazy=True):
+                      verbose=False, lazy=True, *, key=DEFAULT_KEY, unique_bg=None):
     '''Load data from one or more pre-converted HDF5 files.
 
     When a list of files is supplied every file is treated as a contiguous
@@ -456,6 +580,19 @@ def read_3d_data_hdf5(hdf5_file_path, nevents=-1, start_event=0,
                                     Ideal for training loops (one batch at a time).
                             False → dat['arr'] is a numpy ndarray loaded immediately.
     verbose        : bool – print memory diagnostics.
+    key            : str  – evolution dataset to read.  'arr' (default) is the
+                            only one in a plain file; in a background/jet pair
+                            file 'arr' is the jet leg (background + deposition)
+                            and 'arr_bg' the background leg (pure hydro).  The
+                            matching ntau_freezeout{_bg} / tau_freezeout{_bg}
+                            are returned.  Whatever the key, the data is
+                            returned under dat['arr'].
+    unique_bg      : bool|None – drop events whose background was reused from
+                            an earlier event (diag/bg_id != event index), so
+                            each background appears once.  None (default) =
+                            on for key='arr_bg', off otherwise.  Files without
+                            diag/bg_id are kept whole.  start_event / nevents
+                            count the kept events.
 
     Returns
     -------
@@ -464,12 +601,21 @@ def read_3d_data_hdf5(hdf5_file_path, nevents=-1, start_event=0,
                             shape (n_events, nFeatures, nx, ny, neta, ntau)
         'ntau_freezeout'  – 1D ndarray (always loaded eagerly; small)
         'tau_freezeout'   – 1D ndarray (always loaded eagerly; small)
+        'h5_key'          – the evolution dataset that was read
+        'unique_bg'       – whether reused backgrounds were dropped
+        'n_dropped_bg'    – how many events that removed (0 if off)
         plus scalar grid parameters as individual keys (from first file attrs)
     '''
     try:
         import h5py
     except ImportError:
         raise ImportError("h5py is required: pip install h5py")
+
+    key = str(key)
+    if unique_bg is None:
+        unique_bg = (key == 'arr_bg')
+    unique_bg = bool(unique_bg)
+    ntau_name, tau_name = freezeout_names(key)
 
     # ---- normalise input to a list ----------------------------------------
     if isinstance(hdf5_file_path, (str, os.PathLike)):
@@ -487,25 +633,43 @@ def read_3d_data_hdf5(hdf5_file_path, nevents=-1, start_event=0,
     _DIM_KEYS = ('nFeatures', 'nx', 'ny', 'neta', 'choose_ntau')
     all_attrs  = []
     per_file_nevents = []
+    per_file_select  = []     # sorted file-local indices kept, or None = all
+    n_dropped = 0
     for p in file_paths:
         with h5py.File(p, 'r') as hf:
+            if key not in hf:
+                have = [k for k in hf if isinstance(hf[k], h5py.Dataset) and hf[k].ndim == 6]
+                raise KeyError(f"{p} has no dataset '{key}' (evolutions here: {have})")
+            if ntau_name not in hf or tau_name not in hf:
+                raise KeyError(f"{p} has '{key}' but not its freeze-out vectors "
+                               f"'{ntau_name}' / '{tau_name}'")
             all_attrs.append(dict(hf.attrs))
-            per_file_nevents.append(int(hf.attrs['nevents']))
+            n = int(hf.attrs['nevents'])
+            if hf[key].shape[0] != n:
+                raise ValueError(f"{p}: attrs['nevents'] = {n} but '{key}' has "
+                                 f"{hf[key].shape[0]} events")
+            sel = unique_bg_indices(hf, n) if unique_bg else None
+            per_file_select.append(sel)
+            per_file_nevents.append(n if sel is None else len(sel))
+            n_dropped += 0 if sel is None else n - len(sel)
 
     if multi:
         ref = all_attrs[0]
         for attrs, p in zip(all_attrs[1:], file_paths[1:]):
             for k in _DIM_KEYS:
                 if k in ref and k in attrs and attrs[k] != ref[k]:
-                    raise ValueError(
-                        f"Dimension mismatch for '{k}': "
-                        f"{file_paths[0]} has {ref[k]}, {p} has {attrs[k]}"
-                    )
+                    raise _mismatch(k, file_paths[0], ref[k], p, attrs[k])
         print(f"Multi-file mode: {len(file_paths)} files, "
               f"total events = {sum(per_file_nevents)}")
+    if key != DEFAULT_KEY or unique_bg:
+        print(f"Evolution '{key}' (freeze-out: {ntau_name}, {tau_name}); "
+              f"unique_bg={unique_bg}, {n_dropped} reused-background events dropped")
 
     # merged attrs: scalar grid params from first file
     dat = dict(all_attrs[0])
+    dat['h5_key'] = key
+    dat['unique_bg'] = unique_bg
+    dat['n_dropped_bg'] = n_dropped
 
     # ---- compute global event range ---------------------------------------
     total_events = sum(per_file_nevents)
@@ -517,16 +681,23 @@ def read_3d_data_hdf5(hdf5_file_path, nevents=-1, start_event=0,
     tau_pieces  = []
     # iterate files, tracking cumulative offset to clip to [start_event, end_event)
     cum = 0
-    for p, nev in zip(file_paths, per_file_nevents):
+    for p, nev, sel in zip(file_paths, per_file_nevents, per_file_select):
         fstart, fstop = cum, cum + nev
         lo = max(start_event, fstart) - fstart
         hi = min(end_event,   fstop)  - fstart
         if lo < hi:
             with h5py.File(p, 'r') as hf:
-                ntau_pieces.append(hf['ntau_freezeout'][lo:hi])
-                tau_pieces.append(hf['tau_freezeout'][lo:hi])
+                if sel is None:
+                    ntau_pieces.append(hf[ntau_name][lo:hi])
+                    tau_pieces.append(hf[tau_name][lo:hi])
+                else:
+                    ntau_pieces.append(hf[ntau_name][:][sel[lo:hi]])
+                    tau_pieces.append(hf[tau_name][:][sel[lo:hi]])
         cum = fstop
 
+    if not ntau_pieces:
+        ntau_pieces = [np.empty(0, dtype=np.int32)]
+        tau_pieces  = [np.empty(0, dtype=np.float32)]
     dat['ntau_freezeout'] = (np.concatenate(ntau_pieces) if len(ntau_pieces) > 1
                              else ntau_pieces[0])
     dat['tau_freezeout']  = (np.concatenate(tau_pieces)  if len(tau_pieces) > 1
@@ -536,7 +707,8 @@ def read_3d_data_hdf5(hdf5_file_path, nevents=-1, start_event=0,
     if lazy:
         dat['arr'] = MultiH5Array(file_paths,
                                   global_start=start_event,
-                                  global_stop=end_event)
+                                  global_stop=end_event,
+                                  key=key, unique_bg=unique_bg)
         label = f"({file_paths[0]}{'…' if multi else ''})"
         print(f"Lazy MultiH5Array: {n_loaded} events {label}; "
               f"arr shape: {dat['arr'].shape}")
@@ -548,7 +720,8 @@ def read_3d_data_hdf5(hdf5_file_path, nevents=-1, start_event=0,
             print(f"[Memory] before HDF5 read  current={current/1024**3:.2f} GiB  "
                   f"peak={peak/1024**3:.2f} GiB")
 
-        mha = MultiH5Array(file_paths, global_start=start_event, global_stop=end_event)
+        mha = MultiH5Array(file_paths, global_start=start_event, global_stop=end_event,
+                           key=key, unique_bg=unique_bg)
         dat['arr'] = mha.load()
         del mha
 

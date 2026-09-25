@@ -128,6 +128,9 @@ checkpoint_type  = eval_cfg.get('checkpoint_type', 'best')
 checkpoint_epoch = int(eval_cfg.get('checkpoint_epoch', 10))
 use_train_split  = eval_cfg.get('use_train_split', True)
 nevents          = int(eval_cfg.get('nevents', -1))
+# the evolution the model was trained on, so the held-out split is the same events
+h5_key           = eval_cfg.get('h5_key', train_cfg.get('h5_key', 'arr'))
+unique_bg        = eval_cfg.get('unique_bg', train_cfg.get('unique_bg', None))
 # Default 0.3 GeV/fm^3, not 0.  Events are zero-padded past their own freeze-out,
 # so with no mask every RELATIVE metric divides by structural zero: measured
 # nRMSE ~ 700 and cRMSE_e0 ~ 1e11 on the step-0d baselines, against 0.448 and
@@ -195,7 +198,8 @@ else:  # gcs_download
 # build source, apply downsample, materialise the test split
 # ---------------------------------------------------------------------------
 source, grid_params = build_source(source_paths, lazy=True,
-                                   nevents=nevents, verbose=True)
+                                   nevents=nevents, verbose=True,
+                                   h5_key=h5_key, unique_bg=unique_bg)
 _dkw = parse_downsample_cfg(downsample_cfg)
 if _dkw:
     source      = DownsampledArrayView(source, **_dkw)

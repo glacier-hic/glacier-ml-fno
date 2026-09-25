@@ -38,6 +38,10 @@ hdf5_files:
 
 nevents_in:  10   # events to load (-1 = all across all files)
 start_event:  0   # first global event index
+# h5_key: arr     # evolution to train on; pair files: arr = jet leg (bkg + deposition),
+                 #   arr_bg = background leg (pure hydro)
+# unique_bg: null # drop events reusing an earlier background (diag/bg_id);
+                 #   null = on for arr_bg, off for arr
 
 # --- GCS authentication [download] -----------------------------------------
 gcs_key_file: ./fnotest-wayne-gcs.json   # service-account JSON key
