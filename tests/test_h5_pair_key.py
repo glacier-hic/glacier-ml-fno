@@ -149,3 +149,21 @@ def test_build_source_passthrough(tmp_path):
     _write_pair(p, 6, reuse=2)
     src, grid = build_source([str(p)], h5_key="arr_bg")
     assert len(src) == 3 and grid["dtau"] == pytest.approx(0.1)
+
+
+def test_tau_mismatch_points_to_repad(tmp_path):
+    p1, p2 = tmp_path / "a.h5", tmp_path / "b.h5"
+    _write_pair(p1, 2)
+    _write_pair(p2, 2)
+    with h5py.File(p2, "a") as f:                     # a second job whose events ran longer
+        for k in ("arr", "arr_bg"):
+            a = f[k][...]
+            del f[k]
+            f[k] = np.concatenate([a, np.zeros(a.shape[:-1] + (2,), a.dtype)], axis=-1)
+        f.attrs["choose_ntau"] = SHAPE[-1] + 2
+    with pytest.raises(ValueError, match="repad_h5"):
+        read_3d_data_hdf5([str(p1), str(p2)], key="arr_bg")
+    with h5py.File(p2, "a") as f:                     # attrs agree, shapes do not
+        f.attrs["choose_ntau"] = SHAPE[-1]
+    with pytest.raises(ValueError, match="repad_h5"):
+        MultiH5Array([str(p1), str(p2)], key="arr_bg")

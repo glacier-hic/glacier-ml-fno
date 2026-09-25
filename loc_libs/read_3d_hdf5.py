@@ -320,6 +320,16 @@ def _contiguous_runs(idx):
     return [(int(idx[a]), int(idx[b - 1]) + 1) for a, b in zip(starts, stops)]
 
 
+_REPAD_HINT = ("  The files have different tau extents; grow them to one with "
+               "`python -m jetscape.repad_h5 FILES...` (js-contrib PyJetscape), which "
+               "resizes arr, arr_bg and source/* together without moving data.")
+
+
+def _mismatch(k, p0, v0, p, v):
+    msg = f"Dimension mismatch for '{k}': {p0} has {v0}, {p} has {v}"
+    return ValueError(msg + ('.' + _REPAD_HINT if k == 'choose_ntau' else ''))
+
+
 class MultiH5Array:
     '''Lazy concatenated view over one evolution dataset across multiple HDF5 files.
 
@@ -381,16 +391,16 @@ class MultiH5Array:
                 # dimension check
                 for k, ref in ref_dims.items():
                     if k in f.attrs and f.attrs[k] != ref:
-                        raise ValueError(
-                            f"Dimension mismatch for '{k}': "
-                            f"{self._paths[0]} has {ref}, {p} has {f.attrs[k]}"
-                        )
+                        raise _mismatch(k, self._paths[0], ref, p, f.attrs[k])
                 if self.key not in f:
                     raise KeyError(f"{p} has no dataset '{self.key}'")
-                if f[self.key].shape[1:] != self._item_shape:
+                shp = f[self.key].shape[1:]
+                if shp != self._item_shape:
+                    tau_only = shp[:-1] == self._item_shape[:-1]
                     raise ValueError(
                         f"Shape mismatch for '{self.key}': {self._paths[0]} has "
-                        f"{self._item_shape}, {p} has {f[self.key].shape[1:]}")
+                        f"{self._item_shape}, {p} has {shp}"
+                        + ('.' + _REPAD_HINT if tau_only else ''))
                 n = f[self.key].shape[0]
                 sel = unique_bg_indices(f, n) if self.unique_bg else None
                 self._select.append(sel)
@@ -648,10 +658,7 @@ def read_3d_data_hdf5(hdf5_file_path, nevents=-1, start_event=0,
         for attrs, p in zip(all_attrs[1:], file_paths[1:]):
             for k in _DIM_KEYS:
                 if k in ref and k in attrs and attrs[k] != ref[k]:
-                    raise ValueError(
-                        f"Dimension mismatch for '{k}': "
-                        f"{file_paths[0]} has {ref[k]}, {p} has {attrs[k]}"
-                    )
+                    raise _mismatch(k, file_paths[0], ref[k], p, attrs[k])
         print(f"Multi-file mode: {len(file_paths)} files, "
               f"total events = {sum(per_file_nevents)}")
     if key != DEFAULT_KEY or unique_bg:
