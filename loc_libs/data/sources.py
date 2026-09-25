@@ -99,7 +99,8 @@ def _classify_paths(paths):
 
 
 def build_source(paths, *, storage_options=None, lazy=True, start_event=0,
-                 nevents=-1, choose_ntau=None, verbose=False):
+                 nevents=-1, choose_ntau=None, verbose=False, h5_key='arr',
+                 unique_bg=None):
     """Build the right :class:`ArraySource` for ``.root`` or ``.h5`` inputs.
 
     The unified pipeline (``build_dataloaders``) accepts any ArraySource, so the
@@ -131,6 +132,12 @@ def build_source(paths, *, storage_options=None, lazy=True, start_event=0,
         ROOT only — pad/clip the tau axis (None -> global max ntau_freezeout).
     verbose         : bool
         HDF5 only — forwarded to ``read_3d_data_hdf5``.
+    h5_key          : str
+        HDF5 only — evolution dataset to read (``read_3d_data_hdf5(key=)``):
+        ``'arr'``, or ``'arr_bg'`` for the background leg of a pair file.
+    unique_bg       : bool | None
+        HDF5 only — drop reused backgrounds (``read_3d_data_hdf5(unique_bg=)``);
+        None = on for ``'arr_bg'``.
 
     Returns
     -------
@@ -157,7 +164,8 @@ def build_source(paths, *, storage_options=None, lazy=True, start_event=0,
     from read_3d_hdf5 import read_3d_data_hdf5
     h5_arg = paths if len(paths) > 1 else paths[0]
     dat = read_3d_data_hdf5(h5_arg, nevents=nevents, start_event=start_event,
-                            lazy=lazy, verbose=verbose)
+                            lazy=lazy, verbose=verbose, key=h5_key,
+                            unique_bg=unique_bg)
     grid_params = {k: dat[k] for k in
                    ('tau_min', 'dtau', 'eta_min', 'deta', 'x_min', 'dx', 'y_min', 'dy')
                    if k in dat}

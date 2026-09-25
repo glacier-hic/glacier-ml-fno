@@ -131,6 +131,8 @@ input_files       = cfg['input_files']
 lazy              = cfg.get('lazy', True)
 nevents_in        = cfg.get('nevents_in', -1)
 start_event       = cfg.get('start_event', 0)
+h5_key            = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' (pair files)
+unique_bg         = cfg.get('unique_bg', None)   # [HDF5] drop reused backgrounds; None = on for arr_bg
 choose_ntau       = cfg.get('choose_ntau', None)
 local_data_dir    = cfg.get('local_data_dir',   './data')
 local_model_cache = cfg.get('local_model_cache', './cache/checkpoints')
@@ -291,7 +293,7 @@ log(f'Checkpoint dir: {ckpt_dir.resolve()}')
 log(f'\nBuilding source from {len(source_paths)} file(s)  lazy={lazy} ...')
 source, grid_params = build_source(
     source_paths, storage_options=storage_options, lazy=lazy,
-    start_event=start_event, nevents=nevents_in, choose_ntau=choose_ntau, verbose=True)
+    start_event=start_event, nevents=nevents_in, choose_ntau=choose_ntau, verbose=True, h5_key=h5_key, unique_bg=unique_bg)
 log(f'source:      {type(source).__name__}  shape={tuple(source.shape)}')
 log(f'grid_params: {grid_params}')
 
