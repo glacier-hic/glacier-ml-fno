@@ -321,7 +321,7 @@ def _contiguous_runs(idx):
 
 
 _REPAD_HINT = ("  The files have different tau extents; grow them to one with "
-               "`python -m jetscape.repad_h5 FILES...` (js-contrib PyJetscape), which "
+               "`python loc_libs/repad_h5.py FILES...` (repad_h5.repad_to), which "
                "resizes arr, arr_bg and source/* together without moving data.")
 
 

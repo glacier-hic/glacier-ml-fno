@@ -973,6 +973,8 @@ FNO4d/
 ├── loc_libs/                    # local helper library (data I/O, normalisation, utilities)
 │   ├── read_3d_root.py          # read events from ROOT files (local or cloud)
 │   ├── read_3d_hdf5.py          # ROOT → HDF5 conversion + streaming reads
+│   ├── repad_h5.py              # give HDF5 files a common choose_ntau (README_h5_data.md)
+│   ├── h5_inspect.py            # inspect an HDF5 file: formats, grid, freeze-out, stats
 │   ├── root_pytorch_loader.py   # IterableDataset for large ROOT files
 │   ├── fluid_datasets.py        # in-memory PyTorch Dataset classes
 │   ├── training_utils.py        # RunLog and shared training helpers

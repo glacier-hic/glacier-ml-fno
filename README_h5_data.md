@@ -7,9 +7,21 @@ in memory.
 - Loader: [`loc_libs/read_3d_hdf5.py`](loc_libs/read_3d_hdf5.py) (`read_3d_data_hdf5`,
   `MultiH5Array`).
 - Pipeline built on top of it: [README_data_pipeline.md](README_data_pipeline.md).
-- To look inside a file: js-contrib `utils/h5_inspect.py FILE.h5`. It detects the
-  format and prints the grid, what each axis means, per-event freeze-out, the ragged
-  groups and `diag/`.
+- Tools, all in `loc_libs/` and needing only h5py + numpy:
+  - [`repad_h5.py`](loc_libs/repad_h5.py) gives files a common tau length (§6).
+  - [`h5_inspect.py`](loc_libs/h5_inspect.py) looks inside a file. It detects the
+    format and prints the grid, what each axis means, per-event freeze-out, the ragged
+    groups and `diag/`:
+
+    ```bash
+    python loc_libs/h5_inspect.py FILE.h5                 # summary + tree
+    python loc_libs/h5_inspect.py FILE.h5 --no-tree       # summary only
+    python loc_libs/h5_inspect.py FILE.h5 --stats --event 0
+    ```
+- **FNO4d does not depend on js-contrib.** js-contrib only *produces* some of these
+  files. Both tools are vendored from js-contrib (`repad_to` from PyJetscape
+  `fno_h5_writer.py`, `utils/h5_inspect.py`) and should be refreshed from there if the
+  file formats change.
 
 ---
 
@@ -168,16 +180,24 @@ differs, and `MultiH5Array` refuses to concatenate them:
 ```
 ValueError: Dimension mismatch for 'choose_ntau': a.h5 has 95, b.h5 has 106.
   The files have different tau extents; grow them to one with
-  `python -m jetscape.repad_h5 FILES...` ...
+  `python loc_libs/repad_h5.py FILES...` ...
 ```
 
-Fix it once per campaign with js-contrib PyJetscape:
+Fix it once per campaign with [`loc_libs/repad_h5.py`](loc_libs/repad_h5.py):
 
 ```bash
-python -m jetscape.repad_h5 run*/*.h5                   # to the largest extent
-python -m jetscape.repad_h5 run*/*.h5 --choose-ntau 120 # to a pinned extent
-python -m jetscape.repad_h5 run*/*.h5 --dry-run
+python loc_libs/repad_h5.py run*/*.h5                   # to the largest extent
+python loc_libs/repad_h5.py run*/*.h5 --choose-ntau 120 # to a pinned extent
+python loc_libs/repad_h5.py run*/*.h5 --dry-run
 ```
+
+```python
+from repad_h5 import repad_to            # loc_libs on sys.path
+target, changed = repad_to(paths, choose_ntau=None, dry_run=False)
+```
+
+It exits with `error: ...` and changes nothing if the files cannot be reconciled
+(e.g. their grids differ).
 
 - **Metadata only.** It resizes the tau axis and sets `attrs['choose_ntau']`. No data
   moves and the file does not grow. The new frames are unwritten chunks that read as
@@ -189,9 +209,12 @@ python -m jetscape.repad_h5 run*/*.h5 --dry-run
   together and trained on together, if their grids match.
 - **Only grows.** Shrinking would discard data, so a target shorter than any file is
   refused.
-- **Pinned files cannot be resized.** Files written with a pinned tau extent
-  (`H5BulkWriter(choose_ntau=N>0)`) have to be rewritten. `repad_to` says so. For ROOT
-  input, the equivalent is `root2hdf5/root_to_hdf5.py --global-ntau`.
+- **Growable vs pinned.** Growable, so a resize works: PyJetscape `H5BulkWriter` /
+  `PairH5Writer`, FastHydro `PairedH5Writer`, fast_data `generate.py`. Pinned, so the
+  file must be rewritten: files from `convert_root_to_hdf5` and
+  `root2hdf5/root_to_hdf5.py`, which create `arr` without a `maxshape`, and
+  `H5BulkWriter(choose_ntau=N>0)`. `repad_to` says so. For ROOT input, convert again with a
+  common `--choose-ntau N` or `--global-ntau`.
 
 **Pick one `choose_ntau` per model.** A trajectory-mode FNO takes a spectral transform
 over tau, and padding extends that domain rather than refining it. Train and evaluate a
@@ -201,11 +224,11 @@ only memory and compute, as described in §5.
 
 ## 7. Checklist
 
-1. `h5_inspect.py FILE.h5`: is it a single or a pair file, what is the grid, and does
+1. `python loc_libs/h5_inspect.py FILE.h5`: is it a single or a pair file, what is the grid, and does
    it have `diag/bg_id`?
 2. Choose `h5_key`. For `arr_bg`, check the `n_dropped_bg` line in the log, which shows
    how many reused backgrounds were removed.
-3. Repad every file of the run to one `choose_ntau` (and keep that number for
-   evaluation).
+3. `python loc_libs/repad_h5.py FILES --choose-ntau N`: bring every file of the run
+   to one `choose_ntau` (and keep that number for evaluation).
 4. For windowed training, keep `skip_freezeout: true`, so windows targeting padding
    are dropped.

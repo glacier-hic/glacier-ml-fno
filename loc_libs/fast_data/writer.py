@@ -147,7 +147,7 @@ class FnoH5Writer:
         ce = max(1, int(chunk_events))
         # The tau axis is left extendible so files from separate jobs can be reconciled
         # to a common choose_ntau afterwards, in place, without a rewrite (see
-        # X-SCAPE js-contrib PyJetscape `python -m jetscape.repad_h5`).  Growing it costs
+        # loc_libs/repad_h5.py and README_h5_data.md).  Growing it costs
         # nothing: the added region is unallocated chunks that read back as the fill
         # value, exactly 0.0, which is what live_tau_lengths requires.  The event axis
         # stays fixed -- this writer pre-allocates it on purpose.
