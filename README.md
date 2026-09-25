@@ -936,6 +936,7 @@ source.  Weight transfer from trained PyTorch checkpoints is supported via `load
 FNO4d/
 ├── README_train.md              # training scripts — parameters, data format, outputs
 ├── README_train_gcs.md          # GCS training — cloud data, streaming vs download, IAM setup
+├── README_h5_data.md            # HDF5 training data — single vs pair files, h5_key/unique_bg, repad, zero padding
 ├── README_eval.md               # evaluation / inference scripts — UI controls, outputs, examples
 ├── README_eval_metric.md        # ModelEval metric suite — math, diagnostics, API reference
 ├── README_mlx.md                # MLX port overview — setup, differences from PyTorch stack
