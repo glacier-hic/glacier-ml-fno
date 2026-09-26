@@ -43,6 +43,10 @@ root attrs      nFeatures nx ny neta x_min y_min eta_min dx dy deta
   that freezes out earlier is **exactly zero** from its last frame onward.
 - `attrs['nevents']` must equal `arr.shape[0]`. The loader raises an error if they
   differ.
+- `arr` may be compressed with lzf (older files) or Blosc (the default since
+  `h5_optim`), and may be mantissa-rounded (`arr.attrs['keep_mantissa_bits']`). Reading
+  Blosc needs `hdf5plugin`, which `read_3d_hdf5` imports. See
+  [README_h5_optim.md](README_h5_optim.md).
 
 ## 2. Data types
 
