@@ -12,6 +12,11 @@ import os
 import sys
 import warnings
 
+try:    # registers Blosc & co. for files written with hdf5plugin filters
+    import hdf5plugin  # noqa: F401
+except ImportError:
+    pass
+
 warnings.filterwarnings("ignore", message=".*RNTuple.*", category=FutureWarning)
 
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
