@@ -621,8 +621,8 @@ def _load_source(paths, nevents, verbose):
 def write_downsampled_h5(src, dst, spatial_factors=2, tau_stride=1, reduce='mean',
                          boundary='crop', pad_mode='edge', side='end',
                          tau_interp='skip', spatial_target=None,
-                         nevents=-1, chunk_events=8, compression='lzf',
-                         force=False, verbose=False):
+                         nevents=-1, chunk_events=8, compression='blosc-zstd',
+                         keep_bits=None, force=False, verbose=False):
     '''Read h5/root source(s), spatially/temporally downsample, write a new h5.
 
     The output mirrors the convert_root_to_hdf5() / merge layout: a chunked,
@@ -643,7 +643,10 @@ def write_downsampled_h5(src, dst, spatial_factors=2, tau_stride=1, reduce='mean
     reduce, boundary, pad_mode, side : see downsample() / coarsen_axis().
     nevents         : int   — cap events (-1 = all).
     chunk_events    : int   — events processed & written per step (memory bound).
-    compression     : str   — HDF5 compression for `arr` (e.g. 'lzf', 'gzip').
+    compression     : str   — fast_data.h5_compression spec for `arr` ('blosc-zstd',
+                              'blosc-lz4', 'lzf', 'gzip', None, ...; README_h5_optim.md).
+    keep_bits       : int   — round `arr` to this many float32 mantissa bits (lossy,
+                              relative error <= 2**-(keep_bits+1)); None = bit-exact.
     force           : bool  — overwrite dst if it exists.
 
     Extra provenance is stored as attributes (downsample_*, orig_nx/ny/neta).
@@ -653,6 +656,13 @@ def write_downsampled_h5(src, dst, spatial_factors=2, tau_stride=1, reduce='mean
         import h5py
     except ImportError:
         raise ImportError("h5py is required: pip install h5py")
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:                                      # also registers Blosc for the reads
+        from read_3d_hdf5 import h5_compression
+    except ImportError:
+        from loc_libs.read_3d_hdf5 import h5_compression
+    h5c = h5_compression()
+    arr_kw, arr_label = h5c.h5_filter_kwargs(compression, keep_bits)
 
     paths = [str(src)] if isinstance(src, (str, os.PathLike)) else [str(p) for p in src]
     if os.path.exists(dst) and not force:
@@ -741,12 +751,13 @@ def write_downsampled_h5(src, dst, spatial_factors=2, tau_stride=1, reduce='mean
         hf.create_dataset('tau_freezeout',  data=tau_fo)
 
         ds = hf.create_dataset('arr', shape=final_shape, dtype=np.float32,
-                               chunks=chunk_shape, compression=compression)
+                               chunks=chunk_shape, **arr_kw)
+        h5c.tag_dataset(ds, arr_label, keep_bits)
 
         for start in range(0, n, chunk_events):
             stop  = min(start + chunk_events, n)
             chunk = np.asarray(base[start:stop])        # reads only this event range
-            ds[start:stop] = downsample(chunk, **kw).astype(np.float32, copy=False)
+            ds[start:stop] = h5c.round_mantissa(downsample(chunk, **kw), keep_bits)
             print(f"  events {start}-{stop} written")
             del chunk
             gc.collect()
@@ -801,8 +812,13 @@ def _build_arg_parser():
                    help='cap events (-1 = all)')
     p.add_argument('--chunk-events', type=int, default=8, metavar='N',
                    help='events processed & written per step (memory bound)')
-    p.add_argument('--compression', default='lzf',
-                   help='HDF5 compression for the arr dataset')
+    p.add_argument('--compression', default='blosc-zstd',
+                   help='HDF5 filter for arr: blosc-zstd (default), blosc-lz4, lzf, gzip[:N], '
+                        'none, blosc-<codec>[:level][+shuffle|+bitshuffle] '
+                        '(README_h5_optim.md)')
+    p.add_argument('--keep-bits', type=int, default=None, metavar='N', dest='keep_bits',
+                   help='round arr to N float32 mantissa bits (lossy, rel. err <= 2^-(N+1)); '
+                        'default: bit-exact')
     p.add_argument('--force', action='store_true', help='overwrite output if it exists')
     p.add_argument('--verbose', action='store_true', help='print read diagnostics')
     return p
@@ -845,6 +861,7 @@ def main(argv=None):
         nevents=args.nevents,
         chunk_events=args.chunk_events,
         compression=args.compression,
+        keep_bits=args.keep_bits,
         force=args.force,
         verbose=args.verbose,
     )

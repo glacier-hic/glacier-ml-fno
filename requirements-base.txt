@@ -8,6 +8,7 @@ numpy>=1.25
 uproot
 awkward
 h5py
+hdf5plugin
 zarr
 
 # Scientific computing

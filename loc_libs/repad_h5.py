@@ -38,6 +38,11 @@ import argparse
 import os
 import sys
 
+try:    # registers Blosc & co. for files written with hdf5plugin filters
+    import hdf5plugin  # noqa: F401
+except ImportError:
+    pass
+
 __all__ = ['repad_to', 'tau_datasets', 'main']
 
 #: tau axis of every evolution dataset (nevents, nFeatures, nx, ny, neta, ntau)

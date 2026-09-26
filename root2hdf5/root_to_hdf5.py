@@ -70,6 +70,8 @@ _THIS_DIR  = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _REPO_ROOT)
 sys.path.insert(0, _THIS_DIR)
 
+from loc_libs.fast_data import h5_compression as h5c  # noqa: E402  (also registers Blosc)
+
 
 # ---------------------------------------------------------------------------
 # File discovery
@@ -167,6 +169,8 @@ def _convert_standalone(root_path: str, h5_path: str, args) -> None:
         h5_path,
         choose_ntau  = args.choose_ntau,
         chunk_events = args.chunk_events,
+        compression  = args.compression,
+        keep_bits    = args.keep_bits,
     )
 
 
@@ -179,6 +183,8 @@ def _convert_production(root_path: str, h5_path: str, args) -> None:
         choose_ntau    = args.choose_ntau,
         chunk_events   = args.chunk_events,
         verbose        = args.verbose,
+        compression    = args.compression,
+        keep_bits      = args.keep_bits,
     )
 
 
@@ -306,13 +312,15 @@ def _merge_files(root_files: list[str], h5_path: str, args) -> None:
         hf.create_dataset("source_file",    data=src_idx,
                           compression="lzf")
 
+        arr_kw, arr_label = h5c.h5_filter_kwargs(args.compression, args.keep_bits)
         ds = hf.create_dataset(
             "arr",
             shape=final_shape,
             dtype=np.float32,
             chunks=chunk_shape,
-            compression="lzf",
+            **arr_kw,
         )
+        h5c.tag_dataset(ds, arr_label, args.keep_bits)
 
         # --- Pass 2: iterate across all chained files --------------------
         print("Pass 2: reading and writing events ...")
@@ -338,7 +346,7 @@ def _merge_files(root_files: list[str], h5_path: str, args) -> None:
             del padded
             chunk = np.moveaxis(chunk, 1, -1)   # ntau → last
             chunk = np.moveaxis(chunk, -2, 1)   # nFeatures → axis 1
-            ds[out_idx: out_idx + n] = chunk
+            ds[out_idx: out_idx + n] = h5c.round_mantissa(chunk, args.keep_bits)
             del chunk
             out_idx += n
             gc.collect()
@@ -490,6 +498,16 @@ def parse_args():
     conv.add_argument(
         "--chunk-events", type=int, default=1, metavar="N",
         help="HDF5 chunk size in events (default: 1 = finest granularity)",
+    )
+    conv.add_argument(
+        "--compression", default=h5c.DEFAULT, metavar="SPEC",
+        help="HDF5 filter for arr: blosc-zstd (default), blosc-lz4, lzf, gzip[:N], none, "
+             "blosc-<codec>[:level][+shuffle|+bitshuffle]  (README_h5_optim.md)",
+    )
+    conv.add_argument(
+        "--keep-bits", type=int, default=None, metavar="N",
+        help="round arr to N float32 mantissa bits before compressing (lossy, relative "
+             "error <= 2^-(N+1); 12 -> 1.2e-4 and ~2x smaller again). Default: bit-exact",
     )
     conv.add_argument(
         "--verbose", action="store_true",

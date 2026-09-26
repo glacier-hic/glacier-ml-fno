@@ -34,6 +34,10 @@ import uproot
 import awkward as ak
 import numpy as np
 import h5py
+import sys
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+from loc_libs.fast_data import h5_compression as h5c  # noqa: E402  (also registers Blosc)
 
 # Uproot 5.7+ defaults to RNTuple for new writes; suppress the informational
 # warning since we intentionally create TTrees (same format as MUSIC output).
@@ -159,6 +163,8 @@ def convert_to_hdf5(
     h5_path: str,
     choose_ntau: int = None,
     chunk_events: int = 1,
+    compression: str = h5c.DEFAULT,
+    keep_bits: int = None,
 ):
     """Pad/clip the jagged tau axis and write to a chunked HDF5 dataset.
 
@@ -171,6 +177,8 @@ def convert_to_hdf5(
                    1 gives the finest possible read granularity — reading
                    event k decompresses only that one chunk, equivalent to
                    SetAutoFlush(1) in the C++ writer.
+    compression  : fast_data.h5_compression spec for arr (README_h5_optim.md)
+    keep_bits    : round arr to this many float32 mantissa bits (lossy; None = exact)
     """
     print(f"\n--- Converting {root_path} → {h5_path} ---")
 
@@ -254,14 +262,16 @@ def convert_to_hdf5(
             # chunk_events=1 → one HDF5 chunk per event → reading event k decompresses
             # only that chunk, not the entire file.  This is what enables efficient
             # shuffled DataLoader reads during training.
+            arr_kw, arr_label = h5c.h5_filter_kwargs(compression, keep_bits)
             ds = hf.create_dataset(
                 "arr",
                 shape=final_shape,
                 dtype=np.float32,
                 chunks=chunk_shape,
-                compression="lzf",   # fast lossless; swap for "gzip" for smaller files
+                **arr_kw,
             )
-            ds[:] = arr_nd
+            h5c.tag_dataset(ds, arr_label, keep_bits)
+            ds[:] = h5c.round_mantissa(arr_nd, keep_bits)
 
     size_mb = os.path.getsize(h5_path) / 1024**2
     print(f"  Written: {h5_path}  ({size_mb:.1f} MiB on disk)")

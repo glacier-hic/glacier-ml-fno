@@ -34,6 +34,20 @@ import uproot as up
 import awkward as ak
 import numpy as np
 
+try:    # registers Blosc & co., so files written with hdf5plugin filters open everywhere
+    import hdf5plugin  # noqa: F401
+except ImportError:
+    pass
+
+
+def h5_compression():
+    """The fast_data.h5_compression module, however loc_libs was imported."""
+    try:
+        from fast_data import h5_compression as m          # loc_libs on sys.path
+    except ImportError:
+        from loc_libs.fast_data import h5_compression as m  # the installed package
+    return m
+
 
 # ---------------------------------------------------------------------------
 # Scalar grid-parameter keys stored in the ROOT file
@@ -128,7 +142,9 @@ def convert_root_to_hdf5(root_file_path, hdf5_file_path,
                           nevents=-1, choose_ntau=None,
                           chunk_events=1,
                           storage_options=None,
-                          verbose=False):
+                          verbose=False,
+                          compression='blosc-zstd',
+                          keep_bits=None):
     '''Convert a variable-length-tau ROOT file to HDF5 with chunked storage.
 
     Parameters
@@ -143,7 +159,13 @@ def convert_root_to_hdf5(root_file_path, hdf5_file_path,
                              writer.  Increase for better compression at the
                              cost of coarser read granularity.
     storage_options : dict – passed to uproot.open (for remote files)
+    compression     : str  – fast_data.h5_compression spec for arr ('blosc-zstd',
+                             'blosc-lz4', 'lzf', 'gzip', None, ...); see README_h5_optim.md
+    keep_bits       : int  – round arr to this many float32 mantissa bits (lossy;
+                             None = bit-exact)
     '''
+    h5c = h5_compression()
+    arr_kw, arr_label = h5c.h5_filter_kwargs(compression, keep_bits)
     try:
         import h5py
     except ImportError:
@@ -196,8 +218,9 @@ def convert_root_to_hdf5(root_file_path, hdf5_file_path,
             shape=final_shape,
             dtype=np.float32,
             chunks=chunk_shape,
-            compression='lzf',   # fast lossless; swap for 'gzip' for smaller files
+            **arr_kw,
         )
+        h5c.tag_dataset(ds, arr_label, keep_bits)
 
         # uproot accumulates per-event element counts in a variable that starts
         # as Python int but becomes numpy int32 after the first += with a numpy
@@ -248,7 +271,7 @@ def convert_root_to_hdf5(root_file_path, hdf5_file_path,
                 del padded
                 chunk = np.moveaxis(chunk, 1, -1)   # tau → last axis
                 chunk = np.moveaxis(chunk, -2, 1)   # nFeatures → axis 1
-                ds[wr_start:wr_stop] = chunk
+                ds[wr_start:wr_stop] = h5c.round_mantissa(chunk, keep_bits)
                 del chunk
 
             del arr_ak_batch
