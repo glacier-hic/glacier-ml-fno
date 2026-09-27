@@ -94,6 +94,7 @@ from parse_training_log import TrainingHistory
 from norm_utils import build_normalizer, Normalizer
 from downsample import parse_downsample_cfg, downsampled_grid_params
 from data import build_source, build_dataloaders, validate_windowing
+from data.fingerprint import record_training_data
 from _model import build_model, tau_grid_origin
 
 # ---------------------------------------------------------------------------
@@ -134,6 +135,7 @@ start_event       = cfg.get('start_event', 0)
 h5_key            = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' (pair files)
 unique_bg         = cfg.get('unique_bg', None)   # [HDF5] drop reused backgrounds; None = on for arr_bg
 choose_ntau       = cfg.get('choose_ntau', None)
+duplicate_check   = cfg.get('duplicate_check', 'warn')   # as train.py: warn | error | off
 local_data_dir    = cfg.get('local_data_dir',   './data')
 local_model_cache = cfg.get('local_model_cache', './cache/checkpoints')
 overwrite_cache   = cfg.get('overwrite_cache', False)
@@ -300,6 +302,18 @@ log(f'grid_params: {grid_params}')
 n_total = len(source) if nevents_in is None or nevents_in <= 0 else min(nevents_in, len(source))
 log(f'total events used: {n_total}  →  train={int(n_total * train_ratio)}  '
     f'val={n_total - int(n_total * train_ratio)}')
+
+# the manifest of the resumed run keeps its train rows: the model has seen those too
+record_training_data(model_dir, source_paths, n_total=n_total,
+                     n_train=int(n_total * train_ratio), start_event=start_event,
+                     nevents=nevents_in, h5_key=h5_key, unique_bg=unique_bg,
+                     mode=duplicate_check, log=log,
+                     resume_from=[ckpt_dir] + ([ckpt_dir.parent]
+                                               if checkpoint_type == 'periodic' else [])
+                                 + [Path(model_dir)],
+                     extra_settings={'config': str(args.config),
+                                     'input_files': [str(f) for f in input_files],
+                                     'resumed_from': str(_resume_model_dir_raw)})
 
 _dkw = parse_downsample_cfg(downsample_cfg)
 grid_params_eff = downsampled_grid_params(grid_params, **_dkw) if _dkw else grid_params

@@ -236,3 +236,7 @@ only memory and compute, as described in §5.
    to one `choose_ntau` (and keep that number for evaluation).
 4. For windowed training, keep `skip_freezeout: true`, so windows targeting padding
    are dropped.
+5. `python workflow_torch/check_overlap.py TEST_FILES --against TRAIN_FILES`: data made with
+   the same seeds repeat each other's collisions (`data/dAu_25ev_mb.h5` is the first 25 events
+   of `dAu_250ev_mb.h5`). Training writes `data_manifest.json` and `evaluate.py` leaves out test
+   events that were trained on; see [README_data_overlap.md](README_data_overlap.md).

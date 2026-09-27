@@ -39,6 +39,11 @@
 #   metric_backend   : numpy | torch
 #   odir             : output dir for metrics_eval.json + figures
 #   save_figures     : true → write dashboard + nRMSE heatmap PNGs
+#   eval_overlap     : exclude | report | error | off (default exclude): events that
+#                      are the same collision as a training event of this run (by
+#                      model_dir/data_manifest.json, written by train.py) are left out
+#                      of the scores / only reported / refused.  Catches test files made
+#                      with the training data's seeds.  Recorded in metrics_eval.json.
 # ---------------------------------------------------------------------------
 
 import argparse
@@ -84,6 +89,7 @@ sys.path.insert(0, str(Path(__file__).parent))      # for the local _model helpe
 from norm_utils import Normalizer
 from downsample import parse_downsample_cfg, downsampled_grid_params, DownsampledArrayView
 from data import build_source
+from data.fingerprint import check_eval_overlap
 from eval import run_inference, compute_grid_coords, load_torch_model
 from model_eval import ModelEval
 from training_utils import verify_embedding_grid
@@ -148,6 +154,7 @@ eval_batch_size  = int(eval_cfg.get('eval_batch_size', 8))
 metric_backend   = eval_cfg.get('metric_backend', 'numpy')
 odir             = Path(eval_cfg.get('odir', './out_eval'))
 save_figures     = eval_cfg.get('save_figures', True)
+eval_overlap     = eval_cfg.get('eval_overlap', 'exclude')
 # rollout scoring (PLAN_iterative_rollout.md §8 D / §9) — off by default because
 # it costs ~T^2/2 per-slice passes on top of the one-pass evaluation.
 rollout_cfg      = eval_cfg.get('rollout', {}) or {}
@@ -219,9 +226,17 @@ else:
     lo, hi = 0, n_total
     print(f'Scoring all events: [{lo}, {hi})  ({hi - lo} events)')
 
+# Are any of these events the same collision as a training event?  (A test file made
+# with the training data's seeds, or a val split that no longer matches training.)
+keep_rows, overlap_info = check_eval_overlap(
+    model_dir, source_paths, lo, hi, nevents=nevents, h5_key=h5_key, unique_bg=unique_bg,
+    mode=eval_overlap)
+
 # Materialise the requested events (lazy slice -> dense ndarray) and apply the
 # same xy/eta/tau trims training used, so the model sees an identical grid.
 data_test = source[lo:hi][:, :, xyslice, xyslice, etaslice, tauslice]
+if keep_rows is not None:
+    data_test = data_test[keep_rows]
 data_test = np.ascontiguousarray(data_test)
 print(f'data_test shape: {data_test.shape}')
 
@@ -401,6 +416,7 @@ for name, arr in per_field.items():
 
 metrics_path = odir / 'metrics_eval.json'
 _out = dict(summary)
+_out['data_overlap'] = overlap_info
 _out['per_field'] = {m: {n: float(v) for n, v in zip(evaluator.channel_names, arr)}
                      for m, arr in per_field.items()}
 if rollout_summary is not None:
