@@ -32,6 +32,11 @@ start_event:  0           # [HDF5] first global event index
                           #   arr_bg = background leg (pure hydro)
 # unique_bg: null         # [HDF5] drop events that reuse an earlier background
                           #   (diag/bg_id); null = on for arr_bg, off for arr
+# duplicate_check: warn   # [HDF5] fingerprint every train/val event, warn about collisions
+                          #   repeated in the inputs, write model_dir/data_manifest.json
+                          #   (evaluate.py checks test events against it):
+                          #   warn | error (stop on a train/val leak) | off.
+                          #   README_data_overlap.md
 lazy: true                # true = MultiH5Array, read per-batch (low RAM)
 
 # --- GCS [download] --------------------------------------------------------

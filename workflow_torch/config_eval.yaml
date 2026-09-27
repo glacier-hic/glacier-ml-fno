@@ -21,6 +21,10 @@ use_train_split: true           # true = score the held-out val split of the tra
 #   - dAu_holdout.h5
 # eval_input_dir: ../data
 nevents: -1                     # cap events read (-1 = all)
+eval_overlap: exclude           # events the model was TRAINED on (same collision, by the run's
+                                #   data_manifest.json): exclude | report | error | off.
+                                #   Catches test files made with the training seeds.
+                                #   README_data_overlap.md
 # local_data_dir: ./cache/eval_data   # [gcs_download] download target
 # gcs_key_file: ./fnotest-wayne-gcs.json
 
