@@ -2,7 +2,7 @@
 
 This covers what the writers in js-contrib (PyJetscape, FastHydro) and FNO4d now use to
 compress the `arr` / `arr_bg` evolution datasets, why, and how to change it. The same
-file is in js-contrib as `contribs/PyJetscape/README_h5_optim.md`; paths below that are
+file is in js-contrib as `docs/README_h5_optim.md`; paths below that are
 not FNO4d paths refer to js-contrib. For the file layouts themselves, see
 [README_h5_data.md](README_h5_data.md).
 
