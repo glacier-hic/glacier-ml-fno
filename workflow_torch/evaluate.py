@@ -88,7 +88,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'loc_libs'))
 sys.path.insert(0, str(Path(__file__).parent))      # for the local _model helper
 from norm_utils import Normalizer
 from downsample import parse_downsample_cfg, downsampled_grid_params, DownsampledArrayView
-from data import build_source
+from data import build_source, train_split
 from data.fingerprint import check_eval_overlap
 from eval import run_inference, compute_grid_coords, load_torch_model
 from model_eval import ModelEval
@@ -137,6 +137,7 @@ nevents          = int(eval_cfg.get('nevents', -1))
 # the evolution the model was trained on, so the held-out split is the same events
 h5_key           = eval_cfg.get('h5_key', train_cfg.get('h5_key', 'arr'))
 unique_bg        = eval_cfg.get('unique_bg', train_cfg.get('unique_bg', None))
+group_split      = train_cfg.get('group_split', True)   # the training run's cut
 # Default 0.3 GeV/fm^3, not 0.  Events are zero-padded past their own freeze-out,
 # so with no mask every RELATIVE metric divides by structural zero: measured
 # nRMSE ~ 700 and cRMSE_e0 ~ 1e11 on the step-0d baselines, against 0.448 and
@@ -214,7 +215,7 @@ if _dkw:
     print(f'downsample:      {_dkw}')
 
 n_total = len(source) if nevents is None or nevents <= 0 else min(nevents, len(source))
-n_train = int(n_total * train_ratio)
+n_train = train_split(source, n_total, train_ratio, group_split=group_split)
 
 if use_train_split and not using_eval_files:
     lo, hi = n_train, n_total

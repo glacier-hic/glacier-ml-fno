@@ -79,7 +79,7 @@ from training_utils import (RunLog, patch_trainer_logging, patch_trainer_checkpo
                             save_last_checkpoint)
 from parse_training_log import TrainingHistory
 from downsample import parse_downsample_cfg, downsampled_grid_params
-from data import build_source, build_dataloaders, validate_windowing
+from data import build_source, build_dataloaders, validate_windowing, train_split
 from data.fingerprint import record_training_data
 from _model import build_model
 
@@ -113,8 +113,9 @@ input_files     = cfg['input_files']
 lazy            = cfg.get('lazy', True)
 nevents_in      = cfg.get('nevents_in', -1)
 start_event     = cfg.get('start_event', 0)
-h5_key          = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' (pair files)
+h5_key          = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' | 'both' (pair files)
 unique_bg       = cfg.get('unique_bg', None)   # [HDF5] drop reused backgrounds; None = on for arr_bg
+group_split     = cfg.get('group_split', True) # [HDF5] keep a shared background on one side of the cut
 choose_ntau     = cfg.get('choose_ntau', None)      # ROOT-only tau pad target
 # [HDF5] fingerprint every train/val event, warn about collisions repeated in the inputs
 # (e.g. two files made with the same seeds) and write model_dir/data_manifest.json, which
@@ -271,12 +272,12 @@ log(f'grid_params: {grid_params}')
 # nevents_in caps events (for ROOT it is applied here; for HDF5 build_source
 # already limited the window — min() is a no-op in that case).
 n_total = len(source) if nevents_in is None or nevents_in <= 0 else min(nevents_in, len(source))
-log(f'total events used: {n_total}  →  train={int(n_total * train_ratio)}  '
-    f'val={n_total - int(n_total * train_ratio)}')
+n_train = train_split(source, n_total, train_ratio, group_split=group_split, log=log)
+log(f'total events used: {n_total}  →  train={n_train}  val={n_total - n_train}')
 
 # which collisions this run trains and validates on (loc_libs/data/fingerprint.py)
 record_training_data(model_dir, source_paths, n_total=n_total,
-                     n_train=int(n_total * train_ratio), start_event=start_event,
+                     n_train=n_train, start_event=start_event,
                      nevents=nevents_in, h5_key=h5_key, unique_bg=unique_bg,
                      mode=duplicate_check, log=log,
                      extra_settings={'config': str(args.config),
@@ -306,7 +307,7 @@ train_loader, test_loaders, normalizer = build_dataloaders(
     backend='torch', batch_size=batch_size, test_batch_sizes=test_batch_sizes,
     num_workers=num_workers, prefetch_factor=prefetch_factor,
     downsample_cfg=downsample_cfg, locality_block=locality_block,
-    norm_chunk_size=norm_chunk_size, windowing=windowing)
+    norm_chunk_size=norm_chunk_size, windowing=windowing, n_train=n_train)
 
 # Presets resolve to one parameterized window; log what was actually built.
 win = train_loader.collate_fn.win

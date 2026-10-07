@@ -93,7 +93,7 @@ from training_utils import (RunLog, patch_trainer_logging, patch_trainer_checkpo
 from parse_training_log import TrainingHistory
 from norm_utils import build_normalizer, Normalizer
 from downsample import parse_downsample_cfg, downsampled_grid_params
-from data import build_source, build_dataloaders, validate_windowing
+from data import build_source, build_dataloaders, validate_windowing, train_split
 from data.fingerprint import record_training_data
 from _model import build_model, tau_grid_origin
 
@@ -132,8 +132,9 @@ input_files       = cfg['input_files']
 lazy              = cfg.get('lazy', True)
 nevents_in        = cfg.get('nevents_in', -1)
 start_event       = cfg.get('start_event', 0)
-h5_key            = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' (pair files)
+h5_key            = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' | 'both' (pair files)
 unique_bg         = cfg.get('unique_bg', None)   # [HDF5] drop reused backgrounds; None = on for arr_bg
+group_split       = cfg.get('group_split', True) # [HDF5] as train.py: no background on both sides
 choose_ntau       = cfg.get('choose_ntau', None)
 duplicate_check   = cfg.get('duplicate_check', 'warn')   # as train.py: warn | error | off
 local_data_dir    = cfg.get('local_data_dir',   './data')
@@ -300,12 +301,12 @@ log(f'source:      {type(source).__name__}  shape={tuple(source.shape)}')
 log(f'grid_params: {grid_params}')
 
 n_total = len(source) if nevents_in is None or nevents_in <= 0 else min(nevents_in, len(source))
-log(f'total events used: {n_total}  →  train={int(n_total * train_ratio)}  '
-    f'val={n_total - int(n_total * train_ratio)}')
+n_train = train_split(source, n_total, train_ratio, group_split=group_split, log=log)
+log(f'total events used: {n_total}  →  train={n_train}  val={n_total - n_train}')
 
 # the manifest of the resumed run keeps its train rows: the model has seen those too
 record_training_data(model_dir, source_paths, n_total=n_total,
-                     n_train=int(n_total * train_ratio), start_event=start_event,
+                     n_train=n_train, start_event=start_event,
                      nevents=nevents_in, h5_key=h5_key, unique_bg=unique_bg,
                      mode=duplicate_check, log=log,
                      resume_from=[ckpt_dir] + ([ckpt_dir.parent]
@@ -346,7 +347,8 @@ train_loader, test_loaders, normalizer = build_dataloaders(
     backend='torch', batch_size=batch_size, test_batch_sizes=test_batch_sizes,
     num_workers=num_workers, prefetch_factor=prefetch_factor,
     downsample_cfg=downsample_cfg, locality_block=locality_block,
-    norm_chunk_size=norm_chunk_size, normalizer=normalizer, windowing=windowing)
+    norm_chunk_size=norm_chunk_size, normalizer=normalizer, windowing=windowing,
+    n_train=n_train)
 
 win = train_loader.collate_fn.win
 log(f'windowing resolved: {win}')

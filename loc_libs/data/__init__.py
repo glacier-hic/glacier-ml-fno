@@ -27,6 +27,7 @@ from .collate import (make_collate, resolve_windowing, validate_windowing,
                       MODES, AR_MODES, TAU_SAFE_MODEL_TYPES,
                       ALWAYS_CAUSAL_MODEL_TYPES)
 from .loader import build_dataloaders, BlockBatchSampler, worker_init_fn
+from .split import train_split
 
 # ---------------------------------------------------------------------------
 # back-compat shims for the legacy per-event dataset classes
@@ -41,7 +42,7 @@ __all__ = [
     'resolve_windowing', 'validate_windowing',
     'MODES', 'AR_MODES', 'TAU_SAFE_MODEL_TYPES',
     'ALWAYS_CAUSAL_MODEL_TYPES',
-    'build_dataloaders', 'BlockBatchSampler', 'worker_init_fn',
+    'build_dataloaders', 'BlockBatchSampler', 'worker_init_fn', 'train_split',
     # legacy
     'FluidDatasetEager', 'FluidDatasetH5', 'FluidDatasetMLX', 'FluidDatasetH5MLX',
 ]

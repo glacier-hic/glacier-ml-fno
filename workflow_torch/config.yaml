@@ -29,9 +29,13 @@ nevents_in:  10           # events to use (-1 = all across all files)
 start_event:  0           # [HDF5] first global event index
 # h5_key: arr             # [HDF5] evolution to train on. Pair files (FastHydro /
                           #   PyJetscape PairH5Writer): arr = jet leg (bkg + deposition),
-                          #   arr_bg = background leg (pure hydro)
+                          #   arr_bg = background leg (pure hydro), both = the two legs
+                          #   as separate rows ([arr_bg, arr], interleaved per event)
 # unique_bg: null         # [HDF5] drop events that reuse an earlier background
-                          #   (diag/bg_id); null = on for arr_bg, off for arr
+                          #   (diag/bg_id); null = on for arr_bg, off for arr (also per
+                          #   key under both); or per key: {arr_bg: true, arr: true}
+# group_split: true       # [HDF5] move the train/val cut so no background is on both
+                          #   sides (jets on a reused background, both legs of an event)
 # duplicate_check: warn   # [HDF5] fingerprint every train/val event, warn about collisions
                           #   repeated in the inputs, write model_dir/data_manifest.json
                           #   (evaluate.py checks test events against it):

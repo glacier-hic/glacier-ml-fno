@@ -20,6 +20,12 @@ event keeps its own lifetime.  Every dataset with a tau axis is grown together
 -- ``arr``, a pair file's ``arr_bg``, ``source/S``, ``source/P_cart`` -- so a
 pair file stays consistent and either ``key`` loads afterwards.
 
+A PyJetscape pair file with a shared background (root attribute
+``bg_layout = "shared"``, written under hydro reuse) stores each background once in
+``arr_bg_store``; its ``arr_bg`` is a virtual dataset over the store (a "row view",
+:func:`write_row_view`).  The store is grown like any other tau dataset and the view
+is rebuilt over it afterwards; the view itself cannot be resized.
+
 Growable: js-contrib PyJetscape ``H5BulkWriter`` / ``PairH5Writer`` (unless
 written with a pinned ``choose_ntau``), FastHydro ``PairedH5Writer``, and
 fast_data's ``FnoH5Writer`` (``workflow_fastdata/generate.py``).  NOT growable:
@@ -28,7 +34,8 @@ create ``arr`` without a ``maxshape``; convert those again with a common
 ``--choose-ntau`` (or ``--global-ntau``) instead.
 
 Vendored from js-contrib ``contribs/PyJetscape/python/jetscape/fno_h5_writer.py``
-(``repad_to``) and ``repad_h5.py``, so FNO4d needs nothing from js-contrib.
+(``repad_to``, ``write_row_view``, ``refresh_row_views``) and ``repad_h5.py``, so FNO4d
+needs nothing from js-contrib.
 Needs only h5py and numpy.  See README_h5_data.md.
 '''
 
@@ -43,7 +50,7 @@ try:    # registers Blosc & co. for files written with hdf5plugin filters
 except ImportError:
     pass
 
-__all__ = ['repad_to', 'tau_datasets', 'main']
+__all__ = ['repad_to', 'tau_datasets', 'write_row_view', 'refresh_row_views', 'main']
 
 #: tau axis of every evolution dataset (nevents, nFeatures, nx, ny, neta, ntau)
 EVOLUTION_TAU_AXIS = 5
@@ -58,21 +65,68 @@ def tau_datasets(f):
     '''(path, axis) of every dataset in open file `f` that has a tau axis.
 
     Datasets carrying a ``tau_axis`` attribute, plus any of the legacy
-    ``_TAU_DATASETS`` present without one.
+    ``_TAU_DATASETS`` present without one.  Row views (virtual datasets) are left
+    out: they follow their store and are rebuilt, not resized.
     '''
     import h5py
 
     found = {}
 
     def visit(name, obj):
-        if isinstance(obj, h5py.Dataset) and 'tau_axis' in obj.attrs:
+        if (isinstance(obj, h5py.Dataset) and 'tau_axis' in obj.attrs
+                and not obj.is_virtual):
             found[name] = int(obj.attrs['tau_axis'])
 
     f.visititems(visit)
     for name, ax in _TAU_DATASETS:
-        if name in f and name not in found:
+        if name in f and name not in found and not f[name].is_virtual:
             found[name] = ax
     return sorted(found.items())
+
+
+def write_row_view(f, name, store_name, rows_name):
+    '''(Re)build the virtual dataset ``name``: row i is ``f[store_name][rows[i]]``.
+
+    ``rows = f[rows_name]`` has one entry per event; rows < 0 are not mapped and
+    read as 0.0, like unwritten events.  The view has the store's shape on every
+    axis but the first, which is ``len(rows)``.  The source is this file (HDF5's
+    ``"."``), so the file can be moved or copied whole.  Views are metadata only;
+    rebuilding one is cheap, and needed whenever the store or ``rows`` changes shape.
+    '''
+    import h5py
+    import numpy as np
+
+    store = f[store_name]
+    rows = np.asarray(f[rows_name][:], dtype=np.int64)
+    layout = h5py.VirtualLayout(shape=(len(rows),) + tuple(store.shape[1:]),
+                                dtype=store.dtype)
+    src = h5py.VirtualSource('.', store.name, shape=store.shape, dtype=store.dtype)
+    for i, r in enumerate(rows):
+        if r >= 0:
+            layout[i] = src[int(r)]
+    if name in f:
+        del f[name]
+    view = f.create_virtual_dataset(name, layout, fillvalue=0.0)
+    view.attrs['row_view_of'] = store.name.lstrip('/')
+    view.attrs['row_view_rows'] = f[rows_name].name.lstrip('/')
+    return view
+
+
+def refresh_row_views(f):
+    '''Rebuild every row view in ``f`` (after its store was resized).  Returns their names.'''
+    import h5py
+
+    views = []
+
+    def visit(name, obj):
+        if isinstance(obj, h5py.Dataset) and 'row_view_of' in obj.attrs:
+            views.append((name, str(obj.attrs['row_view_of']),
+                          str(obj.attrs['row_view_rows'])))
+
+    f.visititems(visit)
+    for name, store, rows in views:
+        write_row_view(f, name, store, rows)
+    return [v[0] for v in views]
 
 
 def repad_to(paths, choose_ntau=None, *, dry_run=False, verbose=True):
@@ -180,6 +234,7 @@ def repad_to(paths, choose_ntau=None, *, dry_run=False, verbose=True):
             for name, ax in v['datasets']:
                 if f[name].shape[ax] < target:
                     f[name].resize(target, axis=ax)
+            refresh_row_views(f)                # e.g. arr_bg over arr_bg_store
             f.attrs['choose_ntau'] = target
     return target, changed
 
