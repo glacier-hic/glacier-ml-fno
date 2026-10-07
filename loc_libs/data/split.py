@@ -11,10 +11,11 @@ background:
 Such rows are identical until the first droplet deposits.  If the cut falls inside a
 group, the val loss is partly measured on a background the model was trained on.
 :func:`train_split` moves the cut to the nearest position no group spans
-(``group_split: true``, the default), using ``MultiH5Array.row_groups()``.  Sources
-without it are cut as before: ROOT input, and HDF5 read with ``lazy: false`` (a plain
-ndarray; the data manifest still reports a background split by the cut).  So are files
-that share nothing.
+(``group_split: true``, the default), using ``MultiH5Array.row_groups()``.  For HDF5
+read with ``lazy: false`` the source is a plain ndarray without it; pass the ``h5=``
+arguments the source was built with and the groups are read from the files (metadata
+only), so the cut is the same as with ``lazy: true``.  ROOT input, and files that share
+nothing, are cut as before.
 """
 
 from __future__ import annotations
@@ -24,15 +25,25 @@ import numpy as np
 __all__ = ["row_groups", "clean_cuts", "snap_cut", "train_split"]
 
 
-def row_groups(source):
-    """``source.row_groups()``, looking through wrappers (DownsampledArrayView), or None."""
-    seen = 0
-    while source is not None and seen < 8:
-        fn = getattr(source, "row_groups", None)
+def row_groups(source, h5=None):
+    """``source.row_groups()``, looking through wrappers (DownsampledArrayView); else,
+    with ``h5 = dict(paths=, start_event=, nevents=, h5_key=, unique_bg=)`` (the
+    ``build_source`` arguments) and HDF5 paths, the groups of the files' rows; else None."""
+    s, seen = source, 0
+    while s is not None and seen < 8:
+        fn = getattr(s, "row_groups", None)
         if callable(fn):
             return np.asarray(fn())
-        source = getattr(source, "_base", None)
+        s = getattr(s, "_base", None)
         seen += 1
+    if h5:
+        paths = [str(p) for p in h5["paths"]]
+        if paths and all(p.lower().endswith((".h5", ".hdf5")) for p in paths):
+            from .fingerprint import h5_view
+            return np.asarray(h5_view(paths, start_event=h5.get("start_event", 0),
+                                      nevents=h5.get("nevents", -1),
+                                      h5_key=h5.get("h5_key", "arr"),
+                                      unique_bg=h5.get("unique_bg")).row_groups())
     return None
 
 
@@ -67,17 +78,21 @@ def snap_cut(groups, n_train):
     return int(inside[np.argmin(np.abs(inside - n_train))])
 
 
-def train_split(source, n_total, train_ratio, *, group_split=True, log=print):
+def train_split(source, n_total, train_ratio, *, group_split=True, log=print, h5=None):
     """``n_train`` for rows ``[0, n_total)`` of ``source``: ``int(n_total * train_ratio)``,
     moved to the nearest cut that keeps every shared background on one side when
-    ``group_split`` is on.  Logs a move, and a group that cannot be kept whole."""
+    ``group_split`` is on.  ``h5``: see :func:`row_groups` (needed for an eager source).
+    Logs a move, and a group that cannot be kept whole."""
     n_total = int(n_total)
     n_train = int(n_total * train_ratio)
     if not group_split:
         return n_train
-    groups = row_groups(source)
+    groups = row_groups(source, h5)
     if groups is None:
         return n_train
+    if len(groups) < n_total:
+        raise ValueError(f"train_split: {len(groups)} row groups for {n_total} rows "
+                         "(h5= does not describe this source)")
     groups = groups[:n_total]
     if len(groups) == 0 or len(np.unique(groups)) == len(groups):
         return n_train                          # nothing shared

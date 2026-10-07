@@ -80,7 +80,15 @@ event under `h5_key: both` -- have the same `ic_key`. They are reported as
 ```
 
 and not as repeated collisions. `group_split: true` (the default) keeps each of them on one side of
-the cut, moving the cut by less than one group (`README_h5_data.md` §3).
+the cut, moving the cut by less than one group (`README_h5_data.md` §3). With `group_split: false`
+the cut can split one; that is reported as a leak:
+
+```
+  2 background(s) shared by several rows by design (hydro reuse or both legs of an event), 1 of them on both sides of the cut
+  [WARN] 1 shared background(s) are in both the train and the val split: the val loss is partly measured on backgrounds the model was trained on. Set group_split: true (the default) or move the cut.
+```
+
+and `duplicate_check: error` stops on it, as on a repeated collision.
 
 | `duplicate_check` (training config) | |
 |---|---|

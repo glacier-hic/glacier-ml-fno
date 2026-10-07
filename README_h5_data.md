@@ -151,10 +151,12 @@ group_split: true   # keep every shared background on one side of the train/val 
   `int(n_total * train_ratio)` is therefore moved to the nearest row where no background
   has rows on both sides (`data/split.py`, `MultiH5Array.row_groups()`), and the log says
   `group_split: train/val cut moved A -> B`. The move is less than one group (16 rows
-  with `both` and `--reuse 15`). Files that share nothing are cut as before, and so are
-  ROOT input and `lazy: false` (an eager ndarray has no row groups; the data manifest
-  still reports a background split by the cut). `evaluate.py` takes the setting from the training config. A run resumed
-  with a cut different from its manifest's is warned about. The older
+  with `both` and `--reuse 15`). `lazy: true` and `lazy: false` give the same cut (for
+  an eager ndarray the groups are read from the files' metadata). Files that share
+  nothing are cut as before, and so is ROOT input. `evaluate.py` takes the setting from
+  the training config. With `group_split: false`, a background on both sides of the cut
+  is a `[WARN]` in the data manifest, and stops the run under `duplicate_check: error`.
+  A run resumed with a cut different from its manifest's is warned about. The older
   `train_torch/*_h5_*.py` scripts read `h5_key: both` too, but cut without
   `group_split`.
 - `unique_bg` keeps only the events where `diag/bg_id == event index`. That way a

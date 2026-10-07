@@ -272,7 +272,9 @@ log(f'grid_params: {grid_params}')
 # nevents_in caps events (for ROOT it is applied here; for HDF5 build_source
 # already limited the window — min() is a no-op in that case).
 n_total = len(source) if nevents_in is None or nevents_in <= 0 else min(nevents_in, len(source))
-n_train = train_split(source, n_total, train_ratio, group_split=group_split, log=log)
+n_train = train_split(source, n_total, train_ratio, group_split=group_split, log=log,
+                      h5=dict(paths=source_paths, start_event=start_event, nevents=nevents_in,
+                              h5_key=h5_key, unique_bg=unique_bg))
 log(f'total events used: {n_total}  →  train={n_train}  val={n_total - n_train}')
 
 # which collisions this run trains and validates on (loc_libs/data/fingerprint.py)

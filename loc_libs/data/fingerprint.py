@@ -42,7 +42,7 @@ from pathlib import Path
 
 import numpy as np
 
-__all__ = ["MANIFEST_NAME", "h5_rows", "file_event_keys", "row_keys", "duplicates",
+__all__ = ["MANIFEST_NAME", "h5_view", "h5_rows", "file_event_keys", "row_keys", "duplicates",
            "overlap", "write_manifest", "read_manifest", "manifest_keys",
            "record_training_data", "format_rows", "check_eval_overlap"]
 
@@ -53,7 +53,7 @@ _CACHE_VERSION = 1
 
 
 # ---------------------------------------------------------------------------------- rows
-def _h5_view(paths, *, start_event=0, nevents=-1, h5_key="arr", unique_bg=None):
+def h5_view(paths, *, start_event=0, nevents=-1, h5_key="arr", unique_bg=None):
     """The MultiH5Array that ``build_source`` exposes for these arguments."""
     from read_3d_hdf5 import MultiH5Array
 
@@ -70,7 +70,7 @@ def h5_rows(paths, *, start_event=0, nevents=-1, h5_key="arr", unique_bg=None):
     arguments (same ``start_event`` / ``nevents`` / ``unique_bg`` rules as
     read_3d_data_hdf5), in row order; ``(path, event, key)`` when ``h5_key`` names
     several evolutions ('both').  Reads metadata only."""
-    view = _h5_view(paths, start_event=start_event, nevents=nevents, h5_key=h5_key,
+    view = h5_view(paths, start_event=start_event, nevents=nevents, h5_key=h5_key,
                     unique_bg=unique_bg)
     return view.source_rows() if len(view.keys) > 1 else view.source_events()
 
@@ -319,7 +319,7 @@ def record_training_data(model_dir, source_paths, *, n_total, n_train, start_eve
         log("data manifest: skipped, event fingerprints need HDF5 inputs")
         return None
     t0 = time.time()
-    view = _h5_view(paths, start_event=start_event, nevents=nevents, h5_key=h5_key,
+    view = h5_view(paths, start_event=start_event, nevents=nevents, h5_key=h5_key,
                     unique_bg=unique_bg)
     rows = (view.source_rows() if len(view.keys) > 1 else view.source_events())[:n_total]
     entries = row_keys(rows, h5_key, progress=log)
@@ -338,7 +338,7 @@ def record_training_data(model_dir, source_paths, *, n_total, n_train, start_eve
     if shared:
         log(f"  {len(shared)} background(s) shared by several rows by design (hydro reuse "
             "or both legs of an event)"
-            + (f", {len(shared_leak)} of them on both sides of the cut (group_split: false, or lazy: false?)"
+            + (f", {len(shared_leak)} of them on both sides of the cut"
                if shared_leak else ", each on one side of the cut"))
     for g in repeated[:5]:
         where = ", ".join(f"{'train' if i < n_train else 'val'} row {i} "
@@ -349,6 +349,13 @@ def record_training_data(model_dir, source_paths, *, n_total, n_train, start_eve
         msg = (f"{len(leak)} collision(s) are in both the train and the val split: the val "
                "loss is partly measured on training events (input files repeat each other -- "
                "same seeds?). Remove the repeated file(s) or events.")
+        if mode == "error":
+            raise ValueError("data manifest: " + msg)
+        log(f"  [WARN] {msg}")
+    if shared_leak:
+        msg = (f"{len(shared_leak)} shared background(s) are in both the train and the val "
+               "split: the val loss is partly measured on backgrounds the model was trained on. "
+               "Set group_split: true (the default) or move the cut.")
         if mode == "error":
             raise ValueError("data manifest: " + msg)
         log(f"  [WARN] {msg}")

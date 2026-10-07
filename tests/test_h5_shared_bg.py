@@ -300,3 +300,43 @@ def test_check_overlap_counts_shared_backgrounds_apart(tmp_path, monkeypatch, ca
     _write_pair(b, 4, reuse=2)                      # b now repeats a's collisions
     assert check_overlap.main([str(a), str(b), "--h5-key", "both"]) == 1
     assert "REPEATED inside these files: 2 collision(s)" in capsys.readouterr().out
+
+
+def test_train_split_eager_source_reads_groups_from_files(tmp_path):
+    p = tmp_path / "a.h5"
+    _write_pair(p, 10, reuse=5)
+    d = read_3d_data_hdf5(str(p), key="both", lazy=False)          # a plain ndarray
+    assert isinstance(d["arr"], np.ndarray) and len(d["arr"]) == 12
+    assert train_split(d["arr"], 12, 0.7) == 8                       # no groups: unmoved
+    h5 = dict(paths=[str(p)], start_event=0, nevents=-1, h5_key="both", unique_bg=None)
+    assert train_split(d["arr"], 12, 0.7, h5=h5, log=lambda m: None) == 6
+    lazy = MultiH5Array([str(p)], key="both", unique_bg=None)
+    assert train_split(lazy, 12, 0.7, h5=h5, log=lambda m: None) == 6   # same cut
+    # a window: rows 2.. of the file, as build_source(start_event=2) exposes them
+    d2 = read_3d_data_hdf5(str(p), key="arr", start_event=2, lazy=False)
+    h5w = dict(paths=[str(p)], start_event=2, nevents=-1, h5_key="arr")
+    assert train_split(d2["arr"], 8, 0.5, h5=h5w, log=lambda m: None) == 3
+    with pytest.raises(ValueError, match="row groups"):
+        train_split(np.zeros((20, 1)), 20, 0.5, h5=h5w)
+    # ROOT paths: nothing to read, cut as before
+    assert train_split(np.zeros((12, 1)), 12, 0.7,
+                       h5=dict(paths=["x.root"], h5_key="arr")) == 8
+
+
+def test_manifest_warns_and_errors_on_a_split_background(tmp_path, monkeypatch):
+    from data import fingerprint as fp
+
+    monkeypatch.setenv("FNO4D_KEY_CACHE", "off")
+    p = tmp_path / "a.h5"
+    _write_pair(p, 4, reuse=2)
+    log = []
+    fp.record_training_data(tmp_path, [str(p)], n_total=4, n_train=1, log=log.append)
+    text = "\n".join(log)
+    assert "1 of them on both sides of the cut" in text
+    assert "[WARN] 1 shared background(s) are in both the train and the val split" in text
+    with pytest.raises(ValueError, match="shared background"):
+        fp.record_training_data(tmp_path, [str(p)], n_total=4, n_train=1,
+                                log=lambda m: None, mode="error")
+    # a clean cut passes under error
+    fp.record_training_data(tmp_path, [str(p)], n_total=4, n_train=2,
+                            log=lambda m: None, mode="error")

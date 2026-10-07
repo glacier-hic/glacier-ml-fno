@@ -301,7 +301,9 @@ log(f'source:      {type(source).__name__}  shape={tuple(source.shape)}')
 log(f'grid_params: {grid_params}')
 
 n_total = len(source) if nevents_in is None or nevents_in <= 0 else min(nevents_in, len(source))
-n_train = train_split(source, n_total, train_ratio, group_split=group_split, log=log)
+n_train = train_split(source, n_total, train_ratio, group_split=group_split, log=log,
+                      h5=dict(paths=source_paths, start_event=start_event, nevents=nevents_in,
+                              h5_key=h5_key, unique_bg=unique_bg))
 log(f'total events used: {n_total}  →  train={n_train}  val={n_total - n_train}')
 
 # the manifest of the resumed run keeps its train rows: the model has seen those too
