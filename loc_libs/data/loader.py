@@ -115,7 +115,7 @@ def build_dataloaders(source, *, n_total, train_ratio, xyslice, etaslice, tausli
                       norm_cfg, grid_params, backend, batch_size, test_batch_sizes,
                       num_workers=0, prefetch_factor=2, downsample_cfg=None,
                       locality_block=None, norm_chunk_size=64, normalizer=None,
-                      windowing=None, collate_seed=0):
+                      windowing=None, collate_seed=0, n_train=None):
     """Build (train_loader, test_loaders, normalizer) for any backend/source.
 
     Used by both torch and MLX: workers do the I/O and the collate returns
@@ -151,6 +151,10 @@ def build_dataloaders(source, *, n_total, train_ratio, xyslice, etaslice, tausli
     **Call ``data.collate.validate_windowing(windowing, model_type)`` first.**
     This function does not know the model type, and an autoregressive window
     under a tau-mixing model leaks silently (§7c).
+
+    ``n_train`` — the train/val cut; ``None`` (default) is
+    ``int(n_total * train_ratio)``.  The workflow scripts pass
+    ``data.split.train_split(...)``, which keeps a shared background on one side.
     """
     # 1) optional downsample wrap — auto-bind the coarse grid
     dkw = parse_downsample_cfg(downsample_cfg)
@@ -159,7 +163,9 @@ def build_dataloaders(source, *, n_total, train_ratio, xyslice, etaslice, tausli
         grid_params = downsampled_grid_params(grid_params, **dkw)
 
     # 2) split (index remap; no array copies)
-    n_train = int(n_total * train_ratio)
+    if n_train is None:
+        n_train = int(n_total * train_ratio)
+    n_train = int(n_train)
 
     # 3) normalizer (+ chunked fit on the train range for data-driven variants).
     #    A caller-supplied normalizer (e.g. loaded from a checkpoint) is used

@@ -19,9 +19,11 @@ in memory.
     python loc_libs/h5_inspect.py FILE.h5 --stats --event 0
     ```
 - **FNO4d does not depend on js-contrib.** js-contrib only *produces* some of these
-  files. Both tools are vendored from js-contrib (`repad_to` from PyJetscape
-  `fno_h5_writer.py`, `utils/h5_inspect.py`) and should be refreshed from there if the
-  file formats change.
+  files. Both tools are vendored from js-contrib (`repad_to`, `write_row_view`,
+  `refresh_row_views` from PyJetscape `fno_h5_writer.py`; `utils/h5_inspect.py`) and
+  should be refreshed from there if the file formats change. Last checked against
+  js-contrib `22c865f` (2026-10-07): the shared-background layout (§2) is supported,
+  `h5_inspect.py` and `fast_data/h5_compression.py` match js-contrib.
 
 ---
 
@@ -79,10 +81,32 @@ The root attributes `pairing = "bg_jet"`, `arr_is` and `arr_bg_is` describe the 
 evolution.
 
 **Reused backgrounds.** With X-SCAPE `setReuseHydro` (`run_prod_jet.py --reuse N`), N
-jet events share one background, so `arr_bg` stores each background N times.
-PyJetscape writes `diag/bg_id`, the file-local index of the **first** event that used
-each background. FastHydro pair files and runs with `--reuse 1` have one background per
-event.
+jet events share one background. PyJetscape writes `diag/bg_id`, the file-local index of
+the **first** event that used each background. FastHydro pair files and runs with
+`--reuse 1` have one background per event.
+
+**Shared-background layout** (js-contrib `66bc85e`, the default for `--reuse N > 1`;
+root attribute `bg_layout = "shared"`). Each background is stored once:
+
+| Dataset | Is |
+|---|---|
+| `arr_bg_store` | the backgrounds, each in the row of its first event; the other rows are never written |
+| `arr_bg_rows` | `(nevents,)` int32: the store row of every event (equal to `diag/bg_id`) |
+| `arr_bg` | an HDF5 **virtual dataset** over the store (a "row view"): row i = `arr_bg_store[arr_bg_rows[i]]` |
+
+`arr_bg` reads exactly like the full layout, so the loader needs nothing special. It
+checks two things: that `h5_key` is not `arr_bg_store` (whose unwritten rows read as
+zeros), and that the view still matches its store (a stale view means an unfinished file
+or a store resized by a tool that does not rebuild views; `repad_h5.py` fixes it). If a
+file has `arr_bg_rows` but no `diag/bg_id`, `unique_bg` uses `arr_bg_rows`. A copy that
+takes `arr_bg` alone (e.g. `h5copy` of the dataset) loses the store and reads zeros:
+copy whole files.
+
+**Edge flags** (js-contrib `bb19958`, newer files only):
+`diag/{bg,jet}_edge_e_max[_eta]` are the largest energy densities on the output grid's
+x/y (eta) faces over all frames, and `diag/{bg,jet}_hit_edge` flags fluid above
+freeze-out that reached the edge of the stored box. The loader does not filter on them;
+look at them with `h5_inspect.py` before training on a new grid.
 
 **No gridded source.** PyJetscape pair files have `source/droplets` but no `source/S`.
 MUSIC evaluates the liquefier per cell and step and never stores a grid of it. A model
@@ -99,8 +123,10 @@ Two keys are available in every HDF5 training, resume, evaluate and precheck scr
 `train_torch/*_h5_*.py` and `workflow_torch/{train,resume,evaluate,eta_profile_precheck}.py`.
 
 ```yaml
-h5_key: arr_bg      # evolution to read: arr (default) | arr_bg
+h5_key: arr_bg      # evolution to read: arr (default) | arr_bg | both | [arr_bg, arr]
 unique_bg: null     # drop reused backgrounds; null = on for arr_bg, off for arr
+                    #   (per key under both); or {arr_bg: true, arr: true}
+group_split: true   # keep every shared background on one side of the train/val cut
 ```
 
 | Goal | Files | Settings |
@@ -109,9 +135,30 @@ unique_bg: null     # drop reused backgrounds; null = on for arr_bg, off for arr
 | Bulk hydro from pair files | pair files | `h5_key: arr_bg` (`unique_bg` defaults on) |
 | Medium + jet deposition | pair files, or fast_data `*_jet` files | defaults (`h5_key: arr`) |
 | One jet per background | pair files | `h5_key: arr`, `unique_bg: true` |
+| Both: medium alone and medium + jet | pair files | `h5_key: both` (each background once, every jet leg) |
+| Both, one jet per background | pair files | `h5_key: both`, `unique_bg: true` |
 
 - Whatever the key, the data is returned under `dat['arr']`, together with the
   freeze-out vectors that belong to it. Nothing downstream changes.
+- **`h5_key: both`** (= `[arr_bg, arr]`) reads each leg as its own row, interleaved
+  event by event within each file: `bg_0, jet_0, jet_1, …, jet_14, (next file)` under
+  `--reuse 15`, `bg_0, jet_0, bg_1, jet_1, …` without reuse. Every row gets its own
+  leg's freeze-out vectors. `dat['row_keys']` says which leg each row is; the manifest
+  records it per row as `key`. A plain file has no `arr_bg` and raises.
+- **`group_split`** (default on; `train.py`, `resume.py`, `evaluate.py`,
+  `eta_profile_precheck.py`). The two legs of an event, and the jet legs on one reused
+  background, are identical until the first droplet deposits. The cut at
+  `int(n_total * train_ratio)` is therefore moved to the nearest row where no background
+  has rows on both sides (`data/split.py`, `MultiH5Array.row_groups()`), and the log says
+  `group_split: train/val cut moved A -> B`. The move is less than one group (16 rows
+  with `both` and `--reuse 15`). `lazy: true` and `lazy: false` give the same cut (for
+  an eager ndarray the groups are read from the files' metadata). Files that share
+  nothing are cut as before, and so is ROOT input. `evaluate.py` takes the setting from
+  the training config. With `group_split: false`, a background on both sides of the cut
+  is a `[WARN]` in the data manifest, and stops the run under `duplicate_check: error`.
+  A run resumed with a cut different from its manifest's is warned about. The older
+  `train_torch/*_h5_*.py` scripts read `h5_key: both` too, but cut without
+  `group_split`.
 - `unique_bg` keeps only the events where `diag/bg_id == event index`. That way a
   background is trained on once and cannot appear on both sides of the train/val split.
   Files without `diag/bg_id` are kept whole. An event whose `bg_id` is NaN is kept.
@@ -136,6 +183,11 @@ m = MultiH5Array(files, key="arr_bg", unique_bg=True)
 m[0:8]                  # reads 8 events; dropped events are skipped
 m.source_events()       # [(file, file-local index), ...] per row
                         #   -> look up droplets / showers / diag of a training event
+
+b = MultiH5Array(files, key="both", unique_bg=None)   # arr_bg unique, every arr
+b.source_rows()         # [(file, file-local index, 'arr_bg' | 'arr'), ...]
+b.freezeout()           # (ntau, tau) per row, from the row's own leg
+b.row_groups()          # (n,) background label per row -> data.split.train_split
 ```
 
 - A list of files is treated as **one** logical dataset, concatenated in order.
@@ -209,6 +261,9 @@ It exits with `error: ...` and changes nothing if the files cannot be reconciled
 - **Every tau-carrying dataset grows together**: `arr`, `arr_bg`, `source/S`,
   `source/P_cart`. It finds them by their `tau_axis` attribute, or by name in older
   files. A pair file therefore stays consistent, and either key works afterwards.
+- **Shared-background files**: the store `arr_bg_store` is grown and the virtual
+  `arr_bg` is rebuilt over it (virtual datasets cannot be resized). Before this was
+  vendored, `repad_h5.py` refused these files as "not growable".
 - **Mixed campaigns work.** Pair files and single `H5BulkWriter` files can be repadded
   together and trained on together, if their grids match.
 - **Only grows.** Shrinking would discard data, so a target shorter than any file is
@@ -230,8 +285,9 @@ only memory and compute, as described in §5.
 
 1. `python loc_libs/h5_inspect.py FILE.h5`: is it a single or a pair file, what is the grid, and does
    it have `diag/bg_id`?
-2. Choose `h5_key`. For `arr_bg`, check the `n_dropped_bg` line in the log, which shows
-   how many reused backgrounds were removed.
+2. Choose `h5_key` (`arr_bg`, `arr` or `both`). For `arr_bg` and `both`, check the
+   log line that shows how many reused backgrounds were removed, and the
+   `group_split` line that shows where the train/val cut went.
 3. `python loc_libs/repad_h5.py FILES --choose-ntau N`: bring every file of the run
    to one `choose_ntau` (and keep that number for evaluation).
 4. For windowed training, keep `skip_freezeout: true`, so windows targeting padding

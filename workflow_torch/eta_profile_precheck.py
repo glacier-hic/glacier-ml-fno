@@ -51,7 +51,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).parent.parent / 'loc_libs'))
 
-from data import build_source                                        # noqa: E402
+from data import build_source, train_split                           # noqa: E402
 from downsample import (DownsampledArrayView, downsampled_grid_params,  # noqa: E402
                         parse_downsample_cfg)
 from envelope_basis import project_log_ref                           # noqa: E402
@@ -89,8 +89,9 @@ input_dir   = cfg.get('input_dir', '../data')
 input_files = cfg.get('input_files', [])
 nevents_in  = cfg.get('nevents_in', -1)
 start_event = cfg.get('start_event', 0)
-h5_key      = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' (pair files)
+h5_key      = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' | 'both' (pair files)
 unique_bg   = cfg.get('unique_bg', None)   # [HDF5] drop reused backgrounds; None = on for arr_bg
+group_split = cfg.get('group_split', True) # [HDF5] the cut train.py makes
 train_ratio = cfg.get('train_ratio', 0.8)
 xyslice     = _slice(cfg.get('xyslice',  [None, -1]))
 etaslice    = _slice(cfg.get('etaslice', [None, None]))
@@ -122,7 +123,7 @@ if dkw:
     grid_params = downsampled_grid_params(grid_params, **dkw)
 
 n_total = len(source) if nevents_in is None or nevents_in <= 0 else min(nevents_in, len(source))
-n_train = int(n_total * train_ratio)
+n_train = train_split(source, n_total, train_ratio, group_split=group_split)
 if n_train < 1:
     raise SystemExit(f'train split is empty (n_total={n_total}, train_ratio={train_ratio})')
 print(f'events: {n_total} total -> {n_train} train (the split the ref is fitted on)')

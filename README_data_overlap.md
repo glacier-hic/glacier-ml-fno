@@ -53,7 +53,8 @@ split is known, and writes `model_dir/data_manifest.json` next to `normalizer.np
 - `settings`: `h5_key`, `unique_bg`, `start_event`, `nevents`, `n_total`, `n_train`, the config and
   the input files;
 - `files`: path, size, mtime and the seed attributes (`prod_seed`, `master_seed`, …);
-- `splits.train` / `splits.val`: one entry per row, `{file, event, ic_key, seed_key}`;
+- `splits.train` / `splits.val`: one entry per row, `{file, event, ic_key, seed_key}`, plus `key`
+  (`arr_bg` / `arr`) when the run reads several evolutions (`h5_key: both`);
 - `history`: one line per run, and `resume.py` keeps the resumed run's train rows (the model has
   seen them too).
 
@@ -69,6 +70,25 @@ data manifest: 275 events fingerprinted in … s; 25 collision(s) appear more th
 
 A collision on both sides of the cut means the val loss, and with it the best-model selection, is
 partly measured on training events.
+
+**Backgrounds shared by design** are counted apart. Rows that start from one background on
+purpose -- the jet legs on a reused background (`diag/bg_id`, `--reuse N`), and both legs of an
+event under `h5_key: both` -- have the same `ic_key`. They are reported as
+
+```
+  2 background(s) shared by several rows by design (hydro reuse or both legs of an event), each on one side of the cut
+```
+
+and not as repeated collisions. `group_split: true` (the default) keeps each of them on one side of
+the cut, moving the cut by less than one group (`README_h5_data.md` §3). With `group_split: false`
+the cut can split one; that is reported as a leak:
+
+```
+  2 background(s) shared by several rows by design (hydro reuse or both legs of an event), 1 of them on both sides of the cut
+  [WARN] 1 shared background(s) are in both the train and the val split: the val loss is partly measured on backgrounds the model was trained on. Set group_split: true (the default) or move the cut.
+```
+
+and `duplicate_check: error` stops on it, as on a repeated collision.
 
 | `duplicate_check` (training config) | |
 |---|---|
@@ -115,7 +135,11 @@ python check_overlap.py ../data/dAu_50ev_mb_test.h5 --against ../data/dAu_25ev_m
 python check_overlap.py TEST.h5 --manifest RUN/checkpoints/data_manifest.json
 python check_overlap.py A.h5 B.h5 C.h5                     # repeats inside a data set
 python check_overlap.py PAIRS.h5 --h5-key arr_bg --unique-bg
+python check_overlap.py PAIRS.h5 --h5-key both
 ```
+
+Backgrounds shared by design within a file (see §2) are listed on their own line and do not count
+as repeats.
 
 It lists, per file, how many events are the same collision as one in `--against` or in the
 manifest's train / val rows, with examples, and repeats inside the given files. The exit status is

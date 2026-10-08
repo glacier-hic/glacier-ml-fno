@@ -42,7 +42,7 @@ from pathlib import Path
 
 import numpy as np
 
-__all__ = ["MANIFEST_NAME", "h5_rows", "file_event_keys", "row_keys", "duplicates",
+__all__ = ["MANIFEST_NAME", "h5_view", "h5_rows", "file_event_keys", "row_keys", "duplicates",
            "overlap", "write_manifest", "read_manifest", "manifest_keys",
            "record_training_data", "format_rows", "check_eval_overlap"]
 
@@ -53,21 +53,26 @@ _CACHE_VERSION = 1
 
 
 # ---------------------------------------------------------------------------------- rows
-def h5_rows(paths, *, start_event=0, nevents=-1, h5_key="arr", unique_bg=None):
-    """``[(path, file-local event)]``, one per row that ``build_source`` exposes for these
-    arguments (same ``start_event`` / ``nevents`` / ``unique_bg`` rules as
-    read_3d_data_hdf5), in row order.  Reads metadata only."""
+def h5_view(paths, *, start_event=0, nevents=-1, h5_key="arr", unique_bg=None):
+    """The MultiH5Array that ``build_source`` exposes for these arguments."""
     from read_3d_hdf5 import MultiH5Array
 
     paths = [str(paths)] if isinstance(paths, (str, os.PathLike)) else [str(p) for p in paths]
-    if unique_bg is None:
-        unique_bg = (h5_key == "arr_bg")
-    full = MultiH5Array(paths, key=h5_key, unique_bg=bool(unique_bg))
+    full = MultiH5Array(paths, key=h5_key, unique_bg=unique_bg)
     total = len(full)
     start = int(start_event or 0)
     stop = total if nevents is None or int(nevents) <= 0 else min(start + int(nevents), total)
-    view = MultiH5Array(paths, start, stop, key=h5_key, unique_bg=bool(unique_bg))
-    return view.source_events()
+    return MultiH5Array(paths, start, stop, key=h5_key, unique_bg=unique_bg)
+
+
+def h5_rows(paths, *, start_event=0, nevents=-1, h5_key="arr", unique_bg=None):
+    """``[(path, file-local event)]``, one per row that ``build_source`` exposes for these
+    arguments (same ``start_event`` / ``nevents`` / ``unique_bg`` rules as
+    read_3d_data_hdf5), in row order; ``(path, event, key)`` when ``h5_key`` names
+    several evolutions ('both').  Reads metadata only."""
+    view = h5_view(paths, start_event=start_event, nevents=nevents, h5_key=h5_key,
+                    unique_bg=unique_bg)
+    return view.source_rows() if len(view.keys) > 1 else view.source_events()
 
 
 # ---------------------------------------------------------------------------------- keys
@@ -163,13 +168,22 @@ def file_event_keys(path, h5_key="arr", events=None, *, progress=None):
 
 def row_keys(rows, h5_key="arr", *, progress=None):
     """Keys of ``rows`` (as :func:`h5_rows` returns): list of dicts with file, event,
-    ic_key, seed_key, in row order."""
+    ic_key, seed_key, in row order -- and key, for rows that name their evolution."""
     by_file = defaultdict(list)
-    for p, e in rows:
-        by_file[p].append(e)
-    keys = {p: file_event_keys(p, h5_key, evs, progress=progress) for p, evs in by_file.items()}
-    return [{"file": p, "event": int(e), "ic_key": keys[p][e][0], "seed_key": keys[p][e][1]}
-            for p, e in rows]
+    for r in rows:
+        by_file[(r[0], r[2] if len(r) > 2 else h5_key)].append(r[1])
+    keys = {(p, k): file_event_keys(p, k, evs, progress=progress)
+            for (p, k), evs in by_file.items()}
+    out = []
+    for r in rows:
+        p, e = r[0], int(r[1])
+        k = r[2] if len(r) > 2 else h5_key
+        ent = {"file": p, "event": e, "ic_key": keys[(p, k)][e][0],
+               "seed_key": keys[(p, k)][e][1]}
+        if len(r) > 2:
+            ent["key"] = k
+        out.append(ent)
+    return out
 
 
 # ---------------------------------------------------------------------------- comparisons
@@ -256,8 +270,8 @@ def write_manifest(path, *, train, val, settings, previous=None):
     files = sorted({r["file"] for r in train + val})
     if previous:
         old = previous["splits"]["train"]
-        seen = {(r["file"], r["event"]) for r in train}
-        train = train + [r for r in old if (r["file"], r["event"]) not in seen]
+        seen = {(r["file"], r["event"], r.get("key")) for r in train}
+        train = train + [r for r in old if (r["file"], r["event"], r.get("key")) not in seen]
         files = sorted(set(files) | {r["file"] for r in old})
     doc = {
         "format": MANIFEST_FORMAT, "version": MANIFEST_VERSION,
@@ -305,16 +319,28 @@ def record_training_data(model_dir, source_paths, *, n_total, n_train, start_eve
         log("data manifest: skipped, event fingerprints need HDF5 inputs")
         return None
     t0 = time.time()
-    rows = h5_rows(paths, start_event=start_event, nevents=nevents, h5_key=h5_key,
-                   unique_bg=unique_bg)[:n_total]
+    view = h5_view(paths, start_event=start_event, nevents=nevents, h5_key=h5_key,
+                    unique_bg=unique_bg)
+    rows = (view.source_rows() if len(view.keys) > 1 else view.source_events())[:n_total]
     entries = row_keys(rows, h5_key, progress=log)
     train, val = entries[:n_train], entries[n_train:]
+    # rows on one background by design (hydro reuse, both legs of an event) are expected
+    # to match; only matches beyond that are repeated collisions
+    design = view.row_groups()[:n_total]
     groups = duplicates(entries)
-    leak = [g for g in groups if min(g) < n_train <= max(g)]
+    shared = [g for g in groups if len({int(design[i]) for i in g}) == 1]
+    repeated = [g for g in groups if len({int(design[i]) for i in g}) > 1]
+    leak = [g for g in repeated if min(g) < n_train <= max(g)]
+    shared_leak = [g for g in shared if min(g) < n_train <= max(g)]
     log(f"data manifest: {len(entries)} events fingerprinted in {time.time() - t0:.1f} s; "
-        f"{len(groups)} collision(s) appear more than once"
+        f"{len(repeated)} collision(s) appear more than once"
         + (f", {len(leak)} of them on both sides of the train/val cut" if leak else ""))
-    for g in groups[:5]:
+    if shared:
+        log(f"  {len(shared)} background(s) shared by several rows by design (hydro reuse "
+            "or both legs of an event)"
+            + (f", {len(shared_leak)} of them on both sides of the cut"
+               if shared_leak else ", each on one side of the cut"))
+    for g in repeated[:5]:
         where = ", ".join(f"{'train' if i < n_train else 'val'} row {i} "
                           f"({os.path.basename(entries[i]['file'])} event {entries[i]['event']})"
                           for i in g[:4])
@@ -323,6 +349,13 @@ def record_training_data(model_dir, source_paths, *, n_total, n_train, start_eve
         msg = (f"{len(leak)} collision(s) are in both the train and the val split: the val "
                "loss is partly measured on training events (input files repeat each other -- "
                "same seeds?). Remove the repeated file(s) or events.")
+        if mode == "error":
+            raise ValueError("data manifest: " + msg)
+        log(f"  [WARN] {msg}")
+    if shared_leak:
+        msg = (f"{len(shared_leak)} shared background(s) are in both the train and the val "
+               "split: the val loss is partly measured on backgrounds the model was trained on. "
+               "Set group_split: true (the default) or move the cut.")
         if mode == "error":
             raise ValueError("data manifest: " + msg)
         log(f"  [WARN] {msg}")
@@ -335,6 +368,12 @@ def record_training_data(model_dir, source_paths, *, n_total, n_train, start_eve
                 previous = read_manifest(p)
                 log(f"data manifest: resuming {p} ({len(previous['splits']['train'])} train "
                     "rows kept)")
+                was = previous.get("settings", {})
+                if (was.get("n_total") == int(n_total) and was.get("n_train") is not None
+                        and int(was["n_train"]) != int(n_train)):
+                    log(f"  [WARN] data manifest: the resumed run cut train/val at "
+                        f"{was['n_train']}, this one at {n_train} (group_split?); val rows "
+                        "it trained on are kept as train rows")
                 break
             except (OSError, ValueError):
                 continue
@@ -342,7 +381,8 @@ def record_training_data(model_dir, source_paths, *, n_total, n_train, start_eve
         if resume_from:
             log("  [WARN] data manifest: the resumed run has none; the rows its first part "
                 "trained on are not recorded")
-    settings = dict(h5_key=h5_key, unique_bg=unique_bg, start_event=int(start_event or 0),
+    settings = dict(h5_key=h5_key if isinstance(h5_key, str) else list(h5_key),
+                    unique_bg=unique_bg, start_event=int(start_event or 0),
                     nevents=int(nevents if nevents is not None else -1), n_total=int(n_total),
                     n_train=int(n_train), **(extra_settings or {}))
     doc = write_manifest(path, train=train, val=val, settings=settings, previous=previous)
