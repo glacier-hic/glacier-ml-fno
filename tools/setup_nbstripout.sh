@@ -6,10 +6,10 @@
 # per clone in .git/config.  This script handles both steps.
 #
 # Usage:
-#   bash setup_nbstripout.sh            # install for this clone only
-#   bash setup_nbstripout.sh --global   # install globally (~/.gitconfig)
-#   bash setup_nbstripout.sh --status   # check current status and exit
-#   bash setup_nbstripout.sh -h|--help  # show this help
+#   bash tools/setup_nbstripout.sh            # install for this clone only
+#   bash tools/setup_nbstripout.sh --global   # install globally (~/.gitconfig)
+#   bash tools/setup_nbstripout.sh --status   # check current status and exit
+#   bash tools/setup_nbstripout.sh -h|--help  # show this help
 
 set -euo pipefail
 
@@ -18,7 +18,7 @@ log()  { echo "[setup_nbstripout] $*"; }
 warn() { echo "[setup_nbstripout] WARNING: $*" >&2; }
 die()  { echo "[setup_nbstripout] ERROR: $*" >&2; exit 1; }
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"      # tools/ -> repo root
 
 # ── parse flags ───────────────────────────────────────────────────────────────
 GLOBAL=false
@@ -26,7 +26,7 @@ STATUS_ONLY=false
 
 usage() {
     cat <<EOF
-Usage: bash setup_nbstripout.sh [OPTIONS]
+Usage: bash tools/setup_nbstripout.sh [OPTIONS]
 
 Options:
   --global   Register the filter driver in ~/.gitconfig so it is active for

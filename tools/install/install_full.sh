@@ -6,8 +6,8 @@
 # are inherited (unlike install.sh which uses --system-site-packages).
 #
 # Usage:
-#   bash install_full.sh --venv  [--name NAME] [--gcs]
-#   bash install_full.sh --conda [--name NAME] [--gcs]
+#   bash tools/install/install_full.sh --venv  [--name NAME] [--gcs]
+#   bash tools/install/install_full.sh --conda [--name NAME] [--gcs]
 #
 # Options:
 #   --venv          Create a plain Python virtualenv (default if neither given).
@@ -19,8 +19,8 @@
 #   -h, --help      Show this help message and exit.
 #
 # Examples:
-#   bash install_full.sh --venv --name .venv
-#   bash install_full.sh --conda --name fno4d_gcs --gcs
+#   bash tools/install/install_full.sh --venv --name .venv
+#   bash tools/install/install_full.sh --conda --name fno4d_gcs --gcs
 
 set -euo pipefail
 
@@ -29,13 +29,13 @@ log()  { echo "[install_full.sh] $*"; }
 warn() { echo "[install_full.sh] WARNING: $*" >&2; }
 die()  { echo "[install_full.sh] ERROR: $*" >&2; exit 1; }
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"   # tools/install/ -> repo root
 cd "$REPO_ROOT"
 
 # ── usage ─────────────────────────────────────────────────────────────────────
 usage() {
     cat <<EOF
-Usage: bash install_full.sh [--venv|--conda] [--name NAME] [--gcs] [-h]
+Usage: bash tools/install/install_full.sh [--venv|--conda] [--name NAME] [--gcs] [-h]
 
 Environment type (choose one; defaults to --venv):
   --venv          Create a plain Python virtualenv (no system packages).
@@ -72,7 +72,7 @@ while [[ $# -gt 0 ]]; do
         --torch=*)     TORCH_VERSION="${1#--torch=}" ;;
         --gcs)         INSTALL_GCS=true ;;
         -h|--help)     usage; exit 0 ;;
-        *) die "Unknown argument: $1  (run 'bash install_full.sh --help' for usage)" ;;
+        *) die "Unknown argument: $1  (run 'bash tools/install/install_full.sh --help' for usage)" ;;
     esac
     shift
 done
@@ -154,7 +154,7 @@ To fix manually, install a Python that includes the venv module:
     pip3 install --user virtualenv
     virtualenv $VENV_DIR
 
-Then re-run: bash install_full.sh --venv --name $ENV_NAME
+Then re-run: bash tools/install/install_full.sh --venv --name $ENV_NAME
 VENV_HELP
             exit 1
         fi
@@ -205,7 +205,7 @@ Install Miniconda (recommended — ~130 MB, minimal Python + conda):
     https://www.anaconda.com/download
 
 After installation, open a new terminal so that 'conda' is in PATH, then:
-    bash install_full.sh --conda --name ${ENV_NAME}
+    bash tools/install/install_full.sh --conda --name ${ENV_NAME}
 CONDA_HELP
         exit 1
     fi
@@ -350,8 +350,7 @@ install_torch_linux() {
 # ── main install ──────────────────────────────────────────────────────────────
 if [[ "$PLATFORM" == "mac" ]]; then
     if [[ -n "$TORCH_VERSION" ]]; then
-        log "Installing Mac Silicon requirements (base + mlx) with pinned torch==${TORCH_VERSION} ..."
-        $PIP install -r "$REPO_ROOT/requirements-base.txt" "mlx>=0.16"
+        log "Installing pinned torch==${TORCH_VERSION} (Mac Silicon) ..."
         # PyPI mac wheels use plain version numbers (no +cpu suffix)
         if ! $PIP install --dry-run --quiet "torch==${TORCH_VERSION}" \
                 &>/dev/null; then
@@ -367,15 +366,16 @@ if [[ "$PLATFORM" == "mac" ]]; then
         fi
         $PIP install "torch==${TORCH_VERSION}" torchvision
     else
-        log "Installing Mac Silicon requirements (torch + mlx + base) ..."
-        $PIP install -r "$REPO_ROOT/requirements-mac.txt"
+        log "Installing torch (Mac Silicon) ..."
+        $PIP install torch torchvision
     fi
 
 elif [[ "$PLATFORM" == "linux" ]]; then
     install_torch_linux
-    log "Installing Linux base requirements ..."
-    $PIP install -r "$REPO_ROOT/requirements-linux.txt"
 fi
+# glacierfno's dependencies come from python/pyproject.toml (installed below)
+EXTRAS="osdf"
+[[ "$PLATFORM" == "mac" ]] && EXTRAS="osdf,mlx"
 
 # ── cloud storage (opt-in) ────────────────────────────────────────────────────
 # In a fresh env there is no pre-existing fsspec conflict, so we pre-install
@@ -400,8 +400,8 @@ except ImportError: pass
     log "Cloud constraints: $(tr '\n' ' ' < "$_CLOUD_CONSTRAINTS")"
 
     if [[ "$INSTALL_GCS" == true ]]; then
-        log "Installing GCS storage requirements (requirements-gcs.txt) ..."
-        $PIP install -r "$REPO_ROOT/requirements-gcs.txt" -c "$_CLOUD_CONSTRAINTS"
+        log "Installing the gcs extra (gcsfs, google-cloud-storage, tqdm) ..."
+        $PIP install -e "$REPO_ROOT/python[gcs]" -c "$_CLOUD_CONSTRAINTS"
     fi
 
     rm -f "$_CLOUD_CONSTRAINTS"
@@ -410,16 +410,12 @@ else
 fi
 
 # ── local editable installs (both platforms) ──────────────────────────────────
-log "Installing loc_libs (editable) ..."
-$PIP install -e "$REPO_ROOT/loc_libs"
+log "Installing glacierfno + neuralop_mlx (editable, python/[$EXTRAS]) ..."
+$PIP install -e "$REPO_ROOT/python[$EXTRAS]"
 
+NEURALOP_DIR="$REPO_ROOT/neuraloperator-4d-2.0.0"
 log "Installing neuraloperator-4d-2.0.0 (editable) ..."
-$PIP install -e "$REPO_ROOT/neuraloperator-4d-2.0.0"
-
-if [[ "$PLATFORM" == "mac" ]]; then
-    log "Installing neuralop_mlx (editable, from repo root) ..."
-    $PIP install -e "$REPO_ROOT"
-fi
+$PIP install -e "$NEURALOP_DIR"
 
 # ── nbstripout git hook ───────────────────────────────────────────────────────
 # .gitattributes is already tracked in the repo (filter=nbstripout on *.ipynb);
@@ -450,4 +446,4 @@ if [[ "$PLATFORM" == "mac" ]]; then
 else
     log "  python -c \"import neuralop; import torch; print('CUDA:', torch.cuda.is_available())\""
 fi
-log "  python -c \"from loc_libs.read_3d_root import read_3d_data; print('loc_libs OK')\""
+log "  python -c \"import glacierfno.data, glacierfno.remote; print('glacierfno OK')\""

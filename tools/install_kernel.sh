@@ -7,12 +7,12 @@
 #   Virtualenv → basename of $VIRTUAL_ENV
 #
 # Override any derived value with the KERNEL_NAME environment variable:
-#   KERNEL_NAME=my_name bash install_kernel.sh
+#   KERNEL_NAME=my_name bash tools/install_kernel.sh
 #
 # Usage:
-#   bash install_kernel.sh                  # auto-detect name
-#   KERNEL_NAME=fno4d bash install_kernel.sh  # explicit name
-#   KERNEL_DISPLAY_NAME="FNO4d (MLX)" bash install_kernel.sh
+#   bash tools/install_kernel.sh                  # auto-detect name
+#   KERNEL_NAME=fno4d bash tools/install_kernel.sh  # explicit name
+#   KERNEL_DISPLAY_NAME="FNO4d (MLX)" bash tools/install_kernel.sh
 #
 # The kernel is registered for the current user (--user flag), so it is
 # visible in JupyterLab / Jupyter Notebook regardless of how they were
@@ -35,7 +35,7 @@ die()  { echo "[install_kernel.sh] ${RED}ERROR${NC} $*" >&2; exit 1; }
 # ── usage ─────────────────────────────────────────────────────────────────────
 usage() {
     cat <<EOF
-Usage: bash install_kernel.sh [-h|--help]
+Usage: bash tools/install_kernel.sh [-h|--help]
 
 Environment variables (all optional — values are auto-detected):
   KERNEL_NAME          Kernel identifier used internally by Jupyter.
@@ -44,16 +44,16 @@ Environment variables (all optional — values are auto-detected):
                        Defaults to "<KERNEL_NAME> (Python X.Y)".
 
 Examples:
-  bash install_kernel.sh
-  KERNEL_NAME=fno4d_cu124 bash install_kernel.sh
-  KERNEL_DISPLAY_NAME="FNO4d CUDA 12.4" bash install_kernel.sh
+  bash tools/install_kernel.sh
+  KERNEL_NAME=fno4d_cu124 bash tools/install_kernel.sh
+  KERNEL_DISPLAY_NAME="FNO4d CUDA 12.4" bash tools/install_kernel.sh
 EOF
 }
 
 for arg in "$@"; do
     case "$arg" in
         -h|--help) usage; exit 0 ;;
-        *) die "Unknown argument: $arg  (run 'bash install_kernel.sh --help' for usage)" ;;
+        *) die "Unknown argument: $arg  (run 'bash tools/install_kernel.sh --help' for usage)" ;;
     esac
 done
 

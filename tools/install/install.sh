@@ -7,11 +7,11 @@
 # reinstalling them.
 #
 # Usage:
-#   bash install.sh                 # base + platform deps only (no cloud storage)
-#   bash install.sh --gcs           # + Google Cloud Storage (gcsfs, google-cloud-storage)
-#   bash install.sh --conda         # install into active non-base conda env (no venv)
+#   bash tools/install/install.sh                 # base + platform deps only (no cloud storage)
+#   bash tools/install/install.sh --gcs           # + Google Cloud Storage (gcsfs, google-cloud-storage)
+#   bash tools/install/install.sh --conda         # install into active non-base conda env (no venv)
 #
-# Cloud flags install requirements-gcs.txt on top of base.
+# --gcs adds the gcs extra of python/pyproject.toml (gcsfs, google-cloud-storage, tqdm).
 # The fsspec family (gcsfs, fsspec) is pinned to match any version already
 # present in the environment to avoid conflicts with datasets/lightning.
 # The --conda flag is useful when you want packages registered in the conda
@@ -25,13 +25,13 @@ log()  { echo "[install.sh] $*"; }
 warn() { echo "[install.sh] WARNING: $*" >&2; }
 die()  { echo "[install.sh] ERROR: $*" >&2; exit 1; }
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"   # tools/install/ -> repo root
 cd "$REPO_ROOT"
 
 # ── parse flags ───────────────────────────────────────────────────────────────
 usage() {
     cat <<EOF
-Usage: bash install.sh [OPTIONS]
+Usage: bash tools/install/install.sh [OPTIONS]
 
 Options:
   --gcs     Install Google Cloud Storage backend (gcsfs, google-cloud-storage).
@@ -54,7 +54,7 @@ for arg in "$@"; do
         --conda)       USE_CONDA_FLAG=true ;;
         --gcs)         INSTALL_GCS=true ;;
         -h|--help)     usage; exit 0 ;;
-        *) die "Unknown argument: $arg  (run 'bash install.sh --help' for usage)" ;;
+        *) die "Unknown argument: $arg  (run 'bash tools/install/install.sh --help' for usage)" ;;
     esac
 done
 
@@ -198,14 +198,15 @@ fi
 pip_install() { $PIP install ${_FSSPEC_CONSTRAINTS:+-c "$_FSSPEC_CONSTRAINTS"} "$@"; }
 
 # ── main install ──────────────────────────────────────────────────────────────
+# torch first (the CUDA build is chosen here; pyproject.toml cannot express it), then
+# glacierfno with its dependencies from python/pyproject.toml (extras: osdf, mlx, gcs).
+EXTRAS="osdf"
 if [[ "$PLATFORM" == "mac" ]]; then
-    log "Installing Mac Silicon requirements (torch + mlx + base) ..."
-    pip_install -r "$REPO_ROOT/requirements-mac.txt"
-
+    log "Installing torch (Mac Silicon) ..."
+    pip_install torch torchvision
+    EXTRAS="osdf,mlx"
 elif [[ "$PLATFORM" == "linux" ]]; then
     install_torch_linux
-    log "Installing Linux base requirements ..."
-    pip_install -r "$REPO_ROOT/requirements-linux.txt"
 fi
 
 # ── cloud storage (opt-in) ────────────────────────────────────────────────────
@@ -238,8 +239,8 @@ except ImportError: pass
     log "Cloud constraints: $(tr '\n' ' ' < "$_CLOUD_CONSTRAINTS")"
 
     if [[ "$INSTALL_GCS" == true ]]; then
-        log "Installing GCS storage requirements (requirements-gcs.txt) ..."
-        pip_install -r "$REPO_ROOT/requirements-gcs.txt" -c "$_CLOUD_CONSTRAINTS"
+        log "Installing the gcs extra (gcsfs, google-cloud-storage, tqdm) ..."
+        pip_install -e "$REPO_ROOT/python[gcs]" -c "$_CLOUD_CONSTRAINTS"
     fi
 
     rm -f "$_CLOUD_CONSTRAINTS"
@@ -248,16 +249,12 @@ else
 fi
 
 # ── local editable installs (both platforms) ──────────────────────────────────
-log "Installing loc_libs (editable) ..."
-pip_install -e "$REPO_ROOT/loc_libs"
+log "Installing glacierfno + neuralop_mlx (editable, python/[$EXTRAS]) ..."
+pip_install -e "$REPO_ROOT/python[$EXTRAS]"
 
+NEURALOP_DIR="$REPO_ROOT/neuraloperator-4d-2.0.0"
 log "Installing neuraloperator-4d-2.0.0 (editable) ..."
-pip_install -e "$REPO_ROOT/neuraloperator-4d-2.0.0"
-
-if [[ "$PLATFORM" == "mac" ]]; then
-    log "Installing neuralop_mlx (editable, from repo root) ..."
-    pip_install -e "$REPO_ROOT"
-fi
+pip_install -e "$NEURALOP_DIR"
 
 # ── nbstripout git hook (skipped if git is not available) ────────────────────
 # .gitattributes is already tracked in the repo (filter=nbstripout on *.ipynb);
@@ -289,14 +286,14 @@ if [[ "$PLATFORM" == "mac" ]]; then
 else
     log "  python -c \"import neuralop; import torch; print(torch.cuda.is_available())\""
 fi
-log "  python -c \"from loc_libs.read_3d_root import read_3d_data; print('loc_libs OK')\""
+log "  python -c \"import glacierfno.data, glacierfno.remote; print('glacierfno OK')\""
 echo ""
-log "Checking neuralop and loc_libs resolve to the local fork ..."
+log "Checking neuralop and glacierfno resolve to this checkout ..."
 python3 -c "
-import neuralop, loc_libs, os
+import neuralop, glacierfno, os
 repo = os.path.abspath('$REPO_ROOT')
 no_path  = os.path.abspath(neuralop.__file__)
-loc_path = os.path.abspath(loc_libs.__file__)
+loc_path = os.path.abspath(glacierfno.__file__)
 ok = True
 if repo in no_path:
     print(f'[OK]   neuralop  -> {no_path}')
@@ -305,14 +302,14 @@ else:
     print(f'       Expected path inside {repo} -- local fork may be shadowed!')
     ok = False
 if repo in loc_path:
-    print(f'[OK]   loc_libs  -> {loc_path}')
+    print(f'[OK]   glacierfno -> {loc_path}')
 else:
-    print(f'[WARN] loc_libs  -> {loc_path}')
+    print(f'[WARN] glacierfno -> {loc_path}')
     print(f'       Expected path inside {repo} -- local copy may be shadowed!')
     ok = False
 if not ok:
     print()
-    print('To debug: run pip list and check which neuraloperator / loc-libs entry appears first.')
+    print('To debug: run pip list and check which neuraloperator / glacierfno entry appears first.')
 "
 
 rm -f "${_FSSPEC_CONSTRAINTS:-}"

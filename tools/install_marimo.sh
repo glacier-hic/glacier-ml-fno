@@ -7,8 +7,8 @@
 # dependency.  Run this script after install.sh when you want the interactive UI.
 #
 # Usage:
-#   bash install_marimo.sh          # install marimo into the active env
-#   bash install_marimo.sh --help
+#   bash tools/install_marimo.sh          # install marimo into the active env
+#   bash tools/install_marimo.sh --help
 
 set -euo pipefail
 
@@ -17,7 +17,7 @@ die()  { echo "[install_marimo.sh] ERROR: $*" >&2; exit 1; }
 
 usage() {
     cat <<EOF
-Usage: bash install_marimo.sh [-h|--help]
+Usage: bash tools/install_marimo.sh [-h|--help]
 
 Installs marimo into the currently active virtualenv or conda environment.
 Run install.sh first to set up the base FNO4d environment, then activate it
@@ -26,14 +26,14 @@ before calling this script:
   source venv/bin/activate          # virtualenv
   # or: conda activate <env>
 
-  bash install_marimo.sh
+  bash tools/install_marimo.sh
 EOF
 }
 
 for arg in "$@"; do
     case "$arg" in
         -h|--help) usage; exit 0 ;;
-        *) die "Unknown argument: $arg  (run 'bash install_marimo.sh --help' for usage)" ;;
+        *) die "Unknown argument: $arg  (run 'bash tools/install_marimo.sh --help' for usage)" ;;
     esac
 done
 
