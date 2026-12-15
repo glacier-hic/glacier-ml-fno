@@ -136,6 +136,8 @@ nevents          = int(eval_cfg.get('nevents', -1))
 # the evolution the model was trained on, so the held-out split is the same events
 h5_key           = eval_cfg.get('h5_key', train_cfg.get('h5_key', 'arr'))
 unique_bg        = eval_cfg.get('unique_bg', train_cfg.get('unique_bg', None))
+reader           = eval_cfg.get('reader', train_cfg.get('reader', 'legacy'))
+ntau             = eval_cfg.get('ntau', train_cfg.get('ntau', None))
 group_split      = train_cfg.get('group_split', True)   # the training run's cut
 # Default 0.3 GeV/fm^3, not 0.  Events are zero-padded past their own freeze-out,
 # so with no mask every RELATIVE metric divides by structural zero: measured
@@ -201,7 +203,7 @@ source_paths = resolve_inputs(input_files, data_source=data_source, input_dir=in
 # ---------------------------------------------------------------------------
 source, grid_params = build_source(source_paths, lazy=True,
                                    nevents=nevents, verbose=True,
-                                   h5_key=h5_key, unique_bg=unique_bg)
+                                   h5_key=h5_key, unique_bg=unique_bg, reader=reader, ntau=ntau)
 _dkw = parse_downsample_cfg(downsample_cfg)
 if _dkw:
     source      = DownsampledArrayView(source, **_dkw)

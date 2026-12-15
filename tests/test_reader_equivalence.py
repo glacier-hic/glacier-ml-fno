@@ -1,0 +1,66 @@
+"""reader: pyglacier (EvolutionArray) gives the same training batches as reader: legacy
+(MultiH5Array): through build_source and build_dataloaders, with a data-driven
+normaliser, in trajectory mode and with windows, with and without worker processes."""
+
+import glob
+import os
+import warnings
+
+import numpy as np
+import pytest
+
+torch = pytest.importorskip("torch")
+pytest.importorskip("pyglacier.evolution_layout")
+
+from glacierfno.data import build_dataloaders, build_source           # noqa: E402
+from glacierfno.data.dataset import live_tau_lengths                  # noqa: E402
+
+_DAU = os.path.join(os.path.dirname(__file__), "..", "data", "dAu_25ev_mb.h5")
+_PROD = sorted(glob.glob(os.path.expanduser("~/prod/glacierfno_test/AuAu_0_10_hydro/*.h5")))
+
+
+def _loaders(paths, reader, windowing=None, workers=0, n=10):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)          # dAu: whole-event chunks
+        src, grid = build_source(paths, nevents=n, reader=reader)
+    tr, te, norm = build_dataloaders(
+        src, n_total=len(src), train_ratio=0.7, xyslice=slice(4, -4), etaslice=slice(2, -2),
+        tauslice=slice(None, 30), norm_cfg={"name": "etau75_eta_3d"}, grid_params=grid,
+        backend="torch", batch_size=3, test_batch_sizes=[2], num_workers=workers,
+        windowing=windowing, collate_seed=5)
+    return tr, te, norm, src
+
+
+def _batches(loader):
+    torch.manual_seed(0)
+    np.random.seed(0)                       # BlockBatchSampler (Tier 2) shuffles with numpy
+    return [{k: v.contiguous().numpy().copy() if hasattr(v, "numpy") else v
+             for k, v in b.items()} for b in loader]
+
+
+def _compare(paths, windowing=None, workers=0):
+    a = _loaders(paths, "legacy", windowing, workers)
+    b = _loaders(paths, "pyglacier", windowing, workers)
+    np.testing.assert_allclose(a[2].ref, b[2].ref, rtol=1e-6)
+    for la, lb in ((a[0], b[0]), (list(a[1].values())[0], list(b[1].values())[0])):
+        ba, bb = _batches(la), _batches(lb)
+        assert len(ba) == len(bb) and ba
+        for x, y in zip(ba, bb):
+            assert x.keys() == y.keys()
+            for k in x:
+                np.testing.assert_allclose(x[k], y[k], rtol=2e-6, atol=1e-7, err_msg=k)
+    return a, b
+
+
+@pytest.mark.skipif(not os.path.exists(_DAU), reason="dAu sample file not present")
+@pytest.mark.parametrize("windowing", [None, {"mode": "window", "window": 4},
+                                       {"mode": "window", "window": 4, "per_sample_start": True}])
+def test_same_batches_on_the_dau_file(windowing):
+    _compare([_DAU], windowing)
+
+
+@pytest.mark.skipif(len(_PROD) < 2, reason="the glacierfno_test production is not here")
+def test_same_batches_on_glacier_files_with_workers():
+    a, b = _compare(_PROD[:2], workers=2)
+    ds_a, ds_b = a[0].dataset, b[0].dataset
+    np.testing.assert_array_equal(live_tau_lengths(ds_a), live_tau_lengths(ds_b))

@@ -123,6 +123,8 @@ nevents_in        = cfg.get('nevents_in', -1)
 start_event       = cfg.get('start_event', 0)
 h5_key            = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' | 'both' (pair files)
 unique_bg         = cfg.get('unique_bg', None)   # [HDF5] drop reused backgrounds; None = on for arr_bg
+reader            = cfg.get('reader', 'legacy')   # legacy (MultiH5Array) | pyglacier (EvolutionArray)
+ntau              = cfg.get('ntau', None)         # [pyglacier] tau length; None = the longest file's
 group_split       = cfg.get('group_split', True) # [HDF5] as train.py: no background on both sides
 duplicate_check   = cfg.get('duplicate_check', 'warn')   # as train.py: warn | error | off
 cache_dir         = cfg.get('cache_dir', cfg.get('local_data_dir', './data'))  # remote downloads
@@ -161,6 +163,7 @@ loader_cfg      = cfg.get('loader', {}) or {}
 num_workers     = loader_cfg.get('num_workers', cfg.get('num_workers', 0))
 prefetch_factor = loader_cfg.get('prefetch_factor', 2)
 locality_block  = loader_cfg.get('locality_block')
+pin_memory        = loader_cfg.get('pin_memory')     # None = on only for a discrete CUDA GPU
 
 _resume_model_dir_raw = cfg.get('resume_model_dir', model_dir)
 
@@ -255,7 +258,7 @@ log(f'Checkpoint dir: {ckpt_dir.resolve()}')
 log(f'\nBuilding source from {len(source_paths)} file(s)  lazy={lazy} ...')
 source, grid_params = build_source(
     source_paths, lazy=lazy, start_event=start_event, nevents=nevents_in,
-    verbose=True, h5_key=h5_key, unique_bg=unique_bg)
+    verbose=True, h5_key=h5_key, unique_bg=unique_bg, reader=reader, ntau=ntau)
 log(f'source:      {type(source).__name__}  shape={tuple(source.shape)}')
 log(f'grid_params: {grid_params}')
 
@@ -309,7 +312,7 @@ train_loader, test_loaders, normalizer = build_dataloaders(
     num_workers=num_workers, prefetch_factor=prefetch_factor,
     downsample_cfg=downsample_cfg, locality_block=locality_block,
     norm_chunk_size=norm_chunk_size, normalizer=normalizer, windowing=windowing,
-    n_train=n_train)
+    n_train=n_train, pin_memory=pin_memory)
 
 win = train_loader.collate_fn.win
 log(f'windowing resolved: {win}')

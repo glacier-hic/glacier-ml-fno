@@ -73,6 +73,15 @@ def accumulate_chunked(arr, n_events, xyslice, etaslice, tauslice,
     if n_events <= 0:
         raise ValueError(f'n_events must be positive, got {n_events}')
     acc, total = None, 0
+    if hasattr(arr, 'read'):
+        # an EvolutionArray: one event's energy channel at a time, the slices read as
+        # one hyperslab -- the accumulators use channel 0 only (``chunk[:, 0]``)
+        for e in range(n_events):
+            chunk = arr.read(e, channels=0, xy=xyslice, eta=etaslice, tau=tauslice,
+                             live_only=True)[None]
+            contrib = accumulate(chunk)
+            acc = contrib if acc is None else acc + contrib
+        return acc / n_events
     for start in range(0, n_events, chunk_size):
         stop  = min(start + chunk_size, n_events)
         chunk = arr[start:stop][:, :, xyslice, xyslice, etaslice, tauslice]

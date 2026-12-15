@@ -196,3 +196,14 @@ def test_an_explicit_ntau_shorter_than_the_fluid_warns(tmp_path):
     with pytest.warns(RuntimeWarning, match="cuts events"):
         ea = EvolutionArray([str(a)], ntau=4)
     assert ea.shape[-1] == 4 and ea[0].shape[-1] == 4 and (ea.live_lengths() <= 4).all()
+
+
+@pytest.mark.skipif(not os.path.isdir(_PROD), reason="the glacierfno_test production is not here")
+def test_live_only_reads_change_nothing():
+    import glob
+    ea = EvolutionArray(sorted(glob.glob(os.path.join(_PROD, "*.h5")))[:2])
+    for i in range(len(ea)):
+        np.testing.assert_array_equal(ea.read(i, live_only=True), ea[i])
+        np.testing.assert_array_equal(ea.read(i, tau=slice(90, None), xy=slice(10, 50), live_only=True),
+                                      ea.read(i, tau=slice(90, None), xy=slice(10, 50)))
+    np.testing.assert_array_equal(ea.read_batch([0, 7], live_only=True), np.stack([ea[0], ea[7]]))

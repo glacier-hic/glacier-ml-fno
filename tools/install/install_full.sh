@@ -410,6 +410,18 @@ else
 fi
 
 # ── local editable installs (both platforms) ──────────────────────────────────
+# glacier's pyglacier with evolution_layout (the reader's file layout): a checkout's or the
+# installed one if it has it, else glacier at PYGLACIER_PIN (branch evolution-layout) until a
+# glacier release carries it.
+PYGLACIER_PIN="6d37c439c740951d92eca749ddb36575be0eb94a"
+if python3 -c "import pyglacier.evolution_layout" 2>/dev/null; then
+    log "pyglacier with evolution_layout found: $(python3 -c 'import pyglacier, os; print(os.path.dirname(pyglacier.__file__))')"
+else
+    log "Installing pyglacier from glacier@${PYGLACIER_PIN:0:7} (python/) ..."
+    PIP_INSTALL_PYGLACIER="pyglacier @ git+https://github.com/glacier-hic/glacier@${PYGLACIER_PIN}#subdirectory=python"
+    $PIP install "$PIP_INSTALL_PYGLACIER"
+fi
+
 log "Installing glacierfno + neuralop_mlx (editable, python/[$EXTRAS]) ..."
 $PIP install -e "$REPO_ROOT/python[$EXTRAS]"
 

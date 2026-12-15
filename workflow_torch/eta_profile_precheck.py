@@ -90,6 +90,8 @@ nevents_in  = cfg.get('nevents_in', -1)
 start_event = cfg.get('start_event', 0)
 h5_key      = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' | 'both' (pair files)
 unique_bg   = cfg.get('unique_bg', None)   # [HDF5] drop reused backgrounds; None = on for arr_bg
+reader      = cfg.get('reader', 'legacy')   # legacy (MultiH5Array) | pyglacier (EvolutionArray)
+ntau        = cfg.get('ntau', None)         # [pyglacier] tau length; None = the longest file's
 group_split = cfg.get('group_split', True) # [HDF5] the cut train.py makes
 train_ratio = cfg.get('train_ratio', 0.8)
 xyslice     = _slice(cfg.get('xyslice',  [None, -1]))
@@ -113,7 +115,8 @@ source_paths = resolve_inputs(
 t0 = perf_counter()
 source, grid_params = build_source(source_paths, lazy=True, start_event=start_event,
                                    nevents=nevents_in, verbose=True,
-                                   h5_key=h5_key, unique_bg=unique_bg)
+                                   h5_key=h5_key, unique_bg=unique_bg,
+                                   reader=reader, ntau=ntau)
 dkw = parse_downsample_cfg(downsample_cfg)
 if dkw:
     source = DownsampledArrayView(source, **dkw)

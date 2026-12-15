@@ -37,6 +37,11 @@ dependencies = [
     "ruamel-yaml",
     "zencfg>=0.3.0",
     "configmypy",
+    # glacier's Python package: the file layout (pyglacier.evolution_layout) the reader
+    # uses. Not on PyPI; from a glacier checkout (pip install -e <glacier>/python) or,
+    # until a glacier release carries evolution_layout, the commit tools/install/install.sh
+    # pins (PYGLACIER_PIN).
+    "pyglacier",
 ]
 
 [project.optional-dependencies]

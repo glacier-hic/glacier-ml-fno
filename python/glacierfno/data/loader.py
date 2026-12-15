@@ -24,6 +24,16 @@ _DATA_DRIVEN = ('etau75_eta_3d', 'etau75_eta_shape_3d')
 # ---------------------------------------------------------------------------
 # fork-safety worker init (DATA_PIPELINE_PLAN.md §9)
 # ---------------------------------------------------------------------------
+def auto_pin_memory(backend):
+    """pin_memory for this machine: only with a discrete CUDA GPU."""
+    if backend != 'torch' or not torch.cuda.is_available():
+        return False
+    try:
+        return not torch.cuda.get_device_properties(0).is_integrated
+    except Exception:
+        return True
+
+
 def worker_init_fn(_worker_id):
     """Drop any lazy file handles a forked DataLoader worker inherited.
 
@@ -115,7 +125,7 @@ def build_dataloaders(source, *, n_total, train_ratio, xyslice, etaslice, tausli
                       norm_cfg, grid_params, backend, batch_size, test_batch_sizes,
                       num_workers=0, prefetch_factor=2, downsample_cfg=None,
                       locality_block=None, norm_chunk_size=64, normalizer=None,
-                      windowing=None, collate_seed=0, n_train=None):
+                      windowing=None, collate_seed=0, n_train=None, pin_memory=None):
     """Build (train_loader, test_loaders, normalizer) for any backend/source.
 
     Used by both torch and MLX: workers do the I/O and the collate returns
@@ -151,6 +161,10 @@ def build_dataloaders(source, *, n_total, train_ratio, xyslice, etaslice, tausli
     **Call ``data.collate.validate_windowing(windowing, model_type)`` first.**
     This function does not know the model type, and an autoregressive window
     under a tau-mixing model leaks silently (§7c).
+
+    ``pin_memory`` — ``None`` (default): on only for a discrete CUDA GPU. On an
+    integrated one (the GB10's unified memory) and on MPS a pinned batch is a second
+    copy in the same memory the GPU uses.
 
     ``n_train`` — the train/val cut; ``None`` (default) is
     ``int(n_total * train_ratio)``.  The workflow scripts pass
@@ -225,8 +239,16 @@ def build_dataloaders(source, *, n_total, train_ratio, xyslice, etaslice, tausli
 
     # 5) loaders — one torch DataLoader for BOTH backends (numpy collate for MLX)
     nw = num_workers
+    pin = auto_pin_memory(backend) if pin_memory is None else bool(pin_memory)
+    ev_bytes = int(np.prod(train_ds.base.shape_out if hasattr(train_ds, 'base')
+                           else train_ds.shape_out)) * 4
+    in_flight = (nw * (prefetch_factor or 1) if nw > 0 else 0) + 2
+    print(f'[loader] one batch of {batch_size}: {batch_size * ev_bytes / 2**30:.2f} GiB; '
+          f'up to ~{in_flight * batch_size * ev_bytes / 2**30:.1f} GiB of batches in host '
+          f'memory ({nw} workers x prefetch {prefetch_factor if nw > 0 else 0} + 2); '
+          f'pin_memory={pin}')
     common = dict(collate_fn=collate, num_workers=nw,
-                  pin_memory=(backend == 'torch'),
+                  pin_memory=pin,
                   persistent_workers=(nw > 0),
                   prefetch_factor=(prefetch_factor if nw > 0 else None),
                   worker_init_fn=worker_init_fn)

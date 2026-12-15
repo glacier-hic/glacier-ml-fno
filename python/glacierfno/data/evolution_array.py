@@ -227,11 +227,15 @@ class EvolutionArray:
         ys = _sel(y if y is not None else xy)
         return (_sel(channels), xs, ys, _sel(eta), _sel(tau))
 
-    def read(self, i, tau=None, xy=None, eta=None, channels=None, *, x=None, y=None, out=None):
+    def read(self, i, tau=None, xy=None, eta=None, channels=None, *, x=None, y=None, out=None,
+             live_only=False):
         """Row ``i`` restricted to the selections, read as one HDF5 hyperslab; into ``out``
         (an array of the selection's shape) if given. Selections: None (all), an int (that
-        index, axis kept), a slice (steps allowed), or a list for channels."""
-        fi, ev, kid = self._where(self._check(i))
+        index, axis kept), a slice (steps allowed), or a list for channels.
+        ``live_only``: frames after the row's live frames (:meth:`live_lengths`) are not
+        read but set to 0 -- what the writers store there."""
+        i = self._check(i)
+        fi, ev, kid = self._where(i)
         ds = self._open(fi)[self.keys[kid]]
         c, xs, ys, es, ts = self.selection(tau, xy, eta, channels, x, y)
         if not isinstance(ts, slice):
@@ -240,9 +244,12 @@ class EvolutionArray:
         if step < 1:
             raise ValueError("tau: a positive step")
         n_all = len(range(start, stop, step))
-        n_in = len(range(start, min(stop, self._file_ntau[fi]), step))  # frames in the file
+        end = self._file_ntau[fi]
+        if live_only:
+            end = min(end, int(self._live_global()[self._offset + i]))
+        n_in = len(range(start, min(stop, end), step))         # frames read from the file
         sel = (ev, c, xs, ys, es, slice(start, start + max(n_in - 1, 0) * step + 1, step))
-        if out is None and n_in == n_all:
+        if out is None and n_in == n_all and n_in:
             return ds[sel]
         if out is None:
             probe = ds[sel[:5] + (slice(0, 0),)]
@@ -295,6 +302,12 @@ class EvolutionArray:
         return np.concatenate(pieces, axis=0) if len(pieces) > 1 else pieces[0].copy()
 
     # ---------------------------------------------------------------- what the rows are
+    def _live_global(self):
+        if getattr(self, "_live_cat", None) is None:
+            self._live_cat = (np.minimum(np.concatenate(self._live), self._ntau)
+                              if self._live else np.empty(0, np.int64))
+        return self._live_cat
+
     def live_lengths(self):
         """(rows,) int64: the frames of each exposed row that hold fluid, from the file's
         freeze-out vectors and convention (the full tau length where a file has none)."""

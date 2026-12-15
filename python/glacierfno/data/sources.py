@@ -52,9 +52,19 @@ class ArraySource(Protocol):
 _H5_EXTS = ('.h5', '.hdf5')
 
 
+READERS = ('legacy', 'pyglacier')
+
+
 def build_source(paths, *, lazy=True, start_event=0, nevents=-1, verbose=False,
-                 h5_key='arr', unique_bg=None):
-    """Build the :class:`ArraySource` for one or more local HDF5 files.
+                 h5_key='arr', unique_bg=None, reader='legacy', ntau=None):
+    """Build the :class:`ArraySource` for one or more HDF5 files.
+
+    ``reader``: ``'legacy'`` (:class:`MultiH5Array`, via ``read_3d_data_hdf5``) or
+    ``'pyglacier'`` (:class:`~glacierfno.data.evolution_array.EvolutionArray`, on
+    ``pyglacier.evolution_layout``): the same rows; the latter reads selections as one
+    HDF5 hyperslab, fills batches in place, takes files of different tau length (padded
+    with zero frames up to ``ntau``, default the longest) and knows each row's live frames
+    without reading data.
 
     Parameters
     ----------
@@ -93,6 +103,21 @@ def build_source(paths, *, lazy=True, start_event=0, nevents=-1, verbose=False,
             raise ValueError(
                 f"Not an HDF5 file: {p!r} (expected {' or '.join(_H5_EXTS)}). ROOT input "
                 "was removed; convert with the fno4d-final tag's read_3d_hdf5.")
+
+    if reader not in READERS:
+        raise ValueError(f"reader must be one of {READERS}, got {reader!r}")
+    if reader == 'pyglacier':
+        from .evolution_array import EvolutionArray
+        stop = None if nevents is None or nevents < 0 else start_event + nevents
+        ea = EvolutionArray(paths, start_event, stop, key=h5_key, unique_bg=unique_bg,
+                            ntau=ntau)
+        if verbose:
+            print(f"{ea!r}; files' tau lengths {sorted(set(ea.file_ntau))}")
+        g = ea.grid
+        grid_params = {k: g[k] for k in
+                       ('tau_min', 'dtau', 'eta_min', 'deta', 'x_min', 'dx', 'y_min', 'dy')
+                       if k in g}
+        return (ea if lazy else ea.load()), grid_params
 
     from ..read_3d_hdf5 import read_3d_data_hdf5
     h5_arg = paths if len(paths) > 1 else paths[0]

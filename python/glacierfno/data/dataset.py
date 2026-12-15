@@ -47,10 +47,32 @@ class FluidDataset(Dataset):
     def __len__(self):
         return self.n
 
+    @property
+    def shape_out(self):
+        """The shape of one event as returned: ``(F, nx, ny, neta, ntau)`` after the slices."""
+        f, nx, ny, ne, nt = tuple(self.source.shape[1:])
+        n = lambda s, length: len(range(*s.indices(length)))      # noqa: E731
+        return (f, n(self.xy, nx), n(self.xy, ny), n(self.eta, ne), n(self.tau, nt))
+
+    def _row(self, idx):
+        return int(self.indices[idx]) if self.indices is not None else int(idx)
+
     def __getitem__(self, idx):
-        gi = int(self.indices[idx]) if self.indices is not None else int(idx)
+        gi = self._row(idx)
+        if hasattr(self.source, 'read'):                       # an EvolutionArray: the
+            return self.source.read(gi, tau=self.tau, xy=self.xy, eta=self.eta,
+                                    live_only=True)            # slices are the read
         ev = self.source[gi]                                   # (F, nx, ny, neta, ntau)
         return ev[:, self.xy, self.xy, self.eta, self.tau]     # raw, unnormalised, unwindowed
+
+    def __getitems__(self, idxs):
+        """A whole batch for the DataLoader's batched fetch: with an EvolutionArray one
+        ``(B, F, nx, ny, neta, ntau)`` array, each row read straight into its slot (no
+        list of events, no ``np.stack``); otherwise the list of events."""
+        if hasattr(self.source, 'read_batch'):
+            return self.source.read_batch([self._row(i) for i in idxs], tau=self.tau,
+                                          xy=self.xy, eta=self.eta, live_only=True)
+        return [self[i] for i in idxs]
 
 
 class WindowIndexDataset(Dataset):
@@ -186,6 +208,28 @@ def live_tau_lengths(dataset, channel=0, chunk=None):
     -------
     (n_events,) int array: ``1 + last tau index with any nonzero value``.
     """
+    src = getattr(dataset, 'source', None)
+    if hasattr(src, 'live_lengths') and isinstance(dataset, FluidDataset):
+        rows = dataset.indices if dataset.indices is not None else np.arange(len(dataset))
+        _, nx, ny, ne, nt = src.shape[1:]
+        whole = (dataset.xy.indices(nx) == (0, nx, 1) and dataset.xy.indices(ny) == (0, ny, 1)
+                 and dataset.eta.indices(ne) == (0, ne, 1))
+        if whole and channel == 0:
+            # nothing cropped: the files' freeze-out vectors say it, no data read; map
+            # them through the dataset's rows and its tau slice
+            start, stop, step = dataset.tau.indices(nt)
+            n = len(range(start, stop, step))
+            live = np.asarray(src.live_lengths())[rows]
+            return np.clip((live - start + step - 1) // step, 0, n).astype(np.intp)
+        # cropped: fluid may leave the crop before it freezes out, so look inside the
+        # crop -- one channel, read as one hyperslab per event
+        out = np.empty(len(rows), dtype=np.intp)
+        for k, gi in enumerate(rows):
+            ev = src.read(int(gi), channels=channel, xy=dataset.xy, eta=dataset.eta,
+                          tau=dataset.tau, live_only=True)[0]
+            nz = np.flatnonzero(np.abs(ev).max(axis=(0, 1, 2)) > 0)
+            out[k] = int(nz[-1]) + 1 if nz.size else 0
+        return out
     out = np.empty(len(dataset), dtype=np.intp)
     for i in range(len(dataset)):
         ev = dataset[i]
