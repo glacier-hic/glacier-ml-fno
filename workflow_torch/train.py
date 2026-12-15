@@ -76,6 +76,7 @@ from glacierfno.training_utils import (RunLog, patch_trainer_logging, patch_trai
 from glacierfno.parse_training_log import TrainingHistory
 from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params
 from glacierfno.data import build_source, build_dataloaders, validate_windowing, train_split
+from glacierfno.data.loader import safe_num_workers
 from glacierfno.data.fingerprint import record_training_data
 from _model import build_model
 
@@ -149,6 +150,8 @@ validate_windowing(windowing, model_type,
 downsample_cfg  = cfg.get('downsample')
 loader_cfg      = cfg.get('loader', {}) or {}
 num_workers     = loader_cfg.get('num_workers', cfg.get('num_workers', 0))
+num_workers, _nw_note = safe_num_workers(
+    num_workers, remote_stream=(data_source != 'local' and remote_mode == 'stream'))
 prefetch_factor = loader_cfg.get('prefetch_factor', 2)
 locality_block  = loader_cfg.get('locality_block')
 pin_memory      = loader_cfg.get('pin_memory')     # None = on only for a discrete CUDA GPU
@@ -210,6 +213,8 @@ log(f'AdamW lr:         {lr}')
 log(f'AdamW weight_decay: {weight_decay}')
 log(f'test_batch_sizes: {test_batch_sizes}')
 log(f'num_workers:      {num_workers}')
+if _nw_note:
+    log(_nw_note)
 log(f'eval_interval:    {eval_interval}')
 log(f'model_dir:        {model_dir}')
 log(f'normalization:    {norm_cfg}')

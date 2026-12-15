@@ -6,6 +6,8 @@ Also provides the locality :class:`BlockBatchSampler` (§10) and the
 fork-safe :func:`worker_init_fn` (§9).  See ``DATA_PIPELINE_PLAN.md`` §10–§11.
 """
 
+import sys
+
 import numpy as np
 import torch
 from torch.utils.data import DataLoader, Sampler
@@ -24,6 +26,24 @@ _DATA_DRIVEN = ('etau75_eta_3d', 'etau75_eta_shape_3d')
 # ---------------------------------------------------------------------------
 # fork-safety worker init (DATA_PIPELINE_PLAN.md §9)
 # ---------------------------------------------------------------------------
+def safe_num_workers(num_workers, *, remote_stream, platform=None):
+    """``(num_workers, note)``: the workers this machine can run for the source.
+
+    On macOS a forked DataLoader worker crashes (SIGSEGV in Network.framework) once it
+    uses the network after the main process has (the fingerprint reads over HTTP do), so
+    a streamed remote source (``remote_mode: stream``) runs without workers there.
+    'spawn'/'forkserver' are no way out: their children re-run the training script, which
+    has no ``__main__`` guard. ``remote_mode: download`` reads local copies and keeps
+    the workers. ``note`` is None when nothing changes."""
+    platform = sys.platform if platform is None else platform
+    n = int(num_workers or 0)
+    if n > 0 and remote_stream and platform == 'darwin':
+        return 0, (f'num_workers 0 (config: {n}): on macOS forked DataLoader workers crash '
+                   f'in the network stack with remote_mode: stream; use remote_mode: '
+                   f'download for parallel workers')
+    return n, None
+
+
 def auto_pin_memory(backend):
     """pin_memory for this machine: only with a discrete CUDA GPU."""
     if backend != 'torch' or not torch.cuda.is_available():

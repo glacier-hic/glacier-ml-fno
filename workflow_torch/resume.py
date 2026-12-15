@@ -94,6 +94,7 @@ from glacierfno.parse_training_log import TrainingHistory
 from glacierfno.norm_utils import build_normalizer, Normalizer
 from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params
 from glacierfno.data import build_source, build_dataloaders, validate_windowing, train_split
+from glacierfno.data.loader import safe_num_workers
 from glacierfno.data.fingerprint import record_training_data
 from _model import build_model, tau_grid_origin
 
@@ -161,6 +162,8 @@ validate_windowing(windowing, model_type,
 downsample_cfg  = cfg.get('downsample')
 loader_cfg      = cfg.get('loader', {}) or {}
 num_workers     = loader_cfg.get('num_workers', cfg.get('num_workers', 0))
+num_workers, _nw_note = safe_num_workers(
+    num_workers, remote_stream=(data_source != 'local' and remote_mode == 'stream'))
 prefetch_factor = loader_cfg.get('prefetch_factor', 2)
 locality_block  = loader_cfg.get('locality_block')
 pin_memory        = loader_cfg.get('pin_memory')     # None = on only for a discrete CUDA GPU
@@ -212,6 +215,8 @@ source_paths = resolve_inputs(input_files, data_source=data_source, input_dir=in
 log(f'config:              {args.config}')
 log(f'backend:             torch')
 log(f'data_source:         {data_source}' + ('' if data_source == 'local' else f'  ({remote_mode})'))
+if _nw_note:
+    log(_nw_note)
 log(f'input_files:         {input_files}')
 log(f'lazy:                {lazy}')
 log(f'nevents_in:          {nevents_in}')

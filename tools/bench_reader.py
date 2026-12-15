@@ -81,6 +81,8 @@ def main():
     import torch
     dev = a.device or ("cuda" if torch.cuda.is_available()
                        else "mps" if torch.backends.mps.is_available() else "cpu")
+    if a.backend == "mlx":
+        dev = "host (numpy batches, not moved)"   # the MLX collate returns numpy
     if a.old_tree:
         sys.path.insert(0, os.path.join(os.path.expanduser(a.old_tree), "loc_libs"))
         from data import build_dataloaders, build_source

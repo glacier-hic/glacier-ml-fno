@@ -88,3 +88,12 @@ def test_pinned_loader_as_on_a_discrete_gpu():
     for a, b in zip(run(False), run(True)):
         for k in a:
             np.testing.assert_array_equal(a[k], b[k])
+
+
+def test_safe_num_workers_drops_workers_only_for_a_macos_stream():
+    from glacierfno.data.loader import safe_num_workers
+    assert safe_num_workers(2, remote_stream=True, platform="darwin")[0] == 0
+    assert safe_num_workers(2, remote_stream=True, platform="darwin")[1]
+    assert safe_num_workers(2, remote_stream=False, platform="darwin") == (2, None)
+    assert safe_num_workers(2, remote_stream=True, platform="linux") == (2, None)
+    assert safe_num_workers(None, remote_stream=True, platform="darwin") == (0, None)
