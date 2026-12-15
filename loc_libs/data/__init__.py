@@ -1,4 +1,4 @@
-"""Unified dataset & DataLoader stack (``DATA_PIPELINE_PLAN.md``).
+"""Unified dataset & DataLoader stack (``docs/notes/DATA_PIPELINE_PLAN.md``).
 
 One source interface + one Dataset + one collate + one loader builder:
 
@@ -6,22 +6,16 @@ One source interface + one Dataset + one collate + one loader builder:
 
 Primary API
 -----------
-    from data import build_dataloaders, FluidDataset, make_collate
-    from data import RootSource, ZarrSource, MultiH5Array, DownsampledArrayView
+    from data import build_source, MultiH5Array, DownsampledArrayView
+    from data import FluidDataset, make_collate, build_dataloaders
     from data import BlockBatchSampler, worker_init_fn, ArraySource
 
-Back-compat
------------
-The legacy per-event dataset classes (``FluidDatasetH5``, ``FluidDatasetMLX``,
-``FluidDatasetH5MLX``) remain importable from here as thin shims so call sites
-can migrate incrementally; they still live in ``fluid_datasets``.  Note that
-``data.FluidDataset`` is the *new* raw-event dataset (§7), which replaces the
-old eager ``fluid_datasets.FluidDataset``; the legacy eager class is available
-as :data:`FluidDatasetEager`.
+The legacy per-event dataset classes (``fluid_datasets.py``), the ROOT reader and
+the Zarr reader were removed; they are in the ``fno4d-final`` tag.
 """
 
-from .sources import (ArraySource, RootSource, ZarrSource,
-                      MultiH5Array, DownsampledArrayView, build_source)
+from .sources import (ArraySource, MultiH5Array, DownsampledArrayView,
+                      build_source)
 from .dataset import FluidDataset, WindowIndexDataset
 from .collate import (make_collate, resolve_windowing, validate_windowing,
                       MODES, AR_MODES, TAU_SAFE_MODEL_TYPES,
@@ -29,20 +23,11 @@ from .collate import (make_collate, resolve_windowing, validate_windowing,
 from .loader import build_dataloaders, BlockBatchSampler, worker_init_fn
 from .split import train_split
 
-# ---------------------------------------------------------------------------
-# back-compat shims for the legacy per-event dataset classes
-# ---------------------------------------------------------------------------
-from fluid_datasets import (FluidDatasetH5, FluidDatasetMLX, FluidDatasetH5MLX)
-from fluid_datasets import FluidDataset as FluidDatasetEager
-
 __all__ = [
-    'ArraySource', 'RootSource', 'ZarrSource',
-    'MultiH5Array', 'DownsampledArrayView', 'build_source',
+    'ArraySource', 'MultiH5Array', 'DownsampledArrayView', 'build_source',
     'FluidDataset', 'WindowIndexDataset', 'make_collate',
     'resolve_windowing', 'validate_windowing',
     'MODES', 'AR_MODES', 'TAU_SAFE_MODEL_TYPES',
     'ALWAYS_CAUSAL_MODEL_TYPES',
     'build_dataloaders', 'BlockBatchSampler', 'worker_init_fn', 'train_split',
-    # legacy
-    'FluidDatasetEager', 'FluidDatasetH5', 'FluidDatasetMLX', 'FluidDatasetH5MLX',
 ]

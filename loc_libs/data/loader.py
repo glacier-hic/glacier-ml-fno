@@ -27,7 +27,7 @@ _DATA_DRIVEN = ('etau75_eta_3d', 'etau75_eta_shape_3d')
 def worker_init_fn(_worker_id):
     """Drop any lazy file handles a forked DataLoader worker inherited.
 
-    h5py / uproot handles must not be shared across ``fork()``.  The lazy
+    h5py handles must not be shared across ``fork()``.  The lazy
     sources already key their handle cache by pid (so a worker reopens its own
     handles transparently); this hook is the belt-and-suspenders measure that
     clears any inherited cache before the first read.  Safe with eager ndarray

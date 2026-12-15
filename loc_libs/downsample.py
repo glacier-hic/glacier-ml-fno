@@ -51,8 +51,6 @@ A. Make a new (padded/cropped) downsampled HDF5 file — offline, once:
        from downsample import write_downsampled_h5
        write_downsampled_h5('data/dAu_25ev_mb.h5',  'data/dAu_25ev_mb_ds2.h5',
                             spatial_factors=2, tau_stride=2, boundary='crop')
-       write_downsampled_h5('data/dAu_25ev_mb.root', 'data/dAu_25ev_mb_ds2.h5',
-                            spatial_factors=2)
 
    or from the command line:
 
@@ -62,7 +60,7 @@ A. Make a new (padded/cropped) downsampled HDF5 file — offline, once:
 B. Downsample on the fly in the DataLoader — no new file written:
 
        from read_3d_hdf5 import read_3d_data_hdf5
-       from fluid_datasets import FluidDatasetH5
+       from data import FluidDataset
        from downsample import DownsampledArrayView, downsampled_grid_params
 
        dat  = read_3d_data_hdf5('data/dAu_25ev_mb.h5', lazy=True)
@@ -70,10 +68,8 @@ B. Downsample on the fly in the DataLoader — no new file written:
        # rebuild the Normalizer at the new resolution (deta/eta_min/dtau change):
        grid = {k: dat[k] for k in ('tau_min','dtau','eta_min','deta') if k in dat}
        new_grid = downsampled_grid_params(grid, spatial_factors=2, tau_stride=2)
-       ds = FluidDatasetH5(view, indices=train_idx, normalizer=norm)
+       ds = FluidDataset(view, indices=train_idx)   # normalised per batch by make_collate
 
-See also read_3d_root.coarsen_array() — the original divisible-only block-mean
-primitive that this module generalises (pad/crop + tau stride + lazy view).
 '''
 
 import os
@@ -529,11 +525,11 @@ class DownsampledArrayView:
     Wraps any base object exposing len(), .shape, .dtype and __getitem__
     returning numpy arrays (an ndarray, a read_3d_hdf5.MultiH5Array, ...).  Each
     int / slice access reads exactly the requested events from the base and
-    returns them downsampled, so it plugs straight into FluidDatasetH5 without
+    returns them downsampled, so it plugs straight into data.FluidDataset without
     materialising a second copy of the dataset:
 
         view = DownsampledArrayView(dat['arr'], spatial_factors=2, tau_stride=2)
-        ds   = FluidDatasetH5(view, indices=idx, xyslice=..., normalizer=norm)
+        ds   = FluidDataset(view, indices=idx, xyslice=...)
 
     base[int]  -> a single downsampled 5-D event   (nFeatures, nx', ny', neta', ntau')
     base[a:b]  -> a downsampled 6-D batch
@@ -590,27 +586,19 @@ class DownsampledArrayView:
 
 
 # ---------------------------------------------------------------------------
-# offline file writer:  h5 / root  ->  padded/cropped downsampled h5
+# offline file writer:  h5  ->  padded/cropped downsampled h5
 # ---------------------------------------------------------------------------
 def _load_source(paths, nevents, verbose):
-    '''Load source metadata + an indexable `arr` from .h5 or .root path(s).
+    '''Load source metadata + an indexable `arr` from .h5 path(s).
 
-    Returns the `dat` dict from read_3d_data (root, eager ndarray) or
-    read_3d_data_hdf5 (h5, lazy MultiH5Array).  All paths must be the same
-    format and share one grid, matching read_3d_data*() semantics.
+    Returns the `dat` dict from read_3d_data_hdf5 (lazy MultiH5Array).  All
+    paths must share one grid.
     '''
     # make sibling loc_libs modules importable whether this is imported as
     # `downsample`, `loc_libs.downsample`, or run as a script.
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-    is_root = any(str(p).endswith('.root') for p in paths)
     arg = paths[0] if len(paths) == 1 else paths
-    if is_root:
-        try:
-            from read_3d_root import read_3d_data
-        except ImportError:
-            from loc_libs.read_3d_root import read_3d_data
-        return read_3d_data(arg, nevents=nevents, verbose=verbose)
     try:
         from read_3d_hdf5 import read_3d_data_hdf5
     except ImportError:
@@ -623,16 +611,16 @@ def write_downsampled_h5(src, dst, spatial_factors=2, tau_stride=1, reduce='mean
                          tau_interp='skip', spatial_target=None,
                          nevents=-1, chunk_events=8, compression='blosc-zstd',
                          keep_bits=None, force=False, verbose=False):
-    '''Read h5/root source(s), spatially/temporally downsample, write a new h5.
+    '''Read h5 source(s), spatially/temporally downsample, write a new h5.
 
-    The output mirrors the convert_root_to_hdf5() / merge layout: a chunked,
+    The output mirrors the read_3d_data_hdf5 layout: a chunked,
     compressed `arr` dataset plus ntau_freezeout / tau_freezeout and grid
     parameters as attributes — so the result is a drop-in for read_3d_data_hdf5,
-    MultiH5Array, FluidDatasetH5, etc., just at the coarser resolution.
+    MultiH5Array, FluidDataset, etc., just at the coarser resolution.
 
     Parameters
     ----------
-    src             : str | list[str]  — .h5 or .root source path(s) (one grid).
+    src             : str | list[str]  — .h5 source path(s) (one grid).
     dst             : str              — output .h5 path.
     spatial_factors : scalar or (fx, fy, feta) spatial coarsening factor(s).
     spatial_target  : (NX, NY, NETA) or None — trilinear-resample to this shape
@@ -774,12 +762,12 @@ def _build_arg_parser():
     import argparse
 
     p = argparse.ArgumentParser(
-        description="Spatially/temporally downsample FNO4d h5/root data into a "
+        description="Spatially/temporally downsample FNO4d h5 data into a "
                     "new padded-or-cropped HDF5 file.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument('inputs', nargs='+', metavar='INPUT',
-                   help='.h5 or .root source file(s) (same grid; treated as one dataset)')
+                   help='.h5 source file(s) (same grid; treated as one dataset)')
     p.add_argument('-o', '--output', required=True, metavar='OUT.h5',
                    help='output .h5 path')
 

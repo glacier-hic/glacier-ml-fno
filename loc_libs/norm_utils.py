@@ -317,12 +317,12 @@ class Normalizer:
             # cosh(eta)**alpha is a constant and the correction quietly does
             # nothing -- the transform degrades to plain etau75_3d.  That is the
             # signature of an h5 converted from a native-mode FastRootBulkWriter
-            # file before read_3d_hdf5.read_grid_params learned the *_MUSIC
-            # fallback; fail loudly rather than train on a silent no-op.
+            # ROOT file without the *_MUSIC grid fallback (the converter is in
+            # the fno4d-final tag); fail loudly rather than train on a silent no-op.
             raise RuntimeError(
                 f"Normalizer '{self.name}' got deta=0, which makes the cosh(eta) "
                 "correction a no-op. The source file's eta grid is missing -- "
-                "reconvert it (see read_3d_hdf5.apply_music_grid_fallback) or pass "
+                "reconvert it (the fno4d-final tag's ROOT converter repairs it) or pass "
                 "the real deta/eta_min in grid_params."
             )
 

@@ -1,6 +1,6 @@
 """Unified ``FluidDataset`` — one class for every backend and source.
 
-Replaces the four near-duplicate ``Dataset`` classes in ``fluid_datasets.py``.
+Replaced the four near-duplicate ``Dataset`` classes of the former ``fluid_datasets.py``.
 **Returns raw, unnormalised numpy events** — normalisation, the
 first-tau-repeat windowing and tensor conversion all move into the batched
 ``collate_fn`` (see ``collate.make_collate`` and ``DATA_PIPELINE_PLAN.md`` §7).
@@ -23,7 +23,7 @@ class FluidDataset(Dataset):
     ----------
     source   : ArraySource
         Any object satisfying the ArraySource protocol (ndarray, MultiH5Array,
-        RootSource, DownsampledArrayView, ZarrSource, ...).
+        DownsampledArrayView, ...).
     indices  : array-like | None
         Global event indices to expose.  None = all events.  Pass
         ``np.arange(n_train)`` / ``np.arange(n_train, n_total)`` to express

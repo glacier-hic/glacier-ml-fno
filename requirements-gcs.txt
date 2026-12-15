@@ -2,8 +2,7 @@
 # Install with:  bash install.sh --gcs
 # or manually:   pip install -r requirements-gcs.txt
 #
-# gcsfs hooks into uproot/fsspec so gs:// URIs work in read_3d_root.py and
-# read_3d_hdf5.py via the storage_options argument.
+# gcsfs is the fsspec driver for gs:// URIs (data_source: gcs).
 # google-cloud-storage gives you the synchronous GCS client library for direct
 # bucket/blob API calls.
 #

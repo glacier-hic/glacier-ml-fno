@@ -263,8 +263,7 @@ if gcs_output_prefix:
 # ---------------------------------------------------------------------------
 log(f'\nBuilding source from {len(source_paths)} file(s)  lazy={lazy} ...')
 source, grid_params = build_source(
-    source_paths, storage_options=storage_options, lazy=lazy,
-    start_event=start_event, nevents=nevents_in, choose_ntau=choose_ntau,
+    source_paths, lazy=lazy, start_event=start_event, nevents=nevents_in,
     verbose=True, h5_key=h5_key, unique_bg=unique_bg)
 log(f'source:      {type(source).__name__}  shape={tuple(source.shape)}')
 log(f'grid_params: {grid_params}')

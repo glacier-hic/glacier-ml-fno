@@ -4,18 +4,17 @@
 #
 # Modules
 # -------
-# read_3d_root      – read 3-D ROOT files into numpy arrays (read_3d_data, coarsen_array)
-# read_3d_hdf5      – read HDF5 variants of the same format
+# read_3d_hdf5      – read glacier / FNO4d evolution HDF5 files lazily (MultiH5Array)
+# data              – the unified pipeline: build_source, FluidDataset, collate, loaders
 # downsample        – spatial coarsen (pad/crop) + tau skipping: write a coarse h5
 #                     (write_downsampled_h5 / CLI) or downsample lazily in the
 #                     DataLoader (DownsampledArrayView, parse_downsample_cfg)
 # fast_data         – MC-Glauber IC + Milne FV hydro -> FNO4d HDF5, with an X-SCAPE
-#                     CausalLiquefier jet-source port (see README_FastData.md)
-# datasets          – PyTorch Dataset classes (FluidDataset)
+#                     CausalLiquefier jet-source port (see docs/README_FastData.md)
 # memory_utils      – process memory helpers (MemoryPrinter, calculate_model_memory)
 # training_utils    – training helpers (enable_log_tee, patch_trainer_checkpoint)
 # parse_training_log – parse and plot neuralop training logs
-# NormFn / NormFn3d  – 3-D+1 normalisation functions (see README_NormFn3d.md)
+# NormFn / NormFn3d  – 3-D+1 normalisation functions (see loc_libs/README_NormFn3d.md)
 # gcs_utils         – Google Cloud Storage helpers (streaming via fsspec, file download)
 #                     Optional: requires  pip install -e './loc_libs[gcs]'
 #                               or:       pip install -r requirements-gcs.txt

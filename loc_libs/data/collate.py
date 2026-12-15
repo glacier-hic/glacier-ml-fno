@@ -2,7 +2,7 @@
 
 Replaces the per-event ``transform`` + first-tau-repeat that the old
 ``_FluidDatasetH5Base.__getitem__`` ran on every single event
-(``fluid_datasets.py``).  Because ``Normalizer.transform`` is elementwise per
+(the removed ``fluid_datasets.py``).  Because ``Normalizer.transform`` is elementwise per
 ``(eta, tau)``, the batched result is bit-for-bit identical to the per-event
 path (within fp tolerance).  See ``DATA_PIPELINE_PLAN.md`` §8.
 
