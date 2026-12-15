@@ -1,0 +1,95 @@
+# glacier-ml-fno's citation metadata (GitHub's "Cite this repository"). Zenodo reads .zenodo.json
+# instead, which carries the same and the references as related identifiers.
+# At each release: version and date-released match the tag (glacier-vX.Y.Z) and
+# python/pyproject.toml.
+cff-version: 1.2.0
+message: >-
+  If you use glacier-ml-fno, please cite this software (the version you used), the Fourier
+  neural operator and neuraloperator papers, and the FNO hydro paper of Stewart and Putschke;
+  for the training data, GLACIER as it asks. The 3+1D models are work in progress, not
+  validated or published.
+type: software
+title: "glacier-ml-fno: Fourier neural operators for GLACIER's hydro evolutions"
+abstract: >-
+  Surrogate models of the 3+1D viscous hydrodynamic evolution of heavy-ion collisions: 4D
+  Fourier neural operators trained on the hydro-evolution files of GLACIER's productions. A
+  minimal fork of neuraloperator with a tau/eta positional embedding, a causal FNO and a LOGLO
+  trunk; normalizations of the energy density; a lazy reader on GLACIER's file format with data
+  from disk, the OSDF or GCS; training and evaluation in PyTorch, an MLX port and a C++/Metal
+  inference library for Apple silicon.
+authors:
+  - given-names: Joern
+    family-names: Putschke
+version: 0.1.0
+date-released: "2026-12-15"
+license: GPL-3.0-or-later
+repository-code: "https://github.com/glacier-hic/glacier-ml-fno"
+url: "https://glacier-hic.github.io/glacier-ml-fno/"
+keywords:
+  - heavy-ion collisions
+  - relativistic hydrodynamics
+  - neural operators
+  - Fourier neural operator
+  - surrogate model
+  - machine learning
+references:
+  - type: article
+    title: >-
+      Fast prediction of the hydrodynamic QGP evolution in ultrarelativistic heavy-ion
+      collisions using Fourier neural operators
+    authors:
+      - given-names: David
+        family-names: Stewart
+      - given-names: Joern
+        family-names: Putschke
+    journal: "Phys. Rev. C"
+    volume: 113
+    start: "014904"
+    year: 2026
+    doi: 10.1103/jsh8-6tm7
+    identifiers:
+      - type: other
+        value: "arXiv:2507.23598"
+  - type: conference-paper
+    title: "Fourier neural operator for parametric partial differential equations"
+    authors:
+      - {given-names: Zongyi, family-names: Li}
+      - {given-names: Nikola, family-names: Kovachki}
+      - {given-names: Kamyar, family-names: Azizzadenesheli}
+      - {given-names: Burigede, family-names: Liu}
+      - {given-names: Kaushik, family-names: Bhattacharya}
+      - {given-names: Andrew, family-names: Stuart}
+      - {given-names: Anima, family-names: Anandkumar}
+    conference:
+      name: "International Conference on Learning Representations (ICLR)"
+    year: 2021
+    identifiers:
+      - type: other
+        value: "arXiv:2010.08895"
+  - type: article
+    title: "Neural Operator: Learning Maps Between Function Spaces with Applications to PDEs"
+    authors:
+      - {given-names: Nikola, family-names: Kovachki}
+      - {given-names: Zongyi, family-names: Li}
+      - {given-names: Burigede, family-names: Liu}
+      - {given-names: Kamyar, family-names: Azizzadenesheli}
+      - {given-names: Kaushik, family-names: Bhattacharya}
+      - {given-names: Andrew, family-names: Stuart}
+      - {given-names: Anima, family-names: Anandkumar}
+    journal: "Journal of Machine Learning Research"
+    volume: 24
+    issue: "89"
+    year: 2023
+  - type: software
+    title: "neuraloperator"
+    authors:
+      - name: "NeuralOperator developers"
+    repository-code: "https://github.com/neuraloperator/neuraloperator"
+    license: MIT
+  - type: software
+    title: "GLACIER: GPU-accelerated Liquefier And Coupled In-medium Energy-loss Routines"
+    authors:
+      - given-names: Joern
+        family-names: Putschke
+    doi: 10.5281/zenodo.25210806
+    repository-code: "https://github.com/glacier-hic/glacier"

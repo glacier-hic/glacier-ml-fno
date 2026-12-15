@@ -6,6 +6,7 @@
   <a href="https://glacier-hic.github.io/glacier-ml-fno/start/quickstart/">Quick start</a> ·
   <a href="https://glacier-hic.github.io/glacier-ml-fno/models/">Models</a> ·
   <a href="https://glacier-hic.github.io/glacier-ml-fno/norm/">Normalization</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
   <a href="https://glacier-hic.github.io/glacier-ml-fno/about/credits/">Citing</a>
 </p>
 
@@ -365,7 +366,7 @@ tests/test_export_cpp.py`.
 python -m pytest -q          # from the repository root
 ```
 
-On the GB10: 461 passed, 48 skipped (the MLX tests, without mlx), 1 expected failure (the
+On the GB10: 463 passed, 48 skipped (the MLX tests, without mlx), 1 expected failure (the
 four-momentum conservation of the `fast_data` deposit in the Bjorken-flow frame, an open
 problem; see `tests/test_fast_data_deposit.py`). `tests/_reference_reader.py` is the retired
 legacy reader, kept as the independent reference the reader tests compare against. Some tests use the
@@ -373,8 +374,8 @@ FNO4d sample files in `data/` or the GLACIER test production
 (`osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro`, downloaded to
 `~/prod/glacierfno_test/AuAu_0_10_hydro`) and skip without them.
 With MLX (on a Mac, or the `mlx[cpu]` wheel on Linux) and a built C++ library
-(`NEURALOP_CPP_BIN=cpp/neuralop_mlx_cpp/build/fno_infer`): 688 passed, 2 skipped on the GB10;
-669 passed, 17 skipped on a Mac.
+(`NEURALOP_CPP_BIN=cpp/neuralop_mlx_cpp/build/fno_infer`): 690 passed, 2 skipped on the GB10;
+669 passed, 17 skipped on a Mac (Metal; at PR #6, before the two version tests).
 
 ## Porting status (PyTorch → MLX)
 

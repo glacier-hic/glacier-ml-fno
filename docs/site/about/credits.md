@@ -119,10 +119,13 @@ production ran.
 
 ## How to cite glacier-ml-fno
 
-glacier-ml-fno has no paper and no DOI of its own. Cite:
+glacier-ml-fno has no paper of its own. Cite:
 
-1. **the repository**, <https://github.com/glacier-hic/glacier-ml-fno>, with the commit or tag
-   you ran (the FNO4d code is the tag `fno4d-final`);
+1. **the release you used**, tagged `glacier-vX.Y.Z` (the first is `glacier-v0.1.0`), from
+   <https://github.com/glacier-hic/glacier-ml-fno>: GitHub's *Cite this repository* gives the
+   entry from
+   [`CITATION.cff`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/CITATION.cff); with
+   the commit if you ran one between releases (the FNO4d code is the tag `fno4d-final`);
 2. **the neuraloperator papers** above, if you used the PyTorch FNO;
 3. **the method papers** of the models you used, from the table above;
 4. **GLACIER and its modules** for the training data.

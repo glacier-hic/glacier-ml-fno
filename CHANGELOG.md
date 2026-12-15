@@ -1,0 +1,88 @@
+# Changelog
+
+glacier-ml-fno's releases. They are tagged `glacier-vX.Y.Z`, as in glacier-analysis; the tags of
+FNO4d (`0.1` to `0.7.6`, `v0.6.1`) and `fno4d-final`, its last state, stay for its history
+([From FNO4d to glacier-ml-fno](https://glacier-hic.github.io/glacier-ml-fno/reference/history/)).
+
+**The 3+1D work is in progress:** no 3+1D model of this repository is validated or published.
+The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Rev. C 113,
+014904 (2026), arXiv:2507.23598.
+
+## 0.1.0 (2026-12-15), tag `glacier-v0.1.0`
+
+The first release as glacier-ml-fno: FNO4d (`fno4d-final`) moved to glacier-hic, restructured as
+the package `glacierfno` on GLACIER's file format, with a website. Models, losses and
+normalizations are FNO4d's; the training defaults changed (the full grid, `eta_max` from the
+grid), so a run is not bit-identical to one with `fno4d-final`.
+
+**Requires** `pyglacier` with `pyglacier.evolution_layout`: GLACIER `main` from commit `fdc8570`
+(glacier PR #13, after GLACIER 1.2.0). `tools/install/install.sh` installs that commit when the
+environment's pyglacier lacks the module. A later release pins a GLACIER release instead.
+
+**Tests:** on the GB10, 463 passed, 48 skipped, 1 expected failure (without MLX); 690 passed,
+2 skipped with the `mlx[cpu]` wheel and a built `fno_infer`. On a Mac (Metal), at PR #6
+(before the two version tests): 669 passed, 17 skipped. The expected failure is the four-momentum conservation of the `fast_data` deposit in
+the Bjorken-flow frame, an open problem.
+
+### New
+
+- **The package `glacierfno`** (`python/glacierfno/`, from `loc_libs/`), with `neuralop_mlx` next
+  to it in one `python/pyproject.toml` (extras `osdf`, `gcs`, `mlx`, `test`, `docs`).
+  `tools/install/install.sh` makes a venv on top of the active conda environment, on that
+  environment's Python, and installs the vendored neuraloperator fork.
+- **`EvolutionArray`, a lazy reader on `pyglacier.evolution_layout`**: one HDF5 selection per
+  sample, batches read straight into one buffer (in shared memory from a DataLoader worker),
+  frames after freeze-out not read, files of different τ length padded. On the GB10 (40 events,
+  batch 8 = 1.7 GiB): 2.4 GiB per worker instead of 7.4, 0.39 batches/s instead of 0.02.
+- **Remote data:** `data_source: local | osdf | gcs` with `remote_mode: download | stream`,
+  uploads with `output_prefix`. The configs train on GLACIER's public Au+Au 0–10 % hydro test
+  production on the OSDF, without a login.
+- **`workflow_mlx/train.py`,** an MLX training test on the same data path (`fno`, trajectory),
+  with a seed and the per-epoch learning rate of `workflow_torch`
+  (`neuralop_mlx.training.cosine_annealing`).
+- **Cropped and downsampled grids** carry their own origins, spacings and counts into the
+  normalizer, the τ/η embedding and the collate (`glacierfno.downsample.effective_grid_params`).
+- **`fno_infer`** takes `--seed`, `--input` and `--output`; `tests/test_export_cpp.py` checks the
+  export and the C++ library against PyTorch (1e-7).
+- **The website** <https://glacier-hic.github.io/glacier-ml-fno/>, in GLACIER's design, with
+  `llms.txt`; **`AGENTS.md`** (and `CLAUDE.md`) for AI coding assistants.
+- **Release metadata:** this changelog, `CITATION.cff` and `.zenodo.json`; `glacierfno.__version__`.
+
+### Changed
+
+- **Layout:** `python/` (the packages), `external/neuraloperator-4d-2.0.0/` (the fork,
+  unchanged inside), `cpp/neuralop_mlx_cpp/`, `tools/`, `docs/` (guides; plans and results in
+  `docs/notes/`). Existing checkpoints load: they reference no `loc_libs` module.
+- **Config keys:** `data_source: gcs_download` → `gcs` with `remote_mode: download`,
+  `gcs_output_prefix` → `output_prefix`, `resume_model_source: gcs_download` → `remote` (the old
+  values are still read).
+- **The full grid by default:** `xyslice`, `etaslice` and `tauslice` default to the whole axis
+  (FNO4d dropped the last bin, meant for its 65 × 65 × 33 files).
+- **`eta_max`** of the τ/η models defaults to the value recorded with the model, else the η
+  grid's outer edge (the constructor's 4.0 wrapped the embedding on 4.84 and 5.0 grids); a
+  warning when a grid outgrows `eta_max` or `tau_max`.
+- **`repad_h5`** forwards to `pyglacier.fno_h5_writer`.
+
+### Fixed
+
+- **MLX:** the `Trainer` never stepped its scheduler (a constant learning rate); it now sets the
+  rate per epoch and resumes the schedule with `start_epoch`.
+- **C++:** the library did not build (the FNOTauEta weight loader); its grid embedding was
+  spaced by (hi − lo)/(n − 1) instead of neuraloperator's (hi − lo)/n, 1e-3 off; `--cpu` is the
+  matmul contraction, still on the GPU, and now says so.
+- **Export:** `export_weights.py` passed `load_from_torch`'s arguments in the wrong order, and
+  built its MLX model with arguments neuralop_mlx does not take.
+- **Evaluation:** the fourth channel is labelled `vz` (the files hold Cartesian velocities),
+  not `vη`.
+- **Resume** from a periodic checkpoint restores the optimizer and the scheduler and continues
+  at the checkpoint's epoch (one epoch was skipped).
+- **macOS:** streamed remote sources run without DataLoader workers (forked workers crash in
+  Network.framework).
+
+### Removed
+
+All in the tag `fno4d-final`: the older training and evaluation trees (`train/`, `train_gcs/`,
+`train_generic/`, `train_torch/`, `eval_model/`, `eval_model_web/`), the ROOT tools and reader,
+the Zarr source, S3 support, `cloud_util/`, `workflow_fastdata/`, FNO4d's MkDocs site, and the
+legacy reader (`reader: legacy` raises; it is kept as `tests/_reference_reader.py`, the oracle the
+reader tests compare against).
