@@ -92,7 +92,7 @@ from glacierfno.training_utils import (RunLog, patch_trainer_logging, patch_trai
                             LastPositionLoss, verify_embedding_grid)
 from glacierfno.parse_training_log import TrainingHistory
 from glacierfno.norm_utils import build_normalizer, Normalizer
-from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params
+from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params, effective_grid_params
 from glacierfno.data import build_source, build_dataloaders, validate_windowing, train_split
 from glacierfno.data.loader import safe_num_workers
 from glacierfno.data.fingerprint import record_training_data
@@ -286,7 +286,9 @@ record_training_data(model_dir, source_paths, n_total=n_total,
                                      'resumed_from': str(_resume_model_dir_raw)})
 
 _dkw = parse_downsample_cfg(downsample_cfg)
-grid_params_eff = downsampled_grid_params(grid_params, **_dkw) if _dkw else grid_params
+# coarsened, then cropped: the slices move the origins to the first cell kept
+grid_params_eff = effective_grid_params(grid_params, source.shape, downsample_cfg=downsample_cfg,
+                                        xyslice=xyslice, etaslice=etaslice, tauslice=tauslice)
 
 # ---------------------------------------------------------------------------
 # normalizer — load from checkpoint and reuse verbatim (no rebuild / refit)
@@ -337,12 +339,16 @@ gc.collect()
 # ---------------------------------------------------------------------------
 # model (selector — must match the checkpoint's architecture)
 # ---------------------------------------------------------------------------
+from glacierfno.training_utils import load_embedding_grid
+_recorded = next((g for g in (load_embedding_grid(d) for d in
+                              (ckpt_dir, Path(_resume_model_dir_raw), Path(model_dir)))
+                  if g is not None), None)
 model = build_model(
     model_type, n_modes=n_modes, hidden_channels=hidden_channels, device=device,
     sample_x_shape=_sample_x_shape, grid_params=grid_params_eff,
     causal_cfg=causal_cfg, loglo_cfg=loglo_cfg,
     model_dir=model_dir, save_embedding=False, log=log,
-    windowing_mode=win['mode'])
+    windowing_mode=win['mode'], recorded_grid=_recorded)
 
 if model_type in ('causal_fno4d_tau_eta', 'loglo_tau_eta'):
     # Same candidate order as normalizer.npz above: train.py writes both to
@@ -396,26 +402,44 @@ save_best_key = f'{test_resolutions[0]}_l2'
 log('\n--- Loading checkpoint ---')
 if checkpoint_type == 'last':
     resume_epoch = load_last_checkpoint(trainer, optimizer, scheduler, ckpt_dir)
-else:  # periodic — neuralop checkpoint() saves model weights only
+else:  # periodic: checkpoint_freq's checkpoint_N/ (glacierfno.training_utils.patch_trainer_checkpoint)
+    # The hook saves at the START of epoch N, so checkpoint_N/ holds the state after
+    # epochs 0..N-1: training continues at epoch N (it used to continue at N+1).
+    # The PyTorch trainer writes it with neuralop's save_training_state:
+    # best_model_state_dict.pt (model_state_dict.pt without save_best), optimizer.pt,
+    # scheduler.pt, manifest.pt; it was looked for as last_model.pt / best_model.safetensors.
     _last_pt = ckpt_dir / 'last_model.pt'
+    _sd_path = next((ckpt_dir / _n for _n in ('best_model_state_dict.pt', 'model_state_dict.pt')
+                     if (ckpt_dir / _n).exists()), None)
     _sf_path = ckpt_dir / 'best_model.safetensors'
     if _last_pt.exists():
         resume_epoch = load_last_checkpoint(trainer, optimizer, scheduler, ckpt_dir)
-    elif _sf_path.exists():
-        from safetensors.torch import load_file as _sf_load
-        model.load_state_dict(_sf_load(str(_sf_path)))
-        log(f'Torch model weights loaded from {_sf_path}')
-        log('[WARN] Periodic checkpoint has no optimizer state — optimizer restarts from configured lr.')
+    elif _sd_path is not None or _sf_path.exists():
+        if _sd_path is not None:
+            model.load_state_dict(torch.load(_sd_path, map_location=device, weights_only=False))
+            log(f'Torch model weights loaded from {_sd_path}')
+        else:
+            from safetensors.torch import load_file as _sf_load
+            model.load_state_dict(_sf_load(str(_sf_path)))
+            log(f'Torch model weights loaded from {_sf_path}')
+        for _name, _obj in (('optimizer.pt', optimizer), ('scheduler.pt', scheduler)):
+            if (ckpt_dir / _name).exists():
+                _obj.load_state_dict(torch.load(ckpt_dir / _name, map_location=device,
+                                                weights_only=False))
+                log(f'{_name[:-3]} state loaded from {ckpt_dir / _name}')
+            else:
+                log(f'[WARN] no {_name} in {ckpt_dir}: the {_name[:-3]} restarts from the config')
         _state_f = ckpt_dir / 'state.json'
         if _state_f.exists():
             with open(_state_f) as _fs:
-                resume_epoch = int(json.load(_fs).get('epoch', checkpoint_epoch)) + 1
+                resume_epoch = int(json.load(_fs).get('epoch', checkpoint_epoch))
         else:
-            resume_epoch = checkpoint_epoch + 1
+            resume_epoch = int(checkpoint_epoch)
     else:
         raise FileNotFoundError(
             f"No recognized model file in periodic checkpoint dir: {ckpt_dir}\n"
-            "Expected one of: best_model.safetensors, last_model.pt")
+            "Expected one of: best_model_state_dict.pt, model_state_dict.pt, "
+            "best_model.safetensors, last_model.pt")
 
 remaining_epochs = total_epochs - resume_epoch
 if remaining_epochs <= 0:

@@ -356,6 +356,56 @@ def downsample(arr, spatial_factors=1, tau_stride=1, reduce='mean',
 # ---------------------------------------------------------------------------
 # grid-parameter bookkeeping
 # ---------------------------------------------------------------------------
+def sliced_grid_params(grid, xyslice=slice(None), etaslice=slice(None),
+                       tauslice=slice(None)):
+    """Return a copy of ``grid`` describing the cropped grid the slices select.
+
+    Each axis' origin moves to the first cell kept (``x_min += start * dx`` ...) and
+    its spacing scales by the step; ``tau_min`` / ``dtau`` likewise for ``tauslice``.
+    The counts ``nx``, ``ny``, ``neta``, ``choose_ntau`` resolve negative or open
+    slice ends and are updated too; without a count an axis' start must be None or
+    non-negative. Values whose keys are absent are left out, as in
+    :func:`downsampled_grid_params`. (Before this, the slices cropped the data but the
+    grid kept the uncropped origins, so a crop not starting at index 0 labelled its
+    cells with the wrong tau / eta_s: the tau factor of the etau75 normalizations and
+    the tau/eta embedding of the models.)
+    """
+    out = dict(grid)
+    axes = (('nx', 'dx', 'x_min', xyslice), ('ny', 'dy', 'y_min', xyslice),
+            ('neta', 'deta', 'eta_min', etaslice), ('choose_ntau', 'dtau', 'tau_min', tauslice))
+    for n_key, d_key, min_key, sl in axes:
+        if sl is None:
+            sl = slice(None)
+        if n_key in grid:
+            start, stop, step = sl.indices(int(grid[n_key]))
+            out[n_key] = len(range(start, stop, step))
+        else:
+            start, step = sl.start or 0, sl.step or 1
+            if start < 0:
+                raise ValueError(f"a negative start ({sl}) needs the axis length "
+                                 f"('{n_key}' in the grid)")
+        if d_key in grid and min_key in grid:
+            out[min_key] = float(grid[min_key]) + start * float(grid[d_key])
+        if d_key in grid:
+            out[d_key] = float(grid[d_key]) * step
+    return out
+
+
+def effective_grid_params(grid, shape, *, downsample_cfg=None, xyslice=slice(None),
+                          etaslice=slice(None), tauslice=slice(None)):
+    """The grid of what a model is trained on: ``grid`` (a source's grid parameters) after
+    the ``downsample:`` config and the xy/eta/tau slices, in that order, as
+    ``build_dataloaders`` applies them. ``shape`` is the source's (..., nx, ny, neta,
+    ntau). Returns the keys ``grid`` has, with their effective values."""
+    nx, ny, neta, ntau = (int(n) for n in tuple(shape)[-4:])
+    g = {**grid, 'nx': nx, 'ny': ny, 'neta': neta, 'choose_ntau': ntau}
+    dkw = parse_downsample_cfg(downsample_cfg)
+    if dkw:
+        g = downsampled_grid_params(g, **dkw)
+    g = sliced_grid_params(g, xyslice, etaslice, tauslice)
+    return {k: g[k] for k in grid}
+
+
 def downsampled_grid_params(grid, spatial_factors=1, tau_stride=1,
                             reduce='mean', boundary='crop', side='end',
                             pad_mode='edge', tau_interp='skip',
