@@ -1,5 +1,18 @@
 # Install
 
+!!! tip "Linux with an NVIDIA GPU: the training image needs no install"
+    To train and evaluate on Linux with an NVIDIA GPU (a workstation, a cluster, a cloud
+    instance, the GB10), pull `ghcr.io/glacier-hic/glacier-ml-fno:cu126` or `:cu130`; PyTorch with
+    CUDA, `glacierfno`, the neuraloperator fork and the OSDF tools are in it:
+    [Container](container.md). Install from a clone, as on this page, to change the code, to
+    work next to a GLACIER checkout in `js_fno`, or on a Mac.
+
+    ```bash
+    docker run --rm -it --gpus all --ipc=host --user "$(id -u):$(id -g)" \
+        -v "$PWD:/work" ghcr.io/glacier-hic/glacier-ml-fno:cu130    # :cu126 before Blackwell
+    glacier-fno-init && glacier-fno-check && fno-train                # inside
+    ```
+
 glacier-ml-fno installs on top of a conda environment that already has Python and, on Linux,
 PyTorch for the GPU. `tools/install/install.sh` makes a virtual environment `venv/` on the active
 conda environment's Python with `--system-site-packages`, so it sees everything the conda
@@ -8,11 +21,9 @@ environment has, and adds only what is missing: PyTorch if it is not there, `pyg
 Linux machines with an NVIDIA GPU, build on GLACIER's `js_fno` environment; on a Mac, on an
 environment with MLX.
 
-!!! warning "macOS wheel: in the works"
-    For clusters and cloud GPUs (Lambda, ...) the training image needs no install:
-    [Container](container.md). A macOS wheel, as GLACIER has one, is being prepared; until
-    then, install from a clone with `tools/install/install.sh` into a conda environment, as
-    described here.
+!!! note "macOS wheel: in the works"
+    A macOS wheel, as GLACIER has one, is being prepared; until then, install from a clone with
+    `tools/install/install.sh` into a conda environment, as described here.
 
 ## 1. Install
 

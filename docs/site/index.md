@@ -98,30 +98,47 @@ the range the [normalization](norm/index.md) has to tame. Read with
 
 ## Quick start
 
-!!! warning "macOS wheel: in the works"
-    For clusters and cloud GPUs there is a training image,
-    `ghcr.io/glacier-hic/glacier-ml-fno:cu126` and `:cu130` (amd64 and arm64):
-    [Container](start/container.md). A macOS wheel, as GLACIER has one, is being prepared;
-    until then, install from a clone with `tools/install/install.sh` into a conda environment,
-    as below and in [Install](start/install.md).
+=== "Linux + NVIDIA GPU: the container"
 
-On a Linux machine with an NVIDIA GPU, in GLACIER's `js_fno` conda environment:
+    The training image has PyTorch with CUDA, `glacierfno` and the OSDF tools; nothing to
+    install. `:cu126` for V100 … H100 and GH200, `:cu130` also for Blackwell and the GB10
+    (amd64 and arm64):
 
-```bash
-git clone https://github.com/glacier-hic/glacier-ml-fno.git
-cd glacier-ml-fno
-conda activate js_fno
-bash tools/install/install.sh            # venv/ on top of the env
-source venv/bin/activate
+    ```bash
+    mkdir -p ~/fno-runs/test01 && cd ~/fno-runs/test01
+    docker run --rm -it --gpus all --ipc=host --user "$(id -u):$(id -g)" \
+        -v "$PWD:/work" ghcr.io/glacier-hic/glacier-ml-fno:cu130
+    # inside the container, in /work:
+    glacier-fno-init       # config.yaml, config_resume.yaml, config_eval.yaml
+    glacier-fno-check      # build, GPU, shared memory, the OSDF
+    fno-train              # 10 test events from the OSDF, one epoch on the GPU
+    fno-evaluate           # metrics and figures on held-out events
+    ```
 
-cd workflow_torch
-python train.py    --config config.yaml       # 10 test events from the OSDF, one epoch on the GPU
-python evaluate.py --config config_eval.yaml  # metrics and figures on held-out events
-```
+    Apptainer on a cluster, SLURM and the OSDF from inside: [Container](start/container.md).
+
+=== "From a clone (conda)"
+
+    To change the code, or on a Mac. On Linux, in GLACIER's `js_fno` conda environment:
+
+    ```bash
+    git clone https://github.com/glacier-hic/glacier-ml-fno.git
+    cd glacier-ml-fno
+    conda activate js_fno
+    bash tools/install/install.sh            # venv/ on top of the env
+    source venv/bin/activate
+
+    cd workflow_torch
+    python train.py    --config config.yaml       # 10 test events from the OSDF, one epoch on the GPU
+    python evaluate.py --config config_eval.yaml  # metrics and figures on held-out events
+    ```
+
+    The Mac and the install options: [Install](start/install.md). A macOS wheel, as GLACIER
+    has one, is being prepared.
 
 The default configuration downloads two files of the test production (10 events of
 64×64×32×112) from the OSDF into `data/cache/` and trains a plain FNO for one epoch, about a
-minute on an NVIDIA GB10. [Get started](start/index.md) covers the Mac, the options and what the
+minute on an NVIDIA GB10. [Get started](start/index.md) compares the two routes and says what the
 outputs are.
 
 ## The repository
