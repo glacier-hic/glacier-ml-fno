@@ -18,6 +18,26 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
   commit, pyglacier's Python parts, Google Cloud Storage, and the OSDF by hand as well as in the
   workflow (`glacier-osdf`, glacier's `js_osdf.py`; the `pelican` CLI). Commands
   `glacier-fno-init`, `glacier-fno-check`, `fno-train`, `fno-resume`, `fno-evaluate`.
+- **`lr_schedule`** (PyTorch and MLX): `cosine` (one decay over `n_epochs`), `cosine_restarts`
+  (warm restarts with `period` and `period_mult`) or `cosine_fixed` (the old fixed period of
+  30); `glacierfno.lr_schedule`.
+- **`normalization.vz_target: minus_tanh_eta`**: train on vz − tanh(η<sub>s</sub>), which removes the
+  jump of the Cartesian vz at the periodic η<sub>s</sub> wrap; saved in `normalizer.npz`.
+- **`seed`** in `train.py`: seeds Python, NumPy, torch and the window sampler.
+- **Field diagnostics** in `evaluate.py` (`field_diagnostics:`, `glacierfno.field_diagnostics`):
+  the vz bias split into its odd and even parts in η<sub>s</sub>, entropy and energy per τ slice,
+  transverse power, freeze-out cells.
+
+### Changed
+
+- **The default learning-rate schedule follows `n_epochs`.** It was `CosineAnnealingLR(T_max=30)`
+  whatever the run length, so a run longer than 30 epochs saw the rate rise again (a 60-epoch
+  run ended at the full rate). A 30-epoch run is unchanged; `lr_schedule: {name: cosine_fixed}`
+  restores the old curve for any length.
+
+### Fixed
+
+- The evaluation page listed the fourth `per_field` channel as vη; it is vz.
 
 ## 0.1.0 (2026-12-15), tag `glacier-v0.1.0`
 

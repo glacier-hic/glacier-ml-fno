@@ -40,7 +40,7 @@ with open(args.config) as f:
     cfg = yaml.safe_load(f)
 
 from neuralop_mlx import Trainer, LpLoss, H1Loss, AdamW
-from neuralop_mlx.training import cosine_annealing
+from glacierfno.lr_schedule import parse_lr_schedule, describe_lr_schedule, make_lr_fn
 from neuralop_mlx.models import FNO
 from neuralop_mlx.utils import count_model_params
 
@@ -203,9 +203,11 @@ model = FNO(in_channels=4, out_channels=4, n_modes=n_modes,
 log(f'Model memory usage: {calculate_model_memory(model, count_fn=count_model_params):.2f} MB')
 
 optimizer = AdamW(lr=lr, weight_decay=weight_decay)
-# per epoch, as workflow_torch's CosineAnnealingLR(T_max=30); mlx.optimizers.cosine_decay
-# would count batches, not epochs (neuralop_mlx.training.schedules)
-scheduler = cosine_annealing(lr, 30)
+# per epoch, the same curve as workflow_torch (glacierfno.lr_schedule, YAML lr_schedule);
+# mlx.optimizers.cosine_decay would count batches, not epochs (neuralop_mlx.training.schedules)
+lr_spec = parse_lr_schedule(cfg.get('lr_schedule'), n_epochs)
+log(f'lr_schedule:      {describe_lr_schedule(lr_spec, n_epochs)}')
+scheduler = make_lr_fn(lr_spec, lr)
 l2loss, h1loss = LpLoss(d=4, p=2), H1Loss(d=4)
 
 trainer = Trainer(model=model, n_epochs=n_epochs, device='gpu', wandb_log=False,

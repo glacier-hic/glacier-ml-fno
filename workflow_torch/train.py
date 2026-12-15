@@ -85,6 +85,7 @@ from glacierfno.training_utils import (RunLog, patch_trainer_logging, patch_trai
                             LastPositionLoss,
                             save_last_checkpoint)
 from glacierfno.parse_training_log import TrainingHistory
+from glacierfno.lr_schedule import parse_lr_schedule, describe_lr_schedule, build_torch_scheduler
 from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params, effective_grid_params
 from glacierfno.data import build_source, build_dataloaders, validate_windowing, train_split
 from glacierfno.data.loader import safe_num_workers
@@ -332,7 +333,9 @@ log(f'Model memory usage: {memory_usage:.2f} MB')
 # optimizer, losses, trainer
 # ---------------------------------------------------------------------------
 optimizer = AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
-scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=30)
+lr_spec = parse_lr_schedule(cfg.get('lr_schedule'), n_epochs)
+log(f'lr_schedule:      {describe_lr_schedule(lr_spec, n_epochs)}')
+scheduler = build_torch_scheduler(optimizer, lr_spec)
 
 l2loss = LpLoss(d=4, p=2)
 h1loss = H1Loss(d=4)

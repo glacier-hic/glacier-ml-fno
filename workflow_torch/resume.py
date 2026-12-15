@@ -91,6 +91,7 @@ from glacierfno.training_utils import (RunLog, patch_trainer_logging, patch_trai
                             save_last_checkpoint, load_last_checkpoint,
                             LastPositionLoss, verify_embedding_grid)
 from glacierfno.parse_training_log import TrainingHistory
+from glacierfno.lr_schedule import parse_lr_schedule, describe_lr_schedule, build_torch_scheduler
 from glacierfno.norm_utils import build_normalizer, Normalizer
 from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params, effective_grid_params
 from glacierfno.data import build_source, build_dataloaders, validate_windowing, train_split
@@ -369,7 +370,11 @@ log(f'Model memory usage: {memory_usage:.2f} MB')
 # optimizer, losses, trainer
 # ---------------------------------------------------------------------------
 optimizer = AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
-scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=30)
+# The schedule TYPE must be the original run's (lr_schedule as in its config.yaml); its
+# period and position come back from the checkpoint's scheduler state.  `n_epochs` (the
+# original run's) resolves a `cosine` period the same way train.py did.
+lr_spec = parse_lr_schedule(cfg.get('lr_schedule'), cfg.get('n_epochs', total_epochs))
+scheduler = build_torch_scheduler(optimizer, lr_spec)
 
 l2loss = LpLoss(d=4, p=2)
 h1loss = H1Loss(d=4)
@@ -448,6 +453,14 @@ if remaining_epochs <= 0:
     sys.exit(0)
 
 trainer.n_epochs = remaining_epochs
+_T = getattr(scheduler, 'T_max', None) or getattr(scheduler, 'T_0', None)
+log(f'lr_schedule: {lr_spec["name"]}, period {_T} (restored), '
+    f'lr now {optimizer.param_groups[0]["lr"]:.4g}')
+if lr_spec['name'] != 'cosine_restarts' and _T is not None and _T < total_epochs:
+    log(f'[WARN] the cosine period ({_T} epochs, from the checkpoint) ends before '
+        f'total_epochs={total_epochs}: past epoch {_T} the learning rate rises again. '
+        'To continue with restarts, train the original run with lr_schedule: '
+        'cosine_restarts (docs: Training -> Learning-rate schedule).')
 log(f'Resuming from epoch {resume_epoch}  →  training {remaining_epochs} more epochs '
     f'(target total: {total_epochs})')
 

@@ -26,8 +26,9 @@ key, and the files they leave behind.
    and cuts `x` and `y`. The normalizer is saved as `model_dir/normalizer.npz`.
 7. **Builds the model** for the first batch's shape (for the default:
    `x` and `y` of shape `(1, 4, 64, 64, 32, 111)`).
-8. **Trains** with neuraloperator's `Trainer`: AdamW, a cosine learning-rate schedule with
-   `T_max = 30` epochs, `H1Loss(d=4)` as the training loss, `H1Loss` and `LpLoss(d=4, p=2)` on
+8. **Trains** with neuraloperator's `Trainer`: AdamW, a per-epoch cosine learning-rate
+   schedule (by default one decay over `n_epochs`; [Learning-rate schedule](#learning-rate-schedule)),
+   `H1Loss(d=4)` as the training loss, `H1Loss` and `LpLoss(d=4, p=2)` on
    the validation split every `eval_interval` epochs ([Losses](../norm/losses.md)). The epoch
    with the lowest validation $L^2$ is saved as `best_model_state_dict.pt`.
 9. **Saves** `last_model.pt` (model, optimizer, scheduler, epoch) and a copy of the config,
@@ -84,6 +85,7 @@ with an empty default must be given.
 |---|---|---|
 | `normalization.name` | `none` | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](../norm/index.md)) |
 | `normalization.alpha` | `1.0` | exponent of `cosh_etau75_3d` |
+| `normalization.vz_target` | `raw` | `raw`, or `minus_tanh_eta`: train on vz − tanh(η<sub>s</sub>), the deviation from Bjorken flow ([Normalization](../norm/index.md)) |
 | `norm_chunk_size` | `64` | events per chunk when fitting a data-driven table from a non-lazy source |
 | `downsample` | off | `spatial_factor`, `tau_stride`, `reduce`: coarsen the grid before the slices ([Downsampling](../data/tools.md)) |
 | `train_ratio` | `0.8` | fraction of rows for training |
@@ -106,6 +108,8 @@ with an empty default must be given.
 | `n_epochs` | | epochs to train (1 in the shipped config) |
 | `batch_size` | | events per training batch (1) |
 | `lr`, `weight_decay` | required, `1e-4` | AdamW (`8e-3` in the shipped config) |
+| `lr_schedule` | `cosine` over `n_epochs` | `name`, `period`, `period_mult`, `eta_min` ([Learning-rate schedule](#learning-rate-schedule)) |
+| `seed` | `null` | seeds Python, NumPy and torch (weight init, shuffling) and the window sampler; `null` = unseeded |
 | `eval_interval` | `2` | validate every this many epochs |
 | `test_batch_sizes` | `[10]` | one validation loader per entry (`[2]` in the shipped config) |
 | `checkpoint_freq` | `null` | write `checkpoint_<epoch>/` every this many epochs |
@@ -118,6 +122,50 @@ with an empty default must be given.
 | `odir`, `model_dir` | required, `odir` | logs and metrics; checkpoints (`./out`, `./checkpoints`) |
 | `log_directly` | `true` | also write the console log to `odir/training.log` |
 | `output_prefix` | | `osdf:///...` or `gs://...`: upload `odir` and `model_dir` after the run |
+
+## Learning-rate schedule
+
+The learning rate follows a cosine, stepped once per epoch. `lr_schedule` picks its shape:
+
+```yaml
+lr_schedule:
+  name: cosine          # cosine | cosine_restarts | cosine_fixed
+  period: null          # epochs; null = n_epochs for cosine, 30 for the other two
+  period_mult: 1        # cosine_restarts only: each cycle this many times longer
+  eta_min: 0.0          # lowest learning rate
+```
+
+| `name` | PyTorch scheduler | the learning rate |
+|---|---|---|
+| `cosine` (default) | `CosineAnnealingLR(T_max=period)`, period = `n_epochs` | falls once from `lr` to `eta_min` over the whole run |
+| `cosine_restarts` | `CosineAnnealingWarmRestarts(T_0=period, T_mult=period_mult)` | falls over `period` epochs, jumps back to `lr`, and repeats; each cycle `period_mult` times longer |
+| `cosine_fixed` | `CosineAnnealingLR(T_max=period)`, period 30 | the schedule of every run before this key: falls over 30 epochs whatever `n_epochs` is, then rises again, smoothly, back to `lr` at epoch 60 |
+
+**Which to use.**
+
+- **`cosine`** is the standard choice when the length of the run is fixed. The rate is high
+  long enough to explore and decays once to settle; every run of a comparison follows the
+  same curve, so the best-validation checkpoint means the same thing in each. It cannot tell
+  you whether more epochs would have helped, and extending a finished run means a new decay.
+- **`cosine_restarts`** suits a run whose length is still open. Every cycle ends at a low rate
+  with a usable model, so the cycle ends compare short against long training: with
+  `period: 30`, `period_mult: 2` and `n_epochs: 90` the cycles end at epochs 30 and 90. The
+  price is a jump back to the full `lr` at each restart. The loss spikes and the start of each
+  cycle partly undoes the last one, so for the same total epochs the end result is usually
+  equal to or a little worse than one long cosine, and which cycle holds the best checkpoint
+  can differ between otherwise equal runs. Save a checkpoint at each cycle end
+  (`checkpoint_freq` set to the period) to keep them.
+- **`cosine_fixed`** reproduces earlier runs. With `n_epochs` above 30 it is rarely what you
+  want: a run of 60 epochs ends at the full learning rate. The log flags that case:
+
+```text
+lr_schedule:      cosine_fixed, period 30 (rises again after epoch 30), eta_min 0  [run ends while the rate is rising: n_epochs 60]
+```
+
+With `n_epochs: 30` the default `cosine` is the same curve as `cosine_fixed`, so a 30-epoch
+run is unchanged. The first line of the training log names the schedule, and every epoch logs
+its rate (`lr=`). The MLX workflow reads the same key and follows the same curve
+([MLX training](../mlx/training.md)).
 
 ## The files it writes
 
@@ -169,6 +217,11 @@ What it keeps from the original run:
   without `save_best`), `optimizer.pt` and `scheduler.pt`. A missing optimizer or scheduler file
   is reported and that part restarts from the config. If the run is already at
   `total_epochs`, it says so and stops.
+- **The learning-rate schedule.** Give the resume config the original run's `lr_schedule`
+  (and `n_epochs`): the scheduler type must match, while its period and position come back from
+  the checkpoint. A `cosine` or `cosine_fixed` period that ends before `total_epochs` is
+  reported, since past it the rate rises again; to plan for a longer run, train with
+  `cosine_restarts` from the start.
 
 `checkpoint_<N>/` is written at the start of epoch N and holds the state after epochs
 0 … N−1, so a periodic resume continues at epoch N:

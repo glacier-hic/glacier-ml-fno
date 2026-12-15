@@ -248,8 +248,12 @@ reducing these lowers memory at the cost of representational capacity.
 
 | backend | optimizer | scheduler |
 |--------|-----------|-----------|
-| PyTorch (`train.py`) | `AdamW(lr, weight_decay)` | `CosineAnnealingLR(T_max=30)` |
-| MLX (`neuralop_mlx`) | `AdamW(lr, weight_decay)` | `cosine_decay(lr, T_max=30)` |
+| PyTorch (`train.py`) | `AdamW(lr, weight_decay)` | from `lr_schedule`: `CosineAnnealingLR(T_max=n_epochs)` by default |
+| MLX (`workflow_mlx`) | `AdamW(lr, weight_decay)` | the same curve per epoch, `glacierfno.lr_schedule.make_lr_fn` |
+
+`lr_schedule.name` is `cosine` (one decay over `n_epochs`, the default), `cosine_restarts`
+(`CosineAnnealingWarmRestarts(T_0=period, T_mult=period_mult)`) or `cosine_fixed` (the old
+`CosineAnnealingLR(T_max=30)`); the website's Training page compares them.
 
 ### Loss functions
 

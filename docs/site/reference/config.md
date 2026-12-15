@@ -58,6 +58,7 @@ Read by `train.py`. `resume.py` reads the same keys ([below](#workflow_torchconf
 |---|---|---|---|
 | `normalization.name` | `none` | `none` | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](../norm/index.md)) |
 | `normalization.alpha` |  | `1.0` | exponent of cosh(η), read by `cosh_etau75_3d` only |
+| `normalization.vz_target` | *commented* (`raw`) | `raw` | `raw`, or `minus_tanh_eta`: train on vz − tanh(η<sub>s</sub>); undone, with \|vz\| capped at 1, wherever the normalizer is inverted |
 | `norm_chunk_size` | `64` | `64` | events per chunk when the data-driven reference is fitted |
 
 ### Downsampling
@@ -161,7 +162,12 @@ are the constructor's, except `eta_max`:
 | `checkpoint_freq` | `null` | `null` | write `checkpoint_N/` every N epochs; `null` = off |
 | `min_save_epoch` | `null` | `null` (0) | no best-model save before this epoch |
 | `save_last` | `true` | `true` | write `last_model.pt`, needed to resume |
-| `lr` | `8.0e-3` | *required* | AdamW learning rate (cosine annealing, `T_max=30`) |
+| `lr` | `8.0e-3` | *required* | AdamW learning rate at epoch 0 |
+| `lr_schedule.name` | `cosine` | `cosine` | `cosine`, `cosine_restarts`, `cosine_fixed` ([Learning-rate schedule](../train/training.md#learning-rate-schedule)) |
+| `lr_schedule.period` | `null` | `null` | epochs: `null` = `n_epochs` for `cosine`, 30 for the others |
+| `lr_schedule.period_mult` | `1` | `1` | `cosine_restarts`: each cycle this many times longer (integer) |
+| `lr_schedule.eta_min` | `0.0` | `0.0` | lowest learning rate |
+| `seed` | *commented* | `null` | seeds Python, NumPy, torch and the window sampler; `null` = unseeded |
 | `weight_decay` | `1.0e-4` | `1e-4` | AdamW weight decay |
 | `log_directly` | `true` | `true` | write `odir/training.log` |
 
@@ -222,6 +228,10 @@ stops.
 | `metric_backend` | `numpy` | `numpy` | `numpy` or `torch` (FFT metrics on the GPU) |
 | `odir` | `./out_eval` | `./out_eval` | `metrics_eval.json`, `dashboard.png`, `nrmse_heatmap.png` |
 | `save_figures` | `true` | `true` | write the figures |
+| `field_diagnostics.enabled` | *commented* | `false` | write `odir/diag/field_diagnostics.{json,npz,png}`: the vz bias split into its odd and even parts in η, dS/dη and dE/dη of prediction over truth per τ, the transverse power of e, cells above `e_fo` |
+| `field_diagnostics.weight_threshold` | *commented* (`0.3`) | `active_threshold` | true e (GeV/fm³) above which cells weight the vz bias |
+| `field_diagnostics.e_fo` | *commented* (`0.18`) | `0.18` | e (GeV/fm³) of the freeze-out cell count |
+| `field_diagnostics.eta_window` |  | `3.0` | \|η\| range of the flow-weighted S and E ratios; the region beyond is reported apart (`S_ratio_forward_*`) |
 | `rollout.enabled` | *commented* | `false` | score a growing-prefix rollout against teacher forcing; needs a τ-safe `model_type`; costs ~T²/2 slice passes |
 | `rollout.n_events` | *commented* (`4`) | `4` | events to roll |
 | `rollout.n_steps` | *commented* (`null`) | `null` | steps; `null` = the whole trajectory |
@@ -260,7 +270,8 @@ script uses if a key is missing.
 | `batch_size` | `2` | *required* | training batch size |
 | `test_batch_sizes` | `[2]` | `[10]` | validation batch size(s) |
 | `train_ratio` | `0.8` | `0.8` | training fraction |
-| `lr` | `0.001` | *required* | AdamW learning rate at epoch 0; cosine annealing per epoch with `T_max` 30, as in `workflow_torch` |
+| `lr` | `0.001` | *required* | AdamW learning rate at epoch 0 |
+| `lr_schedule` | `cosine` | `cosine` over `n_epochs` | as in `workflow_torch`, the same curve per epoch |
 | `weight_decay` | `0.0001` | `1e-4` | AdamW weight decay |
 | `eval_interval` | `1` | `2` | validate every N epochs |
 | `checkpoint_freq`, `min_save_epoch` |  | none, none | as above |

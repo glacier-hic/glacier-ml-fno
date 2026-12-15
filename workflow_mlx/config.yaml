@@ -42,6 +42,15 @@ batch_size: 2
 test_batch_sizes: [2]
 train_ratio: 0.8
 lr: 0.001
+lr_schedule:              # per epoch (glacierfno/lr_schedule.py; website: Training)
+  name: cosine            # cosine          one decay from lr to eta_min over the whole run
+                          # cosine_restarts warm restarts: decay over `period`, jump back to lr;
+                          #                 cycles x period_mult longer each time
+                          # cosine_fixed    fixed period regardless of n_epochs, the schedule
+                          #                 before this option (period 30); rises again after it
+  period: null            # epochs; null = n_epochs (cosine) or 30 (the other two)
+  period_mult: 1          # cosine_restarts only, integer: 2 gives cycles of 30, 60, 120, ...
+  eta_min: 0.0            # lowest learning rate
 weight_decay: 0.0001
 eval_interval: 1
 seed: 0                    # model init + shuffle; null = a different run each time
