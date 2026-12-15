@@ -241,7 +241,18 @@ class Trainer:
 
     @staticmethod
     def _as_array(v):
+        """A batch entry as mx.array: numpy, or a torch tensor from a DataLoader (taken
+        as a numpy view, no copy). A broadcast view -- the trajectory input, frame 0
+        expanded along tau with stride 0 -- is copied as its one slice and broadcast in
+        MLX, so the repeat is never materialised on the host."""
         if isinstance(v, mx.array):
             return v
         import numpy as np
-        return mx.array(np.asarray(v, dtype=np.float32))
+        if not isinstance(v, np.ndarray) and hasattr(v, "numpy"):
+            v = v.numpy()
+        a = np.asarray(v, dtype=np.float32)
+        bcast = [ax for ax in range(a.ndim) if a.strides[ax] == 0 and a.shape[ax] > 1]
+        if bcast:
+            one = tuple(slice(0, 1) if ax in bcast else slice(None) for ax in range(a.ndim))
+            return mx.broadcast_to(mx.array(np.ascontiguousarray(a[one])), a.shape)
+        return mx.array(a)

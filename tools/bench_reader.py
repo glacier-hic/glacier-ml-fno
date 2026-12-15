@@ -81,8 +81,15 @@ def main():
     import torch
     dev = a.device or ("cuda" if torch.cuda.is_available()
                        else "mps" if torch.backends.mps.is_available() else "cpu")
+    mx = to_mx = None
     if a.backend == "mlx":
-        dev = "host (numpy batches, not moved)"   # the MLX collate returns numpy
+        try:                                       # batches into MLX, as the trainer does
+            import mlx.core as mx
+            from neuralop_mlx.training.trainer import Trainer as _MlxTrainer
+            to_mx, dev = _MlxTrainer._as_array, "mlx"
+            getattr(mx, "reset_peak_memory", lambda: None)()
+        except ImportError:
+            dev = "host (no mlx: batches not moved)"
     if a.old_tree:
         sys.path.insert(0, os.path.join(os.path.expanduser(a.old_tree), "loc_libs"))
         from data import build_dataloaders, build_source
@@ -118,6 +125,9 @@ def main():
             x, y = x.to(dev), y.to(dev)
             if dev == "cuda":
                 torch.cuda.synchronize()
+        elif to_mx is not None:
+            x, y = to_mx(x), to_mx(y)
+            mx.eval(x, y)
         shape = tuple(y.shape)
         nb += 1
         del x, y, b
@@ -136,7 +146,9 @@ def main():
         "worker_peak_GiB": sorted(round(v / 2**30, 2) for v in w_peak.values()),
         "main_peak_GiB": round(main_peak / 2**30, 2),
         "device_peak_GiB": (round(torch.cuda.max_memory_allocated() / 2**30, 2)
-                            if dev == "cuda" else None),
+                            if dev == "cuda" else
+                            round(mx.get_peak_memory() / 2**30, 2)
+                            if to_mx is not None and hasattr(mx, "get_peak_memory") else None),
         "build_s": round(t_build, 1), "batches": nb,
         "batches_per_s": round(nb / t_iter, 2) if t_iter > 0 else None,
     }

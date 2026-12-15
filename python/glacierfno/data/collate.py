@@ -380,18 +380,17 @@ class _Collate:
         if self.mode == 'trajectory':
             # Byte-for-byte the pre-windowing path: no extra keys, so nothing
             # downstream of the default config changes.
-            if self.is_torch:
-                # No host copies: x is frame 0 expanded along tau (a stride-0 view, 1/T of
-                # the batch) and y a view of the batch; the device copy makes them dense.
-                # A pinned loader cannot pin a stride-0 view, so there x is materialised
-                # (build_dataloaders sets expand_input from pin_memory).
-                b = shared if shared is not None else torch.from_numpy(batch)
-                x = torch.from_numpy(np.ascontiguousarray(batch[..., :1]))
-                x = x.expand(*batch.shape[:-1], T - 1)
-                return {'x': x if self.expand_input else x.contiguous(), 'y': b[..., 1:T]}
-            x = np.repeat(batch[..., :1], T - 1, axis=-1)      # first-tau repeat, batched
-            y = batch[..., 1:T]
-            return {'x': self._to_backend(x), 'y': self._to_backend(y)}
+            # No host copies, for both backends: x is frame 0 expanded along tau (a
+            # stride-0 view, 1/T of the batch) and y a view of the batch, as torch
+            # tensors, so a worker hands them over in shared memory, not by pickling.
+            # torch: the device copy makes them dense; a pinned loader cannot pin a
+            # stride-0 view, so there x is materialised (build_dataloaders sets
+            # expand_input from pin_memory). MLX: the trainer takes the tensors as numpy
+            # views and broadcasts x in MLX (neuralop_mlx Trainer._as_array).
+            b = shared if shared is not None else torch.from_numpy(batch)
+            x = torch.from_numpy(np.ascontiguousarray(batch[..., :1]))
+            x = x.expand(*batch.shape[:-1], T - 1)
+            return {'x': x if self.expand_input else x.contiguous(), 'y': b[..., 1:T]}
 
         W = self.W
         if starts is None:
@@ -403,7 +402,7 @@ class _Collate:
             tau = None if self.tau_min is None else \
                 self.tau_min + self.dtau * (s + np.arange(W))
         else:
-            # Tier 2:每 sample its own start, gathered after normalisation.
+            # Tier 2: each sample its own start, gathered after normalisation.
             if starts.max() >= self.win['n_starts'] or starts.min() < 0:
                 raise ValueError(
                     f'window starts {starts.min()}..{starts.max()} fall outside '
