@@ -148,9 +148,9 @@ norm_chunk_size: 64          # events per chunk when fitting data-driven refs
 
 # --- data preparation ---
 train_ratio: 0.8
-xyslice:  [null, -1]         # slice(None, -1) on both nx and ny
-etaslice: [null, null]       # slice on neta
-tauslice: [null, -1]         # slice on ntau
+xyslice:  [null, null]       # crop nx and ny (default: full); [null, -1] for odd grids
+etaslice: [null, null]       # crop neta
+tauslice: [null, null]       # crop ntau
 
 # --- loaders (new) ---
 loader:

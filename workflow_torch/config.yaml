@@ -80,8 +80,8 @@ norm_chunk_size: 64       # [data-driven] events per chunk when fitting the ref
 
 # --- data preparation ------------------------------------------------------
 train_ratio: 0.8
-xyslice:  [null, -1]      # drop last spatial bin
-etaslice: [null, -1]      # drop last eta bin
+xyslice:  [null, null]    # full grid (glacier files: 64x64x32); [null, -1] drops the last
+etaslice: [null, null]    #   bin, for odd MUSIC-style grids (FNO4d's 65x65x33 dAu files)
 tauslice: [null, null]    # full tau range
 
 # --- windowing (PLAN_iterative_rollout.md §8 B', Tier 1) -------------------

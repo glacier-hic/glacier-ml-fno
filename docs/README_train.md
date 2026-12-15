@@ -72,8 +72,9 @@ Each file holds a 6-D evolution array of shape
 | 4 | η (spatial rapidity) bins |
 | 5 | τ (proper time) bins |
 
-`xyslice` and `tauslice` (default `slice(None, -1)`) trim one bin off the
-spatial and time edges before training.
+`xyslice`, `etaslice` and `tauslice` (default: the full axis) crop the grid before training.
+glacier's files are even-sized (64×64×32), so they need no crop. `[null, -1]` drops the last bin:
+use it for odd MUSIC-style grids such as FNO4d's 65×65×33 dAu files, to train on 64×64×32.
 
 ### Memory diagnostics during loading
 
@@ -119,8 +120,9 @@ file passed via `--config`), which documents every key inline.
 | `min_save_epoch` | `None` | skip `best_model` and periodic checkpoint saves until this epoch is reached; `None` saves from epoch 0; `save_last` is unaffected |
 | `save_last` | `True` | save a full resumable checkpoint after the last epoch |
 | `log_directly` | `True` | mirror all output to a log file (see Logging) |
-| `xyslice` | `[null, -1]` | YAML form of `slice(None, -1)` — drop last spatial bin |
-| `tauslice` | `[null, -1]` | YAML form of `slice(None, -1)` — drop last tau bin |
+| `xyslice` | `[null, null]` | crop x and y, YAML form of a slice; `[null, -1]` drops the last bin (odd grids) |
+| `etaslice` | `[null, null]` | crop η, the same way |
+| `tauslice` | `[null, null]` | crop τ, the same way |
 | `normalization` | `{name: none}` | data normalisation (see below) |
 
 `test_resolutions` is not a parameter — it is derived automatically from

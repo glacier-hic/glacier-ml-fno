@@ -41,8 +41,8 @@ norm_chunk_size: 64
 
 # --- data preparation (must match the original run) ------------------------
 train_ratio: 0.8
-xyslice:  [null, -1]
-etaslice: [null, -1]
+xyslice:  [null, null]
+etaslice: [null, null]
 tauslice: [null, null]
 
 # --- model (must match the checkpoint architecture) ------------------------

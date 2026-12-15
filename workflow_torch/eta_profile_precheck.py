@@ -94,9 +94,9 @@ reader      = cfg.get('reader', 'pyglacier') # pyglacier (EvolutionArray), the o
 ntau        = cfg.get('ntau', None)         # [pyglacier] tau length; None = the longest file's
 group_split = cfg.get('group_split', True) # [HDF5] the cut train.py makes
 train_ratio = cfg.get('train_ratio', 0.8)
-xyslice     = _slice(cfg.get('xyslice',  [None, -1]))
+xyslice     = _slice(cfg.get('xyslice',  [None, None]))
 etaslice    = _slice(cfg.get('etaslice', [None, None]))
-tauslice    = _slice(cfg.get('tauslice', [None, -1]))
+tauslice    = _slice(cfg.get('tauslice', [None, None]))
 chunk_size  = cfg.get('norm_chunk_size', 64)
 downsample_cfg = cfg.get('downsample')
 odir = Path(args.odir if args.odir else cfg.get('odir', './out_precheck'))

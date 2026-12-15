@@ -121,9 +121,9 @@ validate_windowing(windowing, model_type,
                    loglo_cfg if model_type == 'loglo_tau_eta' else causal_cfg)
 windowing_mode  = (windowing or {}).get('mode', 'trajectory')
 train_ratio     = train_cfg.get('train_ratio', 0.8)
-xyslice         = _slice(train_cfg.get('xyslice',  [None, -1]))
+xyslice         = _slice(train_cfg.get('xyslice',  [None, None]))
 etaslice        = _slice(train_cfg.get('etaslice', [None, None]))
-tauslice        = _slice(train_cfg.get('tauslice', [None, -1]))
+tauslice        = _slice(train_cfg.get('tauslice', [None, None]))
 downsample_cfg  = train_cfg.get('downsample')
 
 # eval-specific
