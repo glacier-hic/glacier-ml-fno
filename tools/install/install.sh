@@ -252,7 +252,7 @@ fi
 # glacier's pyglacier with evolution_layout (the reader's file layout): a checkout's or the
 # installed one if it has it, else glacier at PYGLACIER_PIN (branch evolution-layout) until a
 # glacier release carries it.
-PYGLACIER_PIN="6d37c439c740951d92eca749ddb36575be0eb94a"
+PYGLACIER_PIN="4551ad3aff036f24c1bef945a005bbe54361f8ac"
 if python3 -c "import pyglacier.evolution_layout" 2>/dev/null; then
     log "pyglacier with evolution_layout found: $(python3 -c 'import pyglacier, os; print(os.path.dirname(pyglacier.__file__))')"
 else
