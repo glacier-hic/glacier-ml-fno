@@ -1,5 +1,7 @@
 # train_generic — Unified FNO Training Script
 
+> Historical: describes code removed in the glacier-ml-fno cleanup (in the tag `fno4d-final`).
+
 ## Change log
 
 ### `min_save_epoch` — moved from monkey-patch to native trainer parameter

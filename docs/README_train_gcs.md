@@ -1,49 +1,66 @@
-# FNO4d Training — Google Cloud Storage
+# FNO4d Training — remote data (OSDF, Google Cloud Storage)
 
-Training on ROOT files stored in Google Cloud Storage without requiring a
-local copy of the dataset on the training machine.
+Training on HDF5 files stored on the OSDF (Open Science Data Federation) or in
+Google Cloud Storage, without keeping a copy of the dataset on the training machine
+beforehand, and uploading the run's logs and checkpoints afterwards. The trainer is
+[`workflow_torch/train.py`](../workflow_torch/train.py); the remote access is
+[`glacierfno/remote.py`](../python/glacierfno/remote.py).
 
-> **Base documentation** — this file describes only the GCS-specific steps.
+> **Base documentation** — this file describes only the remote-data steps.
 > For parameters, data format, normalisation, model architecture, metrics,
 > checkpoints, and output files see [README_train.md](README_train.md).
 
 > **Setup and environment** — see the main [README.md](../README.md) for
 > installation, environment activation, pre-flight checks, and GCS package
-> installation (`--gcs` flag).
+> installation (`bash tools/install/install.sh --gcs`).
 
 ---
 
-## Two access modes
+## Data sources and access modes
 
-| Mode | Script suffix | How data is read | Best for |
-|------|--------------|-----------------|---------|
-| **Streaming** | `_gcs_stream` | `uproot` reads directly from `gs://` via `fsspec`/`gcsfs` — no data lands on disk | Low local-disk instances; repeated one-off runs on different bucket files |
-| **Download** | `_gcs_download` | Files are copied to `local_data_dir` first, then read like local files | Repeated runs on the same files; shared network filesystems where streaming is slow; GPU nodes with large local SSD |
+`data_source` says where the files are:
 
-Both modes authenticate with the same service-account JSON key file and
-produce identical model artifacts.
+| `data_source` | `input_dir` | Notes |
+|---|---|---|
+| `local` (default) | a directory on disk | |
+| `osdf` | `osdf:///<namespace>/<path>`, e.g. `osdf:///fno4hic/RHIC/AuAu_dijet_viz` | through `pelicanfs` (the `osdf` extra, installed by default); a public namespace such as `/fno4hic` (glacier's productions) reads without credentials |
+| `gcs` | `gs://bucket/path` | through `gcsfs` (the `gcs` extra); `gcs_key_file` names a service-account key. The former `gcs_download` is still accepted as `gcs` |
+
+`input_files` are joined to `input_dir`; an entry that is already a full URI is taken
+as it is. For a remote source, `remote_mode` says how the files are read:
+
+| `remote_mode` | How data is read | Best for |
+|------|-----------------|---------|
+| **`download`** (default) | Each file is copied once into `cache_dir`, mirroring its remote path (`cache_dir/osdf/fno4hic/...`, `cache_dir/gs/bucket/...`), then read lazily from disk | Repeated runs on the same files; many epochs; shared network filesystems; GPU nodes with large local SSD |
+| **`stream`** | No local copy: h5py reads byte ranges over HTTP | A look at a few events; windowed reads; low local-disk instances |
+
+One-shot (`trajectory`) training reads whole evolutions every epoch, which `download`
+serves better. Both modes produce identical model artifacts. The former ROOT-only
+`gcs_stream` mode and the `train_gcs/` scripts were removed (tag `fno4d-final`).
 
 ---
 
 ## Prerequisites
 
-### 1 — GCS packages
+### 1 — Packages
 
-Install the GCS optional extras (not included in the base install):
+The OSDF client (`pelicanfs`, the `osdf` extra) is part of the base install.
+Uploads to the OSDF go through glacier's `js_osdf.py` (run `js_osdf.py login` once, in
+a browser); it is found as `$GLACIER_OSDF_TOOL`, as `glacier-osdf` on the PATH, or in
+the glacier checkout `pyglacier` comes from.
+
+For GCS, install the `gcs` extra (not included in the base install):
 
 ```bash
-bash install.sh --gcs
+bash tools/install/install.sh --gcs
 # or, in an already-active env:
-pip install -r requirements-gcs.txt
-# or via the loc_libs extras:
-pip install -e './loc_libs[gcs]'
+pip install -e "python[osdf,gcs]"
 ```
 
-This installs `gcsfs` (fsspec driver), `google-cloud-storage` (download API),
-and `tqdm` (byte-level progress bar for downloads).
-Both `gcsfs` and `google-cloud-storage` are required for download mode; only
-`gcsfs` is needed for streaming, but installing all three together keeps the
-two modes interchangeable.
+This installs `gcsfs` (fsspec driver), `google-cloud-storage` (download and
+upload API), and `tqdm` (byte-level progress bar for downloads).
+
+The rest of this section is about GCS credentials.
 
 ### 2 — Service-account key file
 
@@ -83,125 +100,76 @@ GCS authentication uses a **service-account JSON key file**.
 
 ---
 
-## Scripts
+## Running
 
-Four scripts live in `train_gcs/`:
-
-| Script | Backend | Mode |
-|--------|---------|------|
-| `test_train_yaml_norm_gcs_stream.py` | PyTorch | GCS streaming |
-| `test_train_mlx_yaml_norm_gcs_stream.py` | MLX | GCS streaming |
-| `test_train_yaml_norm_gcs_download.py` | PyTorch | GCS download |
-| `test_train_mlx_yaml_norm_gcs_download.py` | MLX | GCS download |
-
-Each script is a direct equivalent of its `train/test_train_yaml_norm.py` or
-`train/test_train_mlx_yaml_norm.py` counterpart and accepts the same `--config`
-flag:
+The trainer is `workflow_torch/train.py` for every source; only the config changes:
 
 ```bash
-cd train_gcs/
-
-# PyTorch streaming
-python test_train_yaml_norm_gcs_stream.py --config config_gcs_stream.yaml
-
-# MLX streaming (Apple Silicon)
-python test_train_mlx_yaml_norm_gcs_stream.py --config config_gcs_stream.yaml
-
-# PyTorch download
-python test_train_yaml_norm_gcs_download.py --config config_gcs_download.yaml
-
-# MLX download
-python test_train_mlx_yaml_norm_gcs_download.py --config config_gcs_download.yaml
+cd workflow_torch
+python train.py --config my_remote_run.yaml
 ```
+
+The four `train_gcs/` scripts (PyTorch and MLX, streaming and download) were removed in
+the glacier-ml-fno cleanup; they are in the tag `fno4d-final`. `resume.py` and
+`evaluate.py` take the same keys (`resume_model_source: remote` reads a checkpoint
+directory from an `osdf://` or `gs://` URI).
 
 ---
 
 ## YAML configuration
 
-### Streaming — `config_gcs_stream.yaml`
-
-The config is identical to `train/config_test_train.yaml` except for two
-differences:
-
-1. `gcs_key_file` replaces `input_dir` as the GCS credential pointer.
-2. `input_files` must be **full `gs://` URIs** (not bare filenames).
-   `input_dir` is ignored by the streaming scripts.
+The config is the usual `workflow_torch/config.yaml` with these keys set:
 
 ```yaml
-# --- GCS (new keys, required) ---
-gcs_key_file: /path/to/service_account.json
-
-# --- input data ---
+# --- remote input ---
+data_source: osdf                  # local | osdf | gcs
+remote_mode: download              # download | stream
+input_dir:   osdf:///fno4hic/RHIC/AuAu_dijet_viz    # or gs://my-bucket/data
 input_files:
-  - gs://my-bucket/data/dAu_25ev_mb.root
+  - AuAu_0_10_jet_seed0003.h5
 
-# --- everything else is unchanged from config_test_train.yaml ---
-odir: ./out
-model_dir: ./checkpoints
-nevents_in: 10
-normalization:
-  name: none
-train_ratio: 0.8
-xyslice:  [null, -1]
-tauslice: [null, -1]
-hidden_channels: 16
-n_modes: [32, 32, 16, 16]
-n_epochs: 3
-batch_size: 1
-lr: 8.0e-3
-weight_decay: 1.0e-4
-```
+# --- local cache (remote_mode: download) ---
+cache_dir:       ./data            # files land in cache_dir/<osdf|gs>/<path>
+overwrite_cache: false             # true = always re-download even if the file exists
 
-### Download — `config_gcs_download.yaml`
+# --- GCS only ---
+# gcs_key_file: /path/to/service_account.json
+# gcs_show_progress: null          # null = auto (bar in terminal, silent in batch/redirect)
+                                   # true  = always show bar | false = never show bar
 
-Same as the streaming config plus three additional keys that control the local
-cache:
+# --- outputs ---
+# output_prefix: osdf:///fno4hic/runs/run01    # or gs://my-bucket/runs/run01
 
-```yaml
-# --- GCS (new keys, required) ---
-gcs_key_file: /path/to/service_account.json
-
-# --- local cache (new keys for download mode) ---
-local_data_dir: ./data      # directory where .root files are stored locally
-overwrite_cache: false      # true = always re-download even if the file exists
-gcs_show_progress: null     # null = auto (bar in terminal, silent in batch/redirect)
-                            # true  = always show bar | false = never show bar
-
-# --- input data ---
-input_files:
-  - gs://my-bucket/data/dAu_25ev_mb.root
-
-# --- everything else unchanged ---
+# --- everything else is unchanged from config.yaml ---
 ```
 
 #### Download caching behaviour
 
 | Condition | Result |
 |-----------|--------|
-| Local file absent | Downloaded from GCS |
-| Local file present, same size as remote blob | Skipped — cached file is used |
+| Local file absent | Downloaded (to `<file>.part` first, so an interrupted fetch never looks done) |
+| Local file present, same size as the remote file | Skipped — cached file is used |
 | Local file present, size differs | Re-downloaded (file is corrupted or stale) |
 | `overwrite_cache: true` | Always re-downloaded regardless of local state |
 
-The size comparison uses the blob's `Content-Length` metadata, which GCS
-returns without an extra download.  For large ROOT files (multi-GiB) the
-cached path typically saves minutes per run on subsequent training iterations.
+The size comparison uses the remote file's metadata, which the store returns
+without an extra download. For large files (multi-GiB) the cached path typically
+saves minutes per run on subsequent training iterations.
 
 ---
 
-## New YAML keys at a glance
+## Remote YAML keys at a glance
 
 | Key | Used by | Required | Default | Description |
 |-----|---------|----------|---------|-------------|
-| `gcs_key_file` | both | yes | — | Path to service-account JSON key file |
-| `gcs_output_prefix` | both | no | `null` | Upload `model_dir` and `odir` here after training (e.g. `gs://my-bucket/runs/run01`) |
-| `local_data_dir` | download only | no | `./data` | Local directory for downloaded files |
-| `overwrite_cache` | download only | no | `false` | Force re-download even if cached file exists |
-| `gcs_show_progress` | download only | no | `null` | Progress bar: `null` = auto (shown in terminal / Jupyter, silent in batch); `true` = always; `false` = never |
-
-`input_dir` is **not** used by either GCS mode — `input_files` entries are
-full `gs://` URIs and are passed directly to `read_3d_data` (streaming) or
-`download_gcs_files` (download).
+| `data_source` | all | no | `local` | `local` \| `osdf` \| `gcs` (`gcs_download` = `gcs`) |
+| `remote_mode` | osdf, gcs | no | `download` | `download` \| `stream` |
+| `input_dir` | all | no | `.` | directory, or the remote URI the `input_files` are joined to |
+| `cache_dir` | download | no | `./data` | Local directory for downloaded files (former `local_data_dir`, still read) |
+| `overwrite_cache` | download | no | `false` | Force re-download even if cached file exists |
+| `output_prefix` | all | no | `null` | Upload `odir` (as `logs/`) and `model_dir` (as `checkpoints/`) here after training: `osdf:///<namespace>/...` or `gs://...` (former `gcs_output_prefix`, still read) |
+| `gcs_key_file` | gcs | for private buckets | — | Path to service-account JSON key file |
+| `gcs_show_progress` | gcs | no | `null` | Progress bar: `null` = auto (shown in terminal / Jupyter, silent in batch); `true` = always; `false` = never |
 
 ---
 
@@ -227,9 +195,7 @@ re-running the call after adding new checkpoints only transfers the new files.
 ### Upload a full output directory
 
 ```python
-import sys
-sys.path.insert(0, 'loc_libs')
-from gcs_utils import upload_gcs_dir
+from glacierfno.gcs_utils import upload_gcs_dir
 
 # push everything in model_dir to GCS
 gs_uris = upload_gcs_dir(
@@ -261,7 +227,7 @@ upload_gcs_dir('./checkpoints', 'gs://my-bucket/runs/run01/checkpoints',
 ### Upload a single file
 
 ```python
-from gcs_utils import upload_gcs_file
+from glacierfno.gcs_utils import upload_gcs_file
 
 upload_gcs_file(
     local_path = './checkpoints/best_model.safetensors',
@@ -270,41 +236,33 @@ upload_gcs_file(
 )
 ```
 
-### Post-training upload — built into the training scripts
+### Post-training upload — built into `train.py`
 
-All four `train_gcs/` scripts include this block after the final timing log:
-
-```python
-if gcs_output_prefix:
-    log(f'Uploading outputs to GCS: {gcs_output_prefix}')
-    if log._f:
-        log._f.flush()   # ensure the log file is complete before uploading
-    upload_gcs_dir(model_dir, f'{gcs_output_prefix}/checkpoints', gcs_key_file)
-    upload_gcs_dir(odir,      f'{gcs_output_prefix}/logs',        gcs_key_file)
-    log(f'GCS upload complete → {gcs_output_prefix}')
-```
-
-To activate it, uncomment and set `gcs_output_prefix` in the YAML config:
+`workflow_torch/train.py` uploads the run after the final timing log when
+`output_prefix` is set, through `glacierfno.remote.upload_dir` (the log file is
+flushed first):
 
 ```yaml
-gcs_output_prefix: gs://my-bucket/runs/run01
+output_prefix: gs://my-bucket/runs/run01       # or osdf:///fno4hic/runs/run01
 ```
 
 What gets uploaded:
 
-| Local path | GCS destination |
+| Local path | Destination |
 |-----------|----------------|
-| `model_dir/` | `{gcs_output_prefix}/checkpoints/` |
-| `odir/` | `{gcs_output_prefix}/logs/` |
+| `model_dir/` | `{output_prefix}/checkpoints/` |
+| `odir/` | `{output_prefix}/logs/` |
 
 `model_dir` holds the model weights, optimizer state, periodic checkpoints,
 and `normalizer.npz`.  `odir` holds the log file, `metrics*.json`, and
 `training_curves*.svg`.  The log file is explicitly flushed before the upload
 so the full training log — including the timing line — is captured.
 
-The upload uses `overwrite=False` by default, so re-running a script that
-crashed mid-training only transfers the files that changed since the last
-successful upload.
+To `gs://` the upload uses `upload_gcs_dir` with `overwrite=False`, so re-running
+a script that crashed mid-training only transfers the files that changed since the
+last successful upload. To `osdf:///<namespace>/<folder>` it calls glacier's
+`js_osdf.py upload` once per directory (log in once with `js_osdf.py login`); the
+first path component is the namespace.
 
 ### Required IAM permissions for upload
 
@@ -357,9 +315,7 @@ The primary Python option for downloading a directory.  It mirrors
 same size-based skip logic, opposite direction.
 
 ```python
-import sys
-sys.path.insert(0, 'loc_libs')
-from gcs_utils import download_gcs_dir
+from glacierfno.gcs_utils import download_gcs_dir
 
 # download everything
 local_paths = download_gcs_dir(
@@ -405,7 +361,7 @@ Use when you need `preserve_structure=False` (all files land flat in
 filtering:
 
 ```python
-from gcs_utils import download_gcs_prefix
+from glacierfno.gcs_utils import download_gcs_prefix
 
 local_paths = download_gcs_prefix(
     gs_prefix          = 'gs://my-bucket/data/',
@@ -416,37 +372,33 @@ local_paths = download_gcs_prefix(
 )
 ```
 
-After the sync, pass the returned `local_paths` directly to the training
-scripts, or point `local_data_dir` in the YAML to the same folder and list the
-downloaded filenames in `input_files` as `gs://` URIs (the download scripts
-will find them already cached).
+After the sync, list the local files in `input_files` with `data_source: local`.
+(With `data_source: gcs` and `remote_mode: download`, `train.py` looks for its cache
+under `cache_dir/gs/<bucket>/<path>`; files already there with the remote size are
+not fetched again.)
 
 ---
 
-## `loc_libs/gcs_utils` API
+## `glacierfno.gcs_utils` API
 
-The GCS helpers live in `loc_libs/gcs_utils.py` and are imported by the
-training scripts.  They can also be called directly for scripting or
+The GCS helpers live in `python/glacierfno/gcs_utils.py`; `glacierfno.remote` uses
+them for GCS uploads.  They can also be called directly for scripting or
 interactive use.
 
 ```python
-import sys
-sys.path.insert(0, 'loc_libs')
-from gcs_utils import (
+from glacierfno.gcs_utils import (
     get_gcs_storage_options,
     download_gcs_files, download_gcs_prefix,
     download_gcs_dir,
     upload_gcs_file,   upload_gcs_dir,
 )
 
-# --- streaming: get storage_options for read_3d_data ---
+# --- fsspec storage_options (token) for gcsfs ---
 opts = get_gcs_storage_options('/path/to/key.json')
-from read_3d_root import read_3d_data
-data = read_3d_data('gs://my-bucket/data/file.root', storage_options=opts)
 
 # --- download specific files ---
 local_paths = download_gcs_files(
-    gs_uris       = ['gs://my-bucket/data/file1.root'],
+    gs_uris       = ['gs://my-bucket/data/file1.h5'],
     local_dir     = './data',
     key_file      = '/path/to/key.json',
     overwrite     = False,
@@ -493,7 +445,7 @@ The module uses lazy import guards: importing `gcs_utils` succeeds even when
 install hint is raised only when a GCS function is actually called.
 
 ```python
-from gcs_utils import check_gcs_dependencies
+from glacierfno.gcs_utils import check_gcs_dependencies
 
 check_gcs_dependencies()                  # check gcsfs only (streaming)
 check_gcs_dependencies(require_storage=True)  # also check google-cloud-storage (download)
@@ -506,18 +458,18 @@ check_gcs_dependencies(require_storage=True)  # also check google-cloud-storage 
 ### Streaming (no data transfer)
 
 ```bash
-# 1 — install GCS packages in the instance env
-bash install.sh --gcs
+# 1 — install the packages in the instance env (add --gcs for gs://)
+bash tools/install/install.sh --gcs
 
-# 2 — copy the key file (never commit it to git)
+# 2 — for a private GCS bucket, copy the key file (never commit it to git)
 scp /local/key.json user@instance:/secure/key.json
 
-# 3 — set gcs_key_file in the config, then run
-cd train_gcs/
-python test_train_yaml_norm_gcs_stream.py --config config_gcs_stream.yaml
+# 3 — set data_source, remote_mode: stream, input_dir (and gcs_key_file), then run
+cd workflow_torch
+python train.py --config my_remote_run.yaml
 ```
 
-The ROOT files stay in GCS and are read via the network.  On a Lambda instance
+The HDF5 files stay remote and are read over the network. On a Lambda instance
 with a 10 Gbps uplink the streaming overhead for a typical training run is
 small compared to GPU compute time.  For very large files or many epochs,
 consider the download mode instead.
@@ -527,12 +479,12 @@ consider the download mode instead.
 ```bash
 # 1–2 — same as streaming
 
-# 3 — set gcs_key_file, local_data_dir, and input_files in the config
-cd train_gcs/
-python test_train_yaml_norm_gcs_download.py --config config_gcs_download.yaml
+# 3 — set data_source, remote_mode: download, input_dir, cache_dir and input_files
+cd workflow_torch
+python train.py --config my_remote_run.yaml
 ```
 
-On the first run the files are downloaded to `local_data_dir`.  All subsequent
+On the first run the files are downloaded to `cache_dir`.  All subsequent
 runs — including resuming after a checkpoint — reuse the cached local files.
 This is the recommended mode when training for many epochs on a persistent
 instance.
@@ -542,51 +494,51 @@ instance.
 ## Normalisation and inference
 
 The `normalizer.npz` file saved to `model_dir` is identical to the one
-produced by the local `_norm` scripts and can be loaded the same way at
-inference time:
+produced by a local run and can be loaded the same way at inference time:
 
 ```python
-from norm_utils import Normalizer
+from glacierfno.norm_utils import Normalizer
 
 normalizer = Normalizer.load('checkpoints/normalizer.npz')
 pred_physical = normalizer.inverse(model_output_array)
 ```
 
-For the streaming mode, inference-time data can also be read directly from
-GCS using the same `storage_options` pattern:
+Inference-time data can also be read directly from a remote file:
 
 ```python
-from gcs_utils import get_gcs_storage_options
-from read_3d_root import read_3d_data
+from glacierfno.remote import configure, open_h5
 
-opts = get_gcs_storage_options('/path/to/key.json')
-data = read_3d_data('gs://my-bucket/data/test_file.root', storage_options=opts)
+configure(gcs_key_file='/path/to/key.json')    # GCS only; the OSDF needs no key
+with open_h5('osdf:///fno4hic/RHIC/AuAu_dijet_viz/AuAu_0_10_jet_seed0003.h5') as f:
+    first = f['arr'][0]                         # h5py reads only these byte ranges
 ```
+
+`workflow_torch/evaluate.py` takes the same `data_source` / `remote_mode` /
+`cache_dir` keys (see [README_eval.md](README_eval.md)).
 
 ---
 
 ## Output files
 
-The GCS scripts produce the same output files as their local equivalents — no
-new files are created.  See [README_train.md — Output files](README_train.md#output-files)
+A remote run produces the same output files as a local one — no new files are
+created.  See [README_train.md — Output files](README_train.md#output-files)
 for the full table.
 
-The only additional file written by the download mode is the cached `.root`
-data in `local_data_dir/`.  This directory is **not** touched by the
-streaming mode.
+The only additional files written by the download mode are the cached HDF5
+files in `cache_dir/`.  This directory is **not** touched by the streaming mode.
 
 ---
 
 ## Troubleshooting
 
-### `ImportError: gcsfs is required for GCS streaming`
+### `ImportError: gs:// needs gcsfs` / `osdf:// needs pelicanfs`
 
-`gcsfs` is not installed.  Run:
+The client is not installed.  Run:
 
 ```bash
-pip install -r requirements-gcs.txt
+bash tools/install/install.sh --gcs
 # or:
-pip install -e './loc_libs[gcs]'
+pip install -e "python[osdf,gcs]"
 ```
 
 ### `google.auth.exceptions.DefaultCredentialsError`
@@ -631,6 +583,6 @@ for blob in client.list_blobs('my-bucket', prefix='data/'):
 
 ### Slow streaming on a HPC node
 
-Network throughput between the HPC cluster and GCS may be limited.  Switch to
+Network throughput between the HPC cluster and the OSDF or GCS may be limited.  Switch to
 the download mode so the transfer happens once at the start of the job and
 all subsequent reads (including DataLoader workers) hit local disk.

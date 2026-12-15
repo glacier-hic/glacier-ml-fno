@@ -1,19 +1,21 @@
 # FNO Evaluation — GCS-enabled
 
+> Historical: describes code removed in the glacier-ml-fno cleanup (in the tag `fno4d-final`).
+
 Three files make up the GCS-enabled evaluation stack:
 
 | File | Purpose |
 |---|---|
-| [`eval_model/eval_gcs_clean.py`](../eval_model/eval_gcs_clean.py) | **Recommended notebook** — clean, 4-cell setup + UI/plot cells |
-| [`eval_model/eval_gcs_setup.py`](../eval_model/eval_gcs_setup.py) | Plain-Python backend module; imported by `eval_gcs_clean.py` |
-| [`eval_model/eval_gcs.py`](../eval_model/eval_gcs.py) | Full self-contained notebook (all setup logic inline) |
+| `eval_model/eval_gcs_clean.py` | **Recommended notebook** — clean, 4-cell setup + UI/plot cells |
+| `eval_model/eval_gcs_setup.py` | Plain-Python backend module; imported by `eval_gcs_clean.py` |
+| `eval_model/eval_gcs.py` | Full self-contained notebook (all setup logic inline) |
 
 `eval_gcs_clean.py` delegates all heavy work (config, GCS auth, data loading, model
 loading, inference) to `eval_gcs_setup.run_all()` via a single setup cell, then
 exposes only the visualization UI.  `eval_gcs.py` is kept for reference and contains
 the identical logic inline.
 
-Both notebooks extend [`eval_model/eval.py`](../eval_model/eval.py) with support for
+Both notebooks extend `eval_model/eval.py` with support for
 loading models and data from **Google Cloud Storage** and keep the same three
 evaluation modes (`basic`, `cont`, `metric`).
 
@@ -106,7 +108,7 @@ The config is a YAML file.  Its path is resolved in this order:
 2. `eval_gcs_config.yaml` in the current working directory
 
 A fully-annotated template is provided at
-[`eval_model/eval_gcs_config.yaml`](../eval_model/eval_gcs_config.yaml).
+`eval_model/eval_gcs_config.yaml`.
 The table below documents every key.
 
 ### GCS authentication
@@ -146,7 +148,7 @@ The table below documents every key.
 | `use_train_split` | bool | `true` | `true` → evaluate on the test split `[n_train:]`. `false` → use all loaded events. |
 | `eval_mode` | str | `basic` | Default mode shown in the UI dropdown (`basic` · `cont` · `metric`) |
 | `active_threshold` | float | `0.3` | ε threshold (GeV/fm³) for active-cell masking in `metric` mode; `0` = off |
-| `metric_backend` | str | `numpy` | Metric computation backend: `numpy` (float64, reference) or `torch` (float32, GPU-accelerated; auto-selects CUDA → MPS → CPU). Only used in `metric` mode. See [README_eval_metric.md §3.1](README_eval_metric.md#31-choosing-a-backend). |
+| `metric_backend` | str | `numpy` | Metric computation backend: `numpy` (float64, reference) or `torch` (float32, GPU-accelerated; auto-selects CUDA → MPS → CPU). Only used in `metric` mode. See [README_eval_metric.md §3.1](../README_eval_metric.md#31-choosing-a-backend). |
 
 ### Output
 
@@ -400,7 +402,7 @@ colour scale and physical x/y axis labels.
 | Rescale energy: (e/τ)^(4/3) | depends on normalizer | Bjorken-scaling convention |
 
 Produces a 1 × 3 figure with CDF contour overlays (truth in white/black, FNO in
-red).  See [README_eval.md](README_eval.md) for a detailed description of the
+red).  See [README_eval.md](../README_eval.md) for a detailed description of the
 skinnycontour approach.
 
 ### `metric` mode controls
@@ -417,7 +419,7 @@ The metric computation backend (`numpy` vs `torch`) is **not** a UI control — 
 via `metric_backend` in the config file.  Switch to `metric_backend: torch` to run
 all metrics on the GPU (10–50× faster for N > 10 events).
 
-See [README_eval_metric.md](README_eval_metric.md) for full documentation of
+See [README_eval_metric.md](../README_eval_metric.md) for full documentation of
 nRMSE, fRMSE, MELR, WLR, and the known failure modes (sparse-field blow-up,
 cRMSE divergence, freeze-out leakage).
 
@@ -610,10 +612,10 @@ pip install -r requirements-gcs.txt
 
 ## See also
 
-- [README_eval.md](README_eval.md) — original per-script evaluation notebooks
-- [README_eval_metric.md](README_eval_metric.md) — full documentation of the metric suite
-- [README_train_gcs.md](README_train_gcs.md) — training with GCS data sources
-- [`eval_model/eval_gcs_config.yaml`](../eval_model/eval_gcs_config.yaml) — annotated config template
-- [`eval_model/eval_gcs_clean.py`](../eval_model/eval_gcs_clean.py) — clean marimo notebook (recommended)
-- [`eval_model/eval_gcs_setup.py`](../eval_model/eval_gcs_setup.py) — plain-Python setup backend
-- [`eval_model/eval_gcs.py`](../eval_model/eval_gcs.py) — self-contained marimo notebook (all logic inline)
+- [README_eval.md](../README_eval.md) — original per-script evaluation notebooks
+- [README_eval_metric.md](../README_eval_metric.md) — full documentation of the metric suite
+- [README_train_gcs.md](../README_train_gcs.md) — training with GCS data sources
+- `eval_model/eval_gcs_config.yaml` — annotated config template
+- `eval_model/eval_gcs_clean.py` — clean marimo notebook (recommended)
+- `eval_model/eval_gcs_setup.py` — plain-Python setup backend
+- `eval_model/eval_gcs.py` — self-contained marimo notebook (all logic inline)

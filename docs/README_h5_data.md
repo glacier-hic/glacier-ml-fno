@@ -4,24 +4,27 @@ This covers the kinds of HDF5 file the FNO4d loaders read, how to pick what a tr
 run reads from them, and how the tau axis is padded, both on disk and once the data is
 in memory.
 
-- Loader: [`loc_libs/read_3d_hdf5.py`](../loc_libs/read_3d_hdf5.py) (`read_3d_data_hdf5`,
-  `MultiH5Array`).
+- Loaders: [`glacierfno/data/evolution_array.py`](../python/glacierfno/data/evolution_array.py)
+  (`EvolutionArray`, `reader: pyglacier`, the default) and
+  [`glacierfno/read_3d_hdf5.py`](../python/glacierfno/read_3d_hdf5.py) (`read_3d_data_hdf5`,
+  `MultiH5Array`, `reader: legacy`).
 - Pipeline built on top of it: [README_data_pipeline.md](README_data_pipeline.md).
-- Tools, all in `loc_libs/` and needing only h5py + numpy:
-  - [`repad_h5.py`](../loc_libs/repad_h5.py) gives files a common tau length (§6).
-  - [`h5_inspect.py`](../loc_libs/h5_inspect.py) looks inside a file. It detects the
+- Tools, all in `glacierfno` and needing only h5py + numpy (and pyglacier):
+  - [`repad_h5.py`](../python/glacierfno/repad_h5.py) gives files a common tau length (§6).
+  - [`h5_inspect.py`](../python/glacierfno/h5_inspect.py) looks inside a file. It detects the
     format and prints the grid, what each axis means, per-event freeze-out, the ragged
     groups and `diag/`:
 
     ```bash
-    python loc_libs/h5_inspect.py FILE.h5                 # summary + tree
-    python loc_libs/h5_inspect.py FILE.h5 --no-tree       # summary only
-    python loc_libs/h5_inspect.py FILE.h5 --stats --event 0
+    python -m glacierfno.h5_inspect FILE.h5                 # summary + tree
+    python -m glacierfno.h5_inspect FILE.h5 --no-tree       # summary only
+    python -m glacierfno.h5_inspect FILE.h5 --stats --event 0
     ```
 - **FNO4d does not depend on js-contrib.** js-contrib only *produces* some of these
-  files. Both tools are vendored from js-contrib (`repad_to`, `write_row_view`,
-  `refresh_row_views` from PyJetscape `fno_h5_writer.py`; `utils/h5_inspect.py`) and
-  should be refreshed from there if the file formats change. Last checked against
+  files. `h5_inspect.py` is vendored from js-contrib (`utils/h5_inspect.py`) and should be
+  refreshed from there if the file formats change. `repad_h5.py` (`repad_to`,
+  `write_row_view`, `refresh_row_views`, first vendored from PyJetscape `fno_h5_writer.py`)
+  now forwards to glacier's `pyglacier.fno_h5_writer`. Last checked against
   js-contrib `22c865f` (2026-10-07): the shared-background layout (§2) is supported,
   `h5_inspect.py` and `fast_data/h5_compression.py` match js-contrib.
 
@@ -56,9 +59,9 @@ root attrs      nFeatures nx ny neta x_min y_min eta_min dx dy deta
 
 | Producer | `format` attr | Contents |
 |---|---|---|
-| `root2hdf5/root_to_hdf5.py`, `convert_root_to_hdf5` (MUSIC via ROOT) | none (legacy) | `arr` + freeze-out |
+| `root2hdf5/root_to_hdf5.py`, `convert_root_to_hdf5` (MUSIC via ROOT; both removed, tag `fno4d-final`) | none (legacy) | `arr` + freeze-out |
 | js-contrib PyJetscape `H5BulkWriter` (`jetscape.fast_h5_bulk`) | `xscape/hydro_evolution` | `arr` + freeze-out, MUSIC bulk written directly |
-| `workflow_fastdata/generate.py` (fast_data) | `fast_data/hydro_evolution` | `arr` + freeze-out. `*_jet` configs add `source/S`, `source/droplets`; in those files `arr` already contains the injected source |
+| `glacierfno.fast_data` (formerly `workflow_fastdata/generate.py`) | `fast_data/hydro_evolution` | `arr` + freeze-out. `*_jet` configs add `source/S`, `source/droplets`; in those files `arr` already contains the injected source |
 
 ### Pair files: two evolutions per event, same initial condition
 
@@ -119,8 +122,8 @@ use the legacy convention, where it is that number + 1. The loader passes
 
 ## 3. Choosing what to read: YAML settings
 
-Two keys are available in every HDF5 training, resume, evaluate and precheck script:
-`train_torch/*_h5_*.py` and `workflow_torch/{train,resume,evaluate,eta_profile_precheck}.py`.
+Two keys are available in every training, resume, evaluate and precheck script:
+`workflow_torch/{train,resume,evaluate,eta_profile_precheck}.py`.
 
 ```yaml
 h5_key: arr_bg      # evolution to read: arr (default) | arr_bg | both | [arr_bg, arr]
@@ -153,12 +156,10 @@ group_split: true   # keep every shared background on one side of the train/val 
   `group_split: train/val cut moved A -> B`. The move is less than one group (16 rows
   with `both` and `--reuse 15`). `lazy: true` and `lazy: false` give the same cut (for
   an eager ndarray the groups are read from the files' metadata). Files that share
-  nothing are cut as before, and so is ROOT input. `evaluate.py` takes the setting from
+  nothing are cut as before. `evaluate.py` takes the setting from
   the training config. With `group_split: false`, a background on both sides of the cut
   is a `[WARN]` in the data manifest, and stops the run under `duplicate_check: error`.
-  A run resumed with a cut different from its manifest's is warned about. The older
-  `train_torch/*_h5_*.py` scripts read `h5_key: both` too, but cut without
-  `group_split`.
+  A run resumed with a cut different from its manifest's is warned about.
 - `unique_bg` keeps only the events where `diag/bg_id == event index`. That way a
   background is trained on once and cannot appear on both sides of the train/val split.
   Files without `diag/bg_id` are kept whole. An event whose `bg_id` is NaN is kept.
@@ -231,24 +232,26 @@ the length.
 ## 6. Repadding across files
 
 Files from different jobs pad to **their own** longest event, so their `choose_ntau`
-differs, and `MultiH5Array` refuses to concatenate them:
+differs. `reader: pyglacier` (the default) reads them as they are: the array is as long
+as the longest file (or `ntau:`), and frames past a file's end read as 0. `reader: legacy`
+(`MultiH5Array`) refuses to concatenate them:
 
 ```
 ValueError: Dimension mismatch for 'choose_ntau': a.h5 has 95, b.h5 has 106.
   The files have different tau extents; grow them to one with
-  `python loc_libs/repad_h5.py FILES...` ...
+  `python -m glacierfno.repad_h5 FILES...` ...
 ```
 
-Fix it once per campaign with [`loc_libs/repad_h5.py`](../loc_libs/repad_h5.py):
+Fix it once per campaign with [`glacierfno/repad_h5.py`](../python/glacierfno/repad_h5.py):
 
 ```bash
-python loc_libs/repad_h5.py run*/*.h5                   # to the largest extent
-python loc_libs/repad_h5.py run*/*.h5 --choose-ntau 120 # to a pinned extent
-python loc_libs/repad_h5.py run*/*.h5 --dry-run
+python -m glacierfno.repad_h5 run*/*.h5                   # to the largest extent
+python -m glacierfno.repad_h5 run*/*.h5 --choose-ntau 120 # to a pinned extent
+python -m glacierfno.repad_h5 run*/*.h5 --dry-run
 ```
 
 ```python
-from repad_h5 import repad_to            # loc_libs on sys.path
+from glacierfno.repad_h5 import repad_to
 target, changed = repad_to(paths, choose_ntau=None, dry_run=False)
 ```
 
@@ -269,11 +272,11 @@ It exits with `error: ...` and changes nothing if the files cannot be reconciled
 - **Only grows.** Shrinking would discard data, so a target shorter than any file is
   refused.
 - **Growable vs pinned.** Growable, so a resize works: PyJetscape `H5BulkWriter` /
-  `PairH5Writer`, FastHydro `PairedH5Writer`, fast_data `generate.py`. Pinned, so the
-  file must be rewritten: files from `convert_root_to_hdf5` and
+  `PairH5Writer`, FastHydro `PairedH5Writer`, `glacierfno.fast_data`. Pinned, so the
+  file must be rewritten: files from the removed `convert_root_to_hdf5` and
   `root2hdf5/root_to_hdf5.py`, which create `arr` without a `maxshape`, and
-  `H5BulkWriter(choose_ntau=N>0)`. `repad_to` says so. For ROOT input, convert again with a
-  common `--choose-ntau N` or `--global-ntau`.
+  `H5BulkWriter(choose_ntau=N>0)`. `repad_to` says so. (Such files need no repad with
+  `reader: pyglacier`.)
 
 **Pick one `choose_ntau` per model.** A trajectory-mode FNO takes a spectral transform
 over tau, and padding extends that domain rather than refining it. Train and evaluate a
@@ -283,13 +286,14 @@ only memory and compute, as described in §5.
 
 ## 7. Checklist
 
-1. `python loc_libs/h5_inspect.py FILE.h5`: is it a single or a pair file, what is the grid, and does
+1. `python -m glacierfno.h5_inspect FILE.h5`: is it a single or a pair file, what is the grid, and does
    it have `diag/bg_id`?
 2. Choose `h5_key` (`arr_bg`, `arr` or `both`). For `arr_bg` and `both`, check the
    log line that shows how many reused backgrounds were removed, and the
    `group_split` line that shows where the train/val cut went.
-3. `python loc_libs/repad_h5.py FILES --choose-ntau N`: bring every file of the run
-   to one `choose_ntau` (and keep that number for evaluation).
+3. `python -m glacierfno.repad_h5 FILES --choose-ntau N`: bring every file of the run
+   to one `choose_ntau` (and keep that number for evaluation). With `reader: pyglacier`
+   setting `ntau: N` in the config does the same without touching the files.
 4. For windowed training, keep `skip_freezeout: true`, so windows targeting padding
    are dropped.
 5. `python workflow_torch/check_overlap.py TEST_FILES --against TRAIN_FILES`: data made with

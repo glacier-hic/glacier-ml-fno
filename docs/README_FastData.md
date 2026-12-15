@@ -1,17 +1,20 @@
 # FastData — standalone hydro evolutions with X-SCAPE jet sources
 
-`fast_data` generates 3+1D hydrodynamic evolutions in the FNO4d training format, from a
+`glacierfno.fast_data` (`python/glacierfno/fast_data/`) generates 3+1D hydrodynamic evolutions in the FNO4d training format, from a
 MC-Glauber initial state, optionally carrying jet energy–momentum deposition as a hydro source
 term. It is pure Python: **no C++ build and no X-SCAPE runtime are involved.**
 
-```bash
-cd workflow_fastdata
-python generate.py --config config.yaml                    # smoke run, a few seconds
-python generate.py --config config_dAu.yaml --device mps   # the real training geometry
-python generate.py --config config_dAu_jet.yaml            # ... with jet source terms
-python generate.py --config config_AuAu200.yaml            # Au+Au at RHIC, 200 GeV
-python generate.py --config config_AuAu200_jet.yaml        # ... with jet source terms
-jupyter lab explore_fastdata.ipynb                         # browse a run interactively
+The command-line front end, `workflow_fastdata/` (`generate.py`, the example configs
+below, `explore_fastdata.ipynb`, `gubser_ladder.py`), was removed in the glacier-ml-fno
+cleanup; it is in the tag `fno4d-final`. The library remains and runs from Python, with a
+config file from that tag:
+
+```python
+from glacierfno.fast_data.config import load_config
+from glacierfno.fast_data.driver import run
+
+cfg = load_config('config_dAu.yaml', overrides=['run.nevents=10'])   # validated
+run(cfg)                       # dry_run=True prints grid, tau axis and size, writes nothing
 ```
 
 | | |
@@ -29,18 +32,20 @@ run. The source itself is stored alongside in `source/S`, so the two can be used
 
 The four channels are `(energy_density, vx, vy, vz)`: energy density in GeV/fm³ and **Cartesian
 lab three-velocities**, matching X-SCAPE's `FastRootBulkWriter`. (The `'vη'` label in
-`loc_libs/model_eval.py` is a misnomer for `vz`.) The grid, τ axis and attributes of
+`glacierfno/model_eval.py` is a misnomer for `vz`.) The grid, τ axis and attributes of
 `config_dAu.yaml` match `data/dAu_25ev_mb.h5` exactly, so generated events load in the same
 `MultiH5Array` as the existing MUSIC data:
 
 ```python
-from read_3d_hdf5 import MultiH5Array
-a = MultiH5Array(['data/dAu_25ev_mb.h5', 'workflow_fastdata/out/fastdata_dAu.h5'])
+from glacierfno.read_3d_hdf5 import MultiH5Array
+a = MultiH5Array(['data/dAu_25ev_mb.h5', 'out/fastdata_dAu.h5'])
 ```
 
 They are **not the same physics**, though — see [Differences from the MUSIC data](#differences-from-the-music-data).
 
 ## The shipped systems
+
+(The config files are in the tag `fno4d-final`, under `workflow_fastdata/`.)
 
 | config | system | grid x tau | notes |
 |---|---|---|---|
@@ -85,7 +90,7 @@ compares `choose_ntau`. That is a physical difference, not a formatting one.
 ## Looking at what you generated
 
 ```python
-from fast_data import viz
+from glacierfno.fast_data import viz
 br = viz.EventBrowser("out/fastdata_AuAu200_jet.h5")
 print(br.describe())
 br.plot_slice(event=0, itau=25, ieta=16)   # x-y + flow, x-eta, and the tau history
@@ -93,7 +98,7 @@ br.plot_evolution(event=0)                 # a filmstrip to freeze-out + an eta-
 br.plot_initial_state(event=0)             # the 3D scatter mc_glauber_tilted_hd5.py draws
 ```
 
-`workflow_fastdata/explore_fastdata.ipynb` wires these to sliders for **event**, **eta slice** and
+`workflow_fastdata/explore_fastdata.ipynb` (removed; tag `fno4d-final`) wired these to sliders for **event**, **eta slice** and
 **tau frame**, plus a channel picker and a toggle between `arr` and `source/S`. Everything reads
 one frame at a time, so a multi-GiB file opens instantly.
 
@@ -104,9 +109,9 @@ is invisible**. That, not the jet's energy, is the usual reason a Mach cone "isn
 parton draw has its own RNG stream, so a run with the source on and one with it off at the same
 `run.seed` share their initial conditions bit for bit and can be differenced:
 
-```bash
-python generate.py --config config_AuAu200_central.yaml
-python generate.py --config config_AuAu200_central_jet.yaml
+```python
+run(load_config('config_AuAu200_central.yaml'))
+run(load_config('config_AuAu200_central_jet.yaml'))
 ```
 
 ```python
@@ -166,18 +171,19 @@ real ones.
 ## Configuration
 
 One YAML file, in the style of `workflow_torch/`. Every key is checked against the schema and an
-unknown one raises by name; `--set a.b.c=value` likewise refuses a path that does not already
+unknown one raises by name; an override `a.b.c=value` likewise refuses a path that does not already
 exist, so a typo fails instead of silently doing nothing.
 
-```bash
-python generate.py --config config_dAu.yaml \
-    --set run.nevents=100 --set transport.mode=israel_stewart \
-    --device mps --dry-run
+```python
+cfg = load_config('config_dAu.yaml',
+                  overrides=['run.nevents=100', 'transport.mode=israel_stewart'])
+run(cfg, dry_run=True)
 ```
 
-`--dry-run` resolves and validates everything, prints the derived grid, τ axis, step count and
-file size, and writes nothing. Other flags: `--shard I/N` (contiguous events, each shard a valid
-file), `--resume`, `--print-config`, `--no-source`, `--selftest`.
+`dry_run=True` resolves and validates everything, prints the derived grid, τ axis, step count and
+file size, and writes nothing. `run` also takes `shard` (contiguous events, each shard a valid
+file) and `resume`. (The removed `generate.py` exposed these as `--set`, `--dry-run`, `--shard I/N`,
+`--resume`, `--device`, `--print-config`, `--no-source`, `--selftest`.)
 
 ### The jet source
 
@@ -288,8 +294,8 @@ so the entropy→energy conversion and the evolution cannot drift apart.
 The hotQCD tables are MUSIC's own. Fetch them with either
 
 ```bash
-bash loc_libs/fast_data/download_hotQCD.sh binary ./eos     # MUSIC's script, shipped verbatim
-python -c "from fast_data.eos import download_hotqcd; download_hotqcd('./eos/hotQCD')"
+bash python/glacierfno/fast_data/download_hotQCD.sh binary ./eos     # MUSIC's script, shipped verbatim
+python -c "from glacierfno.fast_data.eos import download_hotqcd; download_hotqcd('./eos/hotQCD')"
 ```
 
 or point `eos.path` at an existing MUSIC `EOS/hotQCD` directory. `eos.download: true` fetches on
@@ -330,7 +336,7 @@ from `S` is only accurate to O(dτ), because `S` sums contributions formed on di
 `ntau_freezeout - 1` onward is exactly zero. This reproduces the convention measured on all 25
 events of `data/dAu_25ev_mb.h5`, where `ntau_freezeout == (non-zero frames) + 1` and
 `tau_freezeout == tau_min + (ntau_freezeout-1)·dtau`. It matters because
-`loc_libs/data/dataset.py:live_tau_lengths` derives each event's lifetime from channel 0 rather
+`glacierfno/data/dataset.py:live_tau_lengths` derives each event's lifetime from channel 0 rather
 than from the dataset, so a non-zero tail makes every window look alive.
 
 An event that never cools below `T_fo` within the τ range keeps all its frames and is counted in
@@ -451,8 +457,8 @@ configs run at 0.3125 fm, where minmod is comfortably the right choice and `zero
 far worse (`e` 6.75e-2 against 9.03e-3 at n = 256). It is a ceiling on refinement, not a defect.
 `PLAN_fv_vs_music_next.md` §B1 has the options.
 
-All of this is `workflow_fastdata/gubser_ladder.py`, which exists so the tables above can be
-re-measured rather than believed — `--no-guards`, `--ideal`, `--rmask`, `--pi-advection`,
+All of this is `workflow_fastdata/gubser_ladder.py` (removed; tag `fno4d-final`), which exists so
+the tables above can be re-measured rather than believed — `--no-guards`, `--ideal`, `--rmask`, `--pi-advection`,
 `--metric`, `--r-bins` and `--dtau-max` are the switches that produced them.
 
 ### Not established — and why this is not MUSIC
@@ -535,7 +541,7 @@ the most common cause of a divergence, and turning the switch off is rarely what
 Landau solution: the energy–momentum tensor goes spacelike. Use `placement_weight:
 energy_weighted`, lower the parton energy, or refine the grid.
 
-In either case `generate.py` stops with a diagnosis naming the likely cause rather than writing
+In either case the generator stops with a diagnosis naming the likely cause rather than writing
 NaN, because such a file would load, train, and poison a model without announcing itself.
 
 **The velocity cap at large |η|.** A fluid at rest in the lab has Milne speed `tanh(eta)`, which
@@ -552,18 +558,18 @@ half that. All exact-conservation claims here are about the deposit and the Miln
 ## Provenance and layout
 
 ```
-loc_libs/fast_data/
+python/glacierfno/fast_data/
     fv.py          the FV solver          (promoted from addition_drafts/FastData/)
     glauber.py     MC-Glauber + EoS readers
     gubser.py      analytic benchmark, an independent check of the writer
     eos.py  config.py  partons.py  evolve.py  convert.py  writer.py  driver.py
     liquefier/     params, kernel, droplets, deposit, source
-workflow_fastdata/ generate.py + the example configs
+workflow_fastdata/ generate.py + the example configs   (removed; tag fno4d-final)
 tests/test_fast_data_*.py
 ```
 
 The three files under `addition_drafts/FastData/` are the **frozen record** of what was
-originally validated; the copies in `loc_libs/fast_data/` are the live code and will drift from
+originally validated; the copies in `python/glacierfno/fast_data/` are the live code and will drift from
 them. Each promoted file keeps its own self-test suite, which `tests/test_fast_data_selftests.py`
 runs, so a physics regression is caught by physics rather than by a diff.
 
@@ -577,7 +583,7 @@ took the ImportError fallback.
 ```bash
 python -m pytest tests/test_fast_data_*.py -v     # ~30 s, no data files, no network
 FAST_DATA_FULL_SELFTEST=1 python -m pytest tests/test_fast_data_selftests.py
-python loc_libs/fast_data/fv.py --selftest        # the solver's own ten physics gates
+python -m glacierfno.fast_data.fv --selftest      # the solver's own ten physics gates
 ```
 
 The kernel is validated against X-SCAPE's own unit tests

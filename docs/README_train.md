@@ -1,7 +1,7 @@
 # FNO4d Training
 
 Trains a 4-D Fourier Neural Operator (FNO) on heavy-ion fluid-dynamics simulation
-data stored in ROOT files. The model learns to evolve the hydrodynamic fields
+data stored in glacier's evolution HDF5 files. The model learns to evolve the hydrodynamic fields
 (energy density, transverse velocities, longitudinal velocity) from an initial
 τ-slice forward in proper time.
 
@@ -12,68 +12,52 @@ data stored in ROOT files. The model learns to evolve the hydrodynamic fields
 
 ## Training scripts
 
-Six training scripts are provided — two backends × three configuration styles:
+The trainer is [`workflow_torch/`](../workflow_torch/README.md) (PyTorch, CUDA / CPU):
 
-| Script | Config style | Package | Backend | Target |
-|--------|-------------|---------|---------|--------|
-| `test_train.py` | hardcoded at top | `neuralop` (local 4D fork) | CUDA / CPU | Lambda / HPC |
-| `test_train_mlx.py` | hardcoded at top | `neuralop_mlx` | Metal (Apple Silicon) | Mac M-series |
-| `test_train_yaml.py` | YAML file | `neuralop` (local 4D fork) | CUDA / CPU | Lambda / HPC |
-| `test_train_mlx_yaml.py` | YAML file | `neuralop_mlx` | Metal (Apple Silicon) | Mac M-series |
-| `test_train_yaml_norm.py` | YAML file + normalisation | `neuralop` (local 4D fork) | CUDA / CPU | Lambda / HPC |
-| `test_train_mlx_yaml_norm.py` | YAML file + normalisation | `neuralop_mlx` | Metal (Apple Silicon) | Mac M-series |
+| Script | Config | Purpose |
+|--------|--------|---------|
+| `train.py` | `config.yaml` | train an FNO (`fno`, `causal_fno4d*`, `loglo_tau_eta`) |
+| `resume.py` | `config_resume.yaml` | resume a run to a higher epoch target |
+| `evaluate.py` | `config_eval.yaml` | score a checkpoint ([README_eval.md](README_eval.md)) |
+| `_model.py` | — | shared model selector (`build_model`) |
 
-The `_norm` scripts are drop-in replacements for the plain YAML scripts —
-they accept the same config file and add an optional `normalization:` block.
-With `name: none` (the default) their behaviour is identical to the plain YAML scripts.
+The six `train/test_train*.py` scripts (hardcoded / YAML / YAML + normalisation, each
+for PyTorch and MLX) and the other training directories (`train_torch/`,
+`train_generic/`, `train_gcs/`) were removed in the glacier-ml-fno cleanup; they are in
+the tag `fno4d-final`. An MLX trainer is planned in
+[`workflow_mlx/PLAN_train_mlx.md`](../workflow_mlx/PLAN_train_mlx.md); see
+[README_mlx.md](README_mlx.md).
 
 ---
 
 ## Running
 
-### Hardcoded-parameter scripts
-
-Edit the parameter block at the top of the script, then run:
-
 ```bash
-cd train/
+cd workflow_torch
 
-# PyTorch (CUDA / CPU)
-python test_train.py
-
-# MLX (Apple Silicon Metal)
-python test_train_mlx.py
+python train.py --config config.yaml              # train
+python resume.py --config config_resume.yaml      # resume to total_epochs
+python evaluate.py --config config_eval.yaml      # score the checkpoint
 ```
 
-Notebook equivalents: `test_train.ipynb`, `test_train_mlx.ipynb`.
-
-### YAML-config scripts
-
-All YAML scripts share a single config file:
-
-```bash
-cd train/
-mkdir checkpoints          # model_dir must exist before running
-
-# PyTorch (CUDA / CPU)
-python test_train_yaml.py                               # uses config_test_train.yaml
-python test_train_yaml.py --config my_run.yaml          # override
-
-# MLX (Apple Silicon Metal)
-python test_train_mlx_yaml.py                          # uses config_test_train.yaml
-python test_train_mlx_yaml.py --config my_run.yaml     # override
-
-# With normalisation (see Data normalisation section below)
-python test_train_yaml_norm.py --config my_run.yaml
-python test_train_mlx_yaml_norm.py --config my_run.yaml
-```
+`odir` and `model_dir` are created if they do not exist. Paths in the configs
+resolve relative to the working directory.
 
 ---
 
 ## Input data
 
-ROOT files are read with `read_3d_data` from `loc_libs/read_3d_root.py`.
-Each file must contain a flat 6-D array of shape
+The input is glacier's evolution HDF5 files (ROOT input was removed; tag
+`fno4d-final`). `glacierfno.data.build_source` reads them with `reader: pyglacier`
+(default; `EvolutionArray`, which reads only the slices, fills each batch in place and
+takes files of different τ length, padded with zero frames up to `ntau:`) or
+`reader: legacy` (`MultiH5Array`, via `read_3d_data_hdf5`). Old files with a whole
+event per HDF5 chunk can be rewritten once with
+`python -m pyglacier.rechunk_h5 FILES -o DIR`. The files are on disk
+(`data_source: local`), on the OSDF (`osdf`) or on Google Cloud Storage (`gcs`); see
+[README_train_gcs.md](README_train_gcs.md).
+
+Each file holds a 6-D evolution array of shape
 
 ```
 (n_events, n_features, nx, ny, n_eta, n_tau)
@@ -92,27 +76,29 @@ spatial and time edges before training.
 
 ### Memory diagnostics during loading
 
-`read_3d_data` and `read_3d_data_hdf5` print `[Memory tracemalloc]` lines only
-when `verbose=True` (default `False`):
+`read_3d_data_hdf5` prints `[Memory tracemalloc]` lines only when `verbose=True`
+(default `False`):
 
 ```python
-arr_data = read_3d_data(f'{input_dir}/{f}', nevents=nevents_in, verbose=True)
+from glacierfno.read_3d_hdf5 import read_3d_data_hdf5
+arr_data = read_3d_data_hdf5(f'{input_dir}/{f}', nevents=nevents_in, verbose=True)
 ```
 
 ---
 
 ## Training parameters
 
-For the hardcoded scripts all parameters live at the **top of the script**.
-For the YAML scripts they live in `config_test_train.yaml` (or a custom file
-passed via `--config`).
+All parameters live in the YAML config (`workflow_torch/config.yaml`, or a custom
+file passed via `--config`), which documents every key inline.
 
 | parameter | default | description |
 |-----------|---------|-------------|
-| `odir` | `./` | output directory for logs, metrics, and training curves |
-| `model_dir` | `./` | output directory for `best_model.safetensors` and checkpoints; **must exist** |
-| `input_dir` | `/Users/du8478/FNO_Hydro_Data/flat` | directory containing ROOT files |
-| `input_files` | `['dAu_25ev_mb.root']` | list of ROOT files to load |
+| `odir` | `./out` | output directory for logs, metrics, and training curves (created if missing) |
+| `model_dir` | `./checkpoints` | output directory for the best model, `normalizer.npz` and checkpoints (created if missing) |
+| `data_source` | `local` | `local` \| `osdf` \| `gcs` (the former `gcs_download` = `gcs`); `remote_mode` `download` \| `stream`, `cache_dir`, `output_prefix` — see [README_train_gcs.md](README_train_gcs.md) |
+| `input_dir` | `../data` | directory containing the HDF5 files, or a remote URI such as `osdf:///fno4hic/RHIC/AuAu_dijet_viz` |
+| `input_files` | `['dAu_25ev_mb.h5']` | list of HDF5 files to load |
+| `reader` | `pyglacier` | `pyglacier` (`EvolutionArray`) \| `legacy` (`MultiH5Array`); `ntau` sets the τ length for `pyglacier` |
 | `nevents_in` | `10` | events to load; `-1` = all |
 | `n_epochs` | `1` | number of training epochs |
 | `batch_size` | `1` | events per mini-batch |
@@ -125,7 +111,7 @@ passed via `--config`).
 | `windowing` | _(map)_ | how `x`/`y` are cut from each event: `mode` (`trajectory` default \| `autoregressive` \| `window` \| `pair`), `window`, `start`, `loss_positions`. Every mode but `trajectory` is rejected for τ-mixing model types, which could read the target out of their own input. **It also decides which operator is learned and how the model can be deployed — see below** |
 | `lr` | `8e-3` | AdamW learning rate |
 | `weight_decay` | `1e-4` | AdamW weight decay |
-| `test_batch_sizes` | `[10]` | eval batch size per test resolution |
+| `test_batch_sizes` | `[2]` | eval batch size per test resolution |
 | `eval_interval` | `2` | run evaluation every N training epochs |
 | `checkpoint_freq` | `None` | save a periodic checkpoint every N epochs; `None` disables |
 | `min_save_epoch` | `None` | skip `best_model` and periodic checkpoint saves until this epoch is reached; `None` saves from epoch 0; `save_last` is unaffected |
@@ -133,28 +119,20 @@ passed via `--config`).
 | `log_directly` | `True` | mirror all output to a log file (see Logging) |
 | `xyslice` | `[null, -1]` | YAML form of `slice(None, -1)` — drop last spatial bin |
 | `tauslice` | `[null, -1]` | YAML form of `slice(None, -1)` — drop last tau bin |
-| `normalization` | `{name: none}` | data normalisation (see below); `_norm` scripts only |
+| `normalization` | `{name: none}` | data normalisation (see below) |
 
 `test_resolutions` is not a parameter — it is derived automatically from
 `arr.shape[2]` (the x-dimension of the loaded, sliced data) so the eval metric
 keys always match the actual grid size.
 
-### `model_dir` validation
-
-The YAML scripts check that `model_dir` exists at startup and abort immediately
-if it does not — before any data is loaded:
-
-```
-FileNotFoundError: model_dir './models' does not exist — please create it before running.
-```
-
 ---
 
-## Data normalisation (`_norm` scripts only)
+## Data normalisation
 
-The `_norm` scripts normalise the raw energy-density field before it reaches the
-network and save a `normalizer.npz` file alongside the model so predictions can
-be inverted back to physical units.
+`train.py` normalises the raw energy-density field before it reaches the network
+(in the batched collate) and saves a `normalizer.npz` file alongside the model — for
+every run, also with `name: none` — so predictions can be inverted back to physical
+units.
 
 Normalisation is always fit on the **training split only**; the same parameters
 are then applied to the validation split — preventing data leakage from
@@ -173,7 +151,7 @@ Available names:
 
 | name | transform | notes |
 |------|-----------|-------|
-| `none` | identity | default; identical to non-`_norm` scripts |
+| `none` | identity | default |
 | `etau75_3d` | ed → ed^0.75 · τ | tau scaling only; motivated by ideal Bjorken flow |
 | `etau75_eta_3d` | ed → (ed^0.75 · τ) / ref[η, τ] | data-driven per-(η,τ) rescaling; ref computed from training data |
 | `etau75_eta_shape_3d` | ed → (ed^0.75 · τ) / shape\_ref[η, τ] | shape-only η correction; preserves Bjorken tau evolution |
@@ -196,7 +174,7 @@ After training, `{model_dir}/normalizer.npz` contains everything needed to
 invert predictions:
 
 ```python
-from norm_utils import Normalizer
+from glacierfno.norm_utils import Normalizer
 
 normalizer = Normalizer.load('checkpoints/normalizer.npz')
 pred_physical = normalizer.inverse(model_output_array)
@@ -207,7 +185,7 @@ schemes) the `ref` array computed from training data.
 
 ### Normalisation math
 
-See `loc_libs/NormFn3d.py` for full derivations and docstrings. All families
+See `python/glacierfno/NormFn3d.py` ([README_NormFn3d.md](README_NormFn3d.md)) for full derivations and docstrings. All families
 operate only on feature 0 (energy density `ed`); velocity channels are passed
 through unchanged.
 
@@ -257,16 +235,17 @@ FNO(in_channels=4, out_channels=4,
     projection_channel_ratio=2)
 ```
 
+`workflow_torch/_model.py` (`build_model`) builds it from `model_type`;
 `in_channels` / `out_channels` correspond to the 4 hydrodynamic features.
 `n_modes` sets how many low-frequency Fourier coefficients are kept per dimension;
 reducing these lowers memory at the cost of representational capacity.
 
 ### Optimizer and scheduler
 
-| script | optimizer | scheduler |
+| backend | optimizer | scheduler |
 |--------|-----------|-----------|
-| PyTorch | `AdamW(lr, weight_decay)` | `CosineAnnealingLR(T_max=30)` |
-| MLX | `AdamW(lr, weight_decay)` | `cosine_decay(lr, T_max=30)` |
+| PyTorch (`train.py`) | `AdamW(lr, weight_decay)` | `CosineAnnealingLR(T_max=30)` |
+| MLX (`neuralop_mlx`) | `AdamW(lr, weight_decay)` | `cosine_decay(lr, T_max=30)` |
 
 ### Loss functions
 
@@ -279,26 +258,29 @@ reducing these lowers memory at the cost of representational capacity.
 
 ---
 
-## Datasets (`loc_libs/fluid_datasets.py`)
+## Datasets (`glacierfno.data`)
 
-Both dataset classes share the same indexing logic via `_FluidDatasetBase`:
-the first τ-slice is repeated as input, and τ-steps 1…T−1 are the target.
+`glacierfno.data.build_dataloaders` builds the train and validation loaders from the
+source: `FluidDataset` ([`dataset.py`](../python/glacierfno/data/dataset.py)) returns
+raw numpy events, and the batched collate
+([`collate.py`](../python/glacierfno/data/collate.py)) normalises them, cuts `x`/`y`
+by the `windowing:` mode and converts to tensors (numpy for MLX). In the default
+`trajectory` mode the first τ-slice is repeated as input and τ-steps 1…T−1 are the
+target:
 
 ```
 x  : initial τ-slice repeated (n_tau−1) times  →  shape (4, nx, ny, n_eta, n_tau−1)
 y  : τ-slices 1 … n_tau−1                       →  shape (4, nx, ny, n_eta, n_tau−1)
 ```
 
-| class | used by | return type |
-|-------|---------|-------------|
-| `FluidDataset` | PyTorch scripts | `torch.FloatTensor` |
-| `FluidDatasetMLX` | MLX scripts | `numpy.float32` (MLX Trainer converts to `mx.array`) |
+It replaces the dataset classes of the former `fluid_datasets.py`. Details in
+[README_data_pipeline.md](README_data_pipeline.md).
 
 ---
 
 ## Logging
 
-All scripts use `RunLog` from `loc_libs/training_utils.py`:
+All scripts use `RunLog` from `glacierfno/training_utils.py`:
 
 ```python
 log = RunLog(f'{odir}/training.log' if log_directly else None)
@@ -318,7 +300,7 @@ summary.
 ## Metrics and visualisation
 
 Per-epoch metrics are collected into a `TrainingHistory` object
-(from `loc_libs/parse_training_log.py`) and saved automatically after training:
+(from `glacierfno/parse_training_log.py`) and saved automatically after training:
 
 ```python
 history = TrainingHistory()
@@ -342,7 +324,7 @@ where `<nx>` is the x-dimension bin count derived from the data.
 ### Reloading and replotting
 
 ```python
-from parse_training_log import TrainingHistory
+from glacierfno.parse_training_log import TrainingHistory
 history = TrainingHistory.load('metrics.json')
 history.plot(save_path='training_curves.svg', title='My run')
 ```
@@ -361,8 +343,8 @@ After training completes, all scripts log:
 
 ```
 peak CPU memory (RSS): 4.32 GB
-peak Metal memory:     2.18 GB   # MLX scripts
-peak CUDA memory:      6.07 GB   # PyTorch scripts (n/a if no CUDA device)
+peak Metal memory:     2.18 GB   # MLX training
+peak CUDA memory:      6.07 GB   # PyTorch (n/a if no CUDA device)
 total time: 142.3s
 ```
 
@@ -377,26 +359,28 @@ allocation.
 
 When `save_last=True` (default), a full resumable checkpoint is written to
 `model_dir` after the last epoch. The model architecture and hyperparameters
-are **not** stored in the checkpoint — the same config (or parameter block)
-used for the original run must be used when resuming.
+are **not** stored in the checkpoint — the same config used for the original run
+must be used when resuming.
 
-For `_norm` scripts, also reload the normalizer before constructing datasets:
+`workflow_torch/resume.py` does this:
 
-```python
-from norm_utils import Normalizer
-normalizer  = Normalizer.load(f'{model_dir}/normalizer.npz')
-data_train  = normalizer.transform(data_train)
-data_verify = normalizer.transform(data_verify)
+```bash
+cd workflow_torch
+python resume.py --config config_resume.yaml
 ```
+
+`config_resume.yaml` is the training config plus `total_epochs` (the **total** number
+of epochs you want in the end, not the remaining count), `resume_model_source`
+(`local` | `remote`), `resume_model_dir` and `checkpoint_type` (`last` | `periodic`).
+The normalizer is loaded from the checkpoint dir and reused verbatim, never refit.
+See [`workflow_torch/README.md`](../workflow_torch/README.md).
+
+The snippets below show what it does, for use in your own training loop.
 
 ### PyTorch — resume from last epoch
 
-Use the same script but set `n_epochs` to the **total** number of epochs you
-want in the end (not the remaining count). The snippet below replaces the
-training block:
-
 ```python
-from training_utils import load_last_checkpoint
+from glacierfno.training_utils import load_last_checkpoint
 
 total_epochs = 200       # final target — must be > epochs already trained
 
@@ -444,8 +428,10 @@ trainer.n_epochs = total_epochs - resume_epoch
 
 ### MLX — resume from last epoch
 
+For an MLX training loop (`neuralop_mlx.Trainer`):
+
 ```python
-from training_utils import load_last_checkpoint
+from glacierfno.training_utils import load_last_checkpoint
 
 total_epochs = 200       # final target — must be > epochs already trained
 
@@ -524,12 +510,15 @@ Outputs are split between `odir` (logs and metrics) and `model_dir` (weights).
 | `training.log` | `odir` | config summary + per-epoch train/eval metrics |
 | `metrics.json` | `odir` | structured JSON of all per-epoch metrics |
 | `training_curves.svg` | `odir` | figure: avg_loss, train_err, H¹, L² per epoch |
-| `best_model.safetensors` | `model_dir` | best checkpoint (lowest L² eval loss) |
+| `best_model_state_dict.pt` | `model_dir` | best checkpoint (lowest L² eval loss) |
 | `last_model.pt` | `model_dir` | last-epoch resumable checkpoint (when `save_last=True`) |
-| `normalizer.npz` | `model_dir` | normalizer state for inverse transform (`_norm` scripts only) |
+| `normalizer.npz` | `model_dir` | normalizer state for inverse transform |
+| `data_manifest.json` | `model_dir` | train/val events with fingerprints ([README_data_overlap.md](README_data_overlap.md)) |
 | `checkpoint_<epoch>/` | `model_dir` | periodic resumable checkpoints (when `checkpoint_freq` is set) |
 
 ### MLX
+
+Written by the MLX `Trainer` with the `glacierfno.training_utils` helpers:
 
 | file | location | description |
 |------|----------|-------------|
@@ -540,18 +529,18 @@ Outputs are split between `odir` (logs and metrics) and `model_dir` (weights).
 | `last_model.safetensors` | `model_dir` | last-epoch model weights (when `save_last=True`) |
 | `last_optimizer.safetensors` | `model_dir` | last-epoch optimizer state (when `save_last=True`) |
 | `last_state.json` | `model_dir` | epoch metadata for resuming (when `save_last=True`) |
-| `normalizer.npz` | `model_dir` | normalizer state for inverse transform (`_norm` scripts only) |
+| `normalizer.npz` | `model_dir` | normalizer state for inverse transform |
 | `checkpoint_<epoch>/` | `model_dir` | periodic resumable checkpoints (when `checkpoint_freq` is set) |
 
 ---
 
-## loc_libs modules used
+## glacierfno modules used
 
 | module | symbol | purpose |
 |--------|--------|---------|
-| `read_3d_root` | `read_3d_data` | load ROOT → numpy array (`verbose=False`) |
-| `fluid_datasets` | `FluidDataset` | PyTorch Dataset wrapping the 6-D array |
-| `fluid_datasets` | `FluidDatasetMLX` | MLX Dataset — returns numpy float32 |
+| `remote` | `resolve_inputs`, `upload_dir` | local / OSDF / GCS inputs; upload of logs and checkpoints |
+| `data` | `build_source` | lazy HDF5 source (`EvolutionArray` or `MultiH5Array`) |
+| `data` | `build_dataloaders` | split, normaliser fit, `FluidDataset` + collate, DataLoaders |
 | `memory_utils` | `calculate_model_memory` | parameter count and MB footprint |
 | `memory_utils` | `MemoryPrinter` | callable RSS printer for ad-hoc profiling |
 | `memory_utils` | `reset_peak_memory` | reset CPU/GPU peak counters before training |
@@ -564,7 +553,7 @@ Outputs are split between `odir` (logs and metrics) and `model_dir` (weights).
 | `parse_training_log` | `TrainingHistory` | in-memory metrics collection, JSON save/load, SVG plot |
 | `parse_training_log` | `plot_training_log` | legacy text-log plotter |
 | `NormFn3d` | `NormFn3d` | physics-motivated normalisation functions and their inverses |
-| `norm_utils` | `build_normalizer`, `Normalizer` | stateful normalizer — fit/transform/inverse/save/load (`_norm` scripts only) |
+| `norm_utils` | `build_normalizer`, `Normalizer` | stateful normalizer — fit/transform/inverse/save/load |
 
 ---
 
@@ -573,6 +562,6 @@ Outputs are split between `odir` (logs and metrics) and `model_dir` (weights).
 | platform | status |
 |----------|--------|
 | Dell DGX GB10 (ARM + CUDA) | working |
-| Mac M3 — MLX | working (full Metal GPU via `test_train_mlx.py`) |
+| Mac M3 — MLX | worked (full Metal GPU via the removed `test_train_mlx.py`; see [README_mlx.md](README_mlx.md)) |
 | Mac M3 — PyTorch | CPU only — MPS FFT not yet supported upstream |
 | rhicML / Lambda instances | to be verified |

@@ -1,10 +1,12 @@
 # Reproducing the FV solver vs. MUSIC comparison
 
+> Historical: describes code removed in the glacier-ml-fno cleanup (in the tag `fno4d-final`).
+
 Everything needed to regenerate the study from scratch: which repos, which branches, which
 build artefacts, and the commands in order. Design lives in
-[`PLAN_fv_vs_music.md`](notes/PLAN_fv_vs_music.md), the measured numbers and their caveats in
-[`RESULTS_fv_vs_music.md`](notes/RESULTS_fv_vs_music.md), and what to do next in
-[`PLAN_fv_vs_music_next.md`](notes/PLAN_fv_vs_music_next.md).
+[`PLAN_fv_vs_music.md`](PLAN_fv_vs_music.md), the measured numbers and their caveats in
+[`RESULTS_fv_vs_music.md`](RESULTS_fv_vs_music.md), and what to do next in
+[`PLAN_fv_vs_music_next.md`](PLAN_fv_vs_music_next.md).
 
 **If you only read one thing:** run `workflow_fastdata/fvmusic_run_all.sh`. It does every step
 below in order, refuses to continue past the initial-condition gate if that fails, and takes
@@ -385,7 +387,7 @@ matter. Use **`./fvmusic_ladder.sh`** instead (~45 min): it refines dx, dη and 
 discretisation the FV↔MUSIC difference actually depends on. The answer — the ideal difference is
 longitudinal truncation converging at order 1.57, the viscous difference refines away in no
 direction at all — is in *Is the difference truncation error?* in
-[`RESULTS_fv_vs_music.md`](notes/RESULTS_fv_vs_music.md).
+[`RESULTS_fv_vs_music.md`](RESULTS_fv_vs_music.md).
 
 ## 9. If something breaks
 

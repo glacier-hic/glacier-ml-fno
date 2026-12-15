@@ -2,7 +2,7 @@
 
 Coarsen the spatial grid (and optionally skip τ steps) of the 3+1D FNO fluid
 data — either **once, into a new HDF5 file**, or **on the fly inside the
-DataLoader**. Single implementation in [`loc_libs/downsample.py`](../loc_libs/downsample.py);
+DataLoader**. Single implementation in [`glacierfno/downsample.py`](../python/glacierfno/downsample.py);
 both paths call the same `downsample()` core so an offline file and an
 in-loader view produce bit-identical arrays.
 
@@ -51,8 +51,8 @@ block-mean — trilinear sampling does not average and so does not anti-alias.
 
 ## Tensor layout
 
-All functions assume the array shape returned by `read_3d_data` /
-`read_3d_data_hdf5`:
+All functions assume the array shape returned by `read_3d_data_hdf5` (and by the
+`glacierfno.data` sources):
 
 ```
 arr.shape = (nevents, nFeatures, nx, ny, neta, ntau)
@@ -68,35 +68,32 @@ call works in the offline writer and in the per-event DataLoader path.
 
 ---
 
-## Way 1 — make a coarse file (h5 **or** root in → h5 out)
+## Way 1 — make a coarse file (h5 in → h5 out)
 
 ```bash
 # halve x,y,eta and skip every other τ step (crop boundary is the default)
-python loc_libs/downsample.py data/dAu_25ev_mb.h5 -o data/dAu_ds2.h5 \
+python -m glacierfno.downsample data/dAu_25ev_mb.h5 -o data/dAu_ds2.h5 \
        --spatial-factor 2 --tau-stride 2
 
 # keep eta, only coarsen x & y, pad instead of crop, reflect-fill
-python loc_libs/downsample.py data/dAu_25ev_mb.h5 -o data/dAu_xy.h5 \
+python -m glacierfno.downsample data/dAu_25ev_mb.h5 -o data/dAu_xy.h5 \
        --spatial-factors 2 2 1 --boundary pad --pad-mode reflect
 
-# source can be ROOT too (output is always HDF5 — the repo's fast-IO format)
-python loc_libs/downsample.py data/dAu_25ev_mb.root -o data/dAu_ds2.h5 --spatial-factor 2
-
 # X-SCAPE-style: trilinear-resample to 32x32x16 and linear-interp τ to dtau*1.5
-python loc_libs/downsample.py data/dAu_25ev_mb.h5 -o data/dAu_tri.h5 \
+python -m glacierfno.downsample data/dAu_25ev_mb.h5 -o data/dAu_tri.h5 \
        --spatial-target 32 32 16 --tau-stride 1.5 --tau-interp linear
 ```
 
 Equivalent Python:
 
 ```python
-from downsample import write_downsampled_h5
+from glacierfno.downsample import write_downsampled_h5
 write_downsampled_h5('data/dAu_25ev_mb.h5', 'data/dAu_ds2.h5',
                      spatial_factors=2, tau_stride=2)        # boundary='crop' default
 ```
 
 The output is a **drop-in** for everything that reads the standard format
-(`read_3d_data_hdf5`, `MultiH5Array`, `FluidDatasetH5`, the eval tools), just at
+(`read_3d_data_hdf5`, `MultiH5Array`, `glacierfno.data`, the eval tools), just at
 the coarser resolution. The writer streams `chunk_events` at a time, so peak RAM
 is one chunk regardless of dataset size.
 
@@ -104,7 +101,7 @@ is one chunk regardless of dataset size.
 
 | flag | default | meaning |
 |---|---|---|
-| `INPUT...` | — | one or more `.h5` / `.root` source files (same grid, concatenated) |
+| `INPUT...` | — | one or more `.h5` source files (same grid, concatenated) |
 | `-o, --output` | — | output `.h5` path (required) |
 | `--spatial-factor F` | — | one factor for `nx, ny, neta` |
 | `--spatial-factors FX FY FETA` | — | per-axis factors (use `1` to skip an axis) |
@@ -117,7 +114,7 @@ is one chunk regardless of dataset size.
 | `--side` | `end` | place the pad/crop cells at the `end`, or split across `both` edges |
 | `--nevents N` | `-1` | cap events (`-1` = all) |
 | `--chunk-events N` | `8` | events processed/written per step (memory bound) |
-| `--compression` | `lzf` | HDF5 compression for `arr` (`lzf` \| `gzip` \| …) |
+| `--compression` | `blosc-zstd` | HDF5 compression for `arr` (spec as in [README_h5_optim.md](README_h5_optim.md), e.g. `lzf`, `gzip:4`) |
 | `--force` | off | overwrite the output if it exists |
 
 ### What the file records
@@ -142,13 +139,14 @@ data:   arr             (nevents, nFeatures, nx', ny', neta', ntau')
 
 ## Way 2 — downsample in the DataLoader (no new file)
 
-Wired into [`train_torch/train_torch_h5_sel.py`](../train_torch/train_torch_h5_sel.py)
-exactly like the `xyslice` / `etaslice` / `tauslice` options, and **off by
-default**. Add a `downsample:` block to the config and it is applied to the lazy
-(or eager) `arr` *before* the slices — so the slices then act on the coarse grid:
+Wired into [`workflow_torch/train.py`](../workflow_torch/train.py) (through
+`glacierfno.data.build_dataloaders`) exactly like the `xyslice` / `etaslice` /
+`tauslice` options, and **off by default**. Add a `downsample:` block to the config
+and it is applied to the lazy (or eager) source *before* the slices — so the slices then
+act on the coarse grid:
 
 ```yaml
-# train_torch/config_h5_sel.yaml
+# workflow_torch/config.yaml
 downsample:
   spatial_factor: 2       # or: spatial_factors: [2, 2, 1]  to keep eta
   #spatial_target: [32, 32, 16]  # trilinear resample instead (0 = keep axis); overrides factors
@@ -164,11 +162,11 @@ etaslice: [null, -1]
 tauslice: [null, null]
 ```
 
-Under the hood the script does the same three lines you can reuse anywhere:
+Under the hood `build_dataloaders` does the same three lines you can reuse anywhere:
 
 ```python
-from downsample import (DownsampledArrayView, downsampled_grid_params,
-                        parse_downsample_cfg)
+from glacierfno.downsample import (DownsampledArrayView, downsampled_grid_params,
+                                   parse_downsample_cfg)
 
 downsample_kw = parse_downsample_cfg(cfg.get('downsample'))   # None = off
 ...
@@ -178,8 +176,8 @@ if downsample_kw:
 ```
 
 `DownsampledArrayView` wraps any base exposing `len`/`shape`/`dtype`/`__getitem__`
-(an ndarray **or** a `MultiH5Array`) and downsamples on read, so it plugs
-straight into `FluidDatasetH5` without materialising a second copy — `view[i]`
+(an ndarray, a `MultiH5Array` or an `EvolutionArray`) and downsamples on read, so it
+plugs straight into `glacierfno.data.FluidDataset` without materialising a second copy — `view[i]`
 reads exactly event *i* from disk and returns it coarse. Updating `grid_params`
 keeps a data-driven Normalizer consistent (`deta`/`eta_min`/`dtau` change;
 `tau_min` does not).
@@ -188,8 +186,7 @@ keeps a data-driven Normalizer consistent (`deta`/`eta_min`/`dtau` change;
 
 ## API reference
 
-All importable from `downsample` (`import` with `loc_libs` on the path, as the
-training scripts do).
+All importable from `glacierfno.downsample`.
 
 | object | purpose |
 |---|---|
@@ -202,7 +199,7 @@ training scripts do).
 | `downsampled_grid_params(grid, ...)` | recompute grid scalars for the coarse resolution |
 | `parse_downsample_cfg(cfg)` | turn a YAML `downsample:` block into kwargs (or `None`) |
 | `DownsampledArrayView(base, ...)` | lazy drop-in array that downsamples on read |
-| `write_downsampled_h5(src, dst, ...)` | read h5/root, downsample, write a new h5 |
+| `write_downsampled_h5(src, dst, ...)` | read h5, downsample, write a new h5 |
 
 `factors` / `spatial_factors` accept a scalar (same factor for `nx,ny,neta`) or
 `(fx, fy, feta)`; use `1` to leave an axis untouched.
@@ -228,10 +225,8 @@ For a spatial axis of length `L`, spacing `d`, origin `min`, factor `f`
 
 ## Notes
 
-- **Output is HDF5**, even from a ROOT source — this repo converts ROOT → HDF5
-  for fast partial I/O (see [`README_train.md`](README_train.md) /
-  `loc_libs/read_3d_hdf5.py`). A coarse-ROOT writer is not provided; ask if you
-  need one.
+- **Input and output are HDF5** (see [`README_h5_data.md`](README_h5_data.md) /
+  `glacierfno/read_3d_hdf5.py`); ROOT input was removed (tag `fno4d-final`).
 - **τ padding is preserved.** Events shorter than `choose_ntau` are zero-padded
   along τ; spatial block-mean of zeros stays zero and τ striding keeps the
   alignment, so the freeze-out bookkeeping (`ntau_freezeout`) stays correct.
@@ -240,5 +235,5 @@ For a spatial axis of length `L`, spacing `d`, origin `min`, factor `f`
   `[-10, 10]` grid the discarded edge is ≈0. Use `pad` (with `pad_mode`) when you
   must preserve the exact physical extent. `side='both'` keeps the trim/pad
   symmetric about the grid centre.
-- Generalises the original divisible-only `coarsen_array()` in
-  `loc_libs/read_3d_root.py` (pad/crop + τ stride + lazy view).
+- Generalises the original divisible-only `coarsen_array()` of the removed
+  `read_3d_root.py` (pad/crop + τ stride + lazy view).

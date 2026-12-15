@@ -2,7 +2,7 @@
 
 Follow-up to [`PLAN_fv_vs_music.md`](PLAN_fv_vs_music.md) and
 [`RESULTS_fv_vs_music.md`](RESULTS_fv_vs_music.md); to re-run anything, see
-[`README_fv_vs_music.md`](../README_fv_vs_music.md). Branch `fv_vs_music` in FNO4d and X-SCAPE.
+[`README_fv_vs_music.md`](README_fv_vs_music.md). Branch `fv_vs_music` in FNO4d and X-SCAPE.
 Line numbers are as of commit `92d50a1`.
 
 > **Status.** Section A is **done** (A1 and A3 applied, A2 deliberately not — see A2).

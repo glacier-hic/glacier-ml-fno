@@ -176,7 +176,7 @@ Each evolution dataset records what it was written with:
 - `keep_mantissa_bits` and `max_rel_error`, only for rounded data. If
   `keep_mantissa_bits` is absent, the data is bit-exact.
 
-`loc_libs/h5_inspect.py` (js-contrib: `utils/h5_inspect.py`) shows both.
+`python -m glacierfno.h5_inspect` (js-contrib: `utils/h5_inspect.py`) shows both.
 
 ### Where to set it
 
@@ -187,8 +187,8 @@ Each evolution dataset records what it was written with:
 | `jetscape.fast_h5_bulk.H5BulkWriter` | `compression=`, `keep_bits=` |
 | `prod_AuAu_0_10/run_prod.py`, `prod_AuAu_0_10_jet/run_prod_jet.py` | `--compression SPEC`, `--keep-bits N`, validated before the first event |
 | FastHydro `PairedH5Writer` / fast_data `FnoH5Writer` | YAML `output.compression`, `output.keep_bits`. `arr_bg` gets `arr`'s filter and rounding. The shipped `config/*.yaml` now use `blosc-zstd`. |
-| FNO4d `root2hdf5/root_to_hdf5.py`, `loc_libs/downsample.py` | `--compression SPEC`, `--keep-bits N` |
-| FNO4d `convert_root_to_hdf5`, `write_downsampled_h5` | `compression=`, `keep_bits=` |
+| glacier-ml-fno `python -m glacierfno.downsample` | `--compression SPEC`, `--keep-bits N` |
+| glacier-ml-fno `glacierfno.downsample.write_downsampled_h5` | `compression=`, `keep_bits=` |
 
 Ragged tables (`source/droplets`, `shower/*`) and FastHydro's `source/S` keep
 `gzip:4+shuffle`, now also through the same spec parser.
@@ -202,13 +202,13 @@ python run_prod_jet.py --events 10 --seed 1 --compression lzf   # the old files
 ### Reading
 
 - **Install `hdf5plugin`** wherever the files are read. It is now a dependency of
-  PyJetscape's `hdf5` extra, of FastHydro, and of FNO4d (`loc_libs`,
-  `requirements-base.txt`).
+  PyJetscape's `hdf5` extra, of FastHydro, and of glacier-ml-fno
+  (`python/pyproject.toml`).
 - The filters must be registered before the first read. These imports do it:
   - `jetscape`
   - `fast_data`, `fasthydro`
-  - FNO4d `read_3d_hdf5` (all training reads go through it), `downsample`,
-    `repad_h5`, `h5_inspect`, `root2hdf5/inspect_file.py`
+  - glacier-ml-fno `glacierfno.read_3d_hdf5` (all training reads go through it),
+    `glacierfno.downsample`, `glacierfno.repad_h5`, `glacierfno.h5_inspect`
   - `Visualization/wake_pyvista.py`
   - the notebooks: `prod_AuAu_0_10/check_output.ipynb` and `prod_AuAu_0_10_jet/jet_wake.ipynb`
     import `hdf5plugin` in their first cell. FastHydro's `notebooks/jet_wake.ipynb` reads
@@ -236,13 +236,13 @@ python run_prod_jet.py --events 10 --seed 1 --compression lzf   # the old files
 
 - `h5_compression.py` holds the spec parser, `round_mantissa`, `tag_dataset` and the
   `hdf5plugin` registration. It needs only numpy and h5py (`hdf5plugin` optional).
-  - **Canonical copy:** FNO4d `loc_libs/fast_data/h5_compression.py`.
+  - **Canonical copy:** glacier-ml-fno `python/glacierfno/fast_data/h5_compression.py`.
   - **FastHydro:** `python/fast_data/`, re-vendored with `tools/sync_fast_data.sh`.
   - **PyJetscape:** `python/jetscape/h5_compression.py`, a verbatim copy.
 
-  Change it in FNO4d, then copy it to the other two.
+  Change it in glacier-ml-fno, then copy it to the other two.
 - Tests:
-  - FNO4d `tests/test_h5_compression.py`
+  - glacier-ml-fno `tests/test_h5_compression.py`
   - PyJetscape `tests/test_pair_h5.py` (every evolution gets one filter; `keep_bits`
     rounds both legs identically)
   - FastHydro `tests/test_h5_output.py` (`arr_bg` gets `arr`'s filter and rounding)

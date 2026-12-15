@@ -148,6 +148,9 @@ with the GPU was the cause. §3 shows both claims are wrong:
 - `workflow_torch/config_loglo_cellD.yaml`, the `use_checkpoint` comment ("which
   killed the first attempt on a 121 GB unified-memory machine").
 
+(Both configs were removed in the glacier-ml-fno cleanup; they are in the tag
+`fno4d-final`.)
+
 What still holds:
 
 - **Gradient checkpointing is still a sound setting.** It changes compute, not
@@ -230,7 +233,7 @@ That works only while the dataset fits in RAM.
 
 ## 6. DataLoader settings
 
-These are set under `loader:` in the YAML, and `loc_libs/data/loader.py`
+These are set under `loader:` in the YAML, and `glacierfno/data/loader.py`
 (`build_dataloaders`) turns them into DataLoaders.
 
 - **`num_workers: 0` is allowed.** Data then loads in the main process, with no

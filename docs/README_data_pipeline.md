@@ -1,19 +1,19 @@
-# Unified data pipeline (`loc_libs/data/`)
+# Unified data pipeline (`glacierfno.data`)
 
 One reading-and-preparation path for FNO 3+1D fluid data, shared by the **torch**
-and **MLX** backends and by every storage backend (ROOT / HDF5 / Zarr, local or
-`gs://`/`s3://`). It replaces the old forked stack — ROOT-eager vs HDF5-lazy,
+and **MLX** backends and by every storage location (glacier's HDF5 files, local or
+`osdf://` / `gs://`). It replaced the old forked stack — ROOT-eager vs HDF5-lazy,
 four near-duplicate `Dataset` classes, per-backend loaders, per-event
 normalisation — with a single chain:
 
 ```
 ArraySource  →  FluidDataset  →  collate_fn  →  DataLoader
- (ROOT/HDF5/Zarr,   (raw event       (normalize +     (workers, prefetch,
-  local or gs://,     reads only)      window +         pin, locality sampler;
+ (HDF5, local or    (raw event       (normalize +     (workers, prefetch,
+  osdf:// / gs://,    reads only)      window +         pin, locality sampler;
   lazy)                                to-tensor)        shared by torch & MLX)
 ```
 
-Implementation: [`loc_libs/data/`](../loc_libs/data). This is the realisation of
+Implementation: [`python/glacierfno/data/`](../python/glacierfno/data). This is the realisation of
 [`DATA_PIPELINE_PLAN.md`](notes/DATA_PIPELINE_PLAN.md).
 
 ---
@@ -29,7 +29,7 @@ that was easy to forget. The unified pipeline collapses all of that:
 - **One `FluidDataset`** that returns raw numpy events.
 - **Normalisation + windowing move into a batched `collate_fn`** — one
   vectorised call per batch instead of one per event.
-- **Multi-worker reads are fork-safe** (lazy HDF5/ROOT handle caches are keyed
+- **Multi-worker reads are fork-safe** (lazy HDF5 handle caches are keyed
   by pid; see [Fork-safety](#fork-safety-multi-worker-reads)).
 - **MLX gets real DataLoader workers** for the first time (it used to be hard-
   capped at `num_workers=0`).
@@ -44,13 +44,9 @@ The single entry point is `build_dataloaders()`. Give it a *source* and the
 training settings; it returns `(train_loader, test_loaders, normalizer)`.
 
 ```python
-import sys; sys.path.insert(0, '../loc_libs')   # repo convention: loc_libs on path
-from data import build_dataloaders
-from read_3d_hdf5 import read_3d_data_hdf5
+from glacierfno.data import build_source, build_dataloaders
 
-dat    = read_3d_data_hdf5(['a.h5', 'b.h5'], lazy=True)   # arr is a MultiH5Array
-source = dat['arr']
-grid   = {k: dat[k] for k in ('tau_min', 'dtau', 'eta_min', 'deta')}
+source, grid = build_source(['a.h5', 'b.h5'], lazy=True)   # reader='pyglacier' (default)
 
 train_loader, test_loaders, normalizer = build_dataloaders(
     source,
@@ -70,50 +66,45 @@ the MLX `Trainer` converts them to `mx.array`. **Everything else is identical**,
 including the worker prefetch.
 
 In the training scripts this is already wired: see
-[`train_generic/train_h5.py`](../train_generic/train_h5.py) (HDF5) and
-[`train_generic/train.py`](../train_generic/train.py) (ROOT). You configure it
+[`workflow_torch/train.py`](../workflow_torch/train.py). You configure it
 entirely from YAML — see [Configuration](#configuration).
 
 ---
 
 ## The pieces
 
-### Sources — [`data/sources.py`](../loc_libs/data/sources.py)
+### Sources — [`data/sources.py`](../python/glacierfno/data/sources.py)
 
 A *source* is anything exposing `.shape`, `.dtype`, `__len__`, and
 `__getitem__` (int → 5-D event `(F, nx, ny, neta, ntau)`; slice → 6-D batch).
 This is the `ArraySource` protocol — structural, no inheritance needed. A plain
-`np.ndarray` already satisfies it. The lazy sources:
+`np.ndarray` already satisfies it. `build_source(paths, reader=...)` builds the lazy
+source for a list of HDF5 files:
 
-| Source | Backend | Local | `gs://` / `s3://` | Notes |
-|---|---|---|---|---|
-| `np.ndarray` | in-RAM | ✓ | — | eager; just pass it |
-| `MultiH5Array` | HDF5 | ✓ | download only¹ | true random-access I/O (per-event chunks) |
-| `RootSource` | ROOT | ✓ | **stream** | reads only the requested entry range; pads to `choose_ntau` |
-| `ZarrSource` | Zarr | ✓ | **stream** | thin wrapper over a chunked Zarr array |
-| `DownsampledArrayView` | any | ✓ | ✓ | wraps any source; coarsens on read |
+| Source | `reader` | Notes |
+|---|---|---|
+| `np.ndarray` | — | eager; just pass it (`build_source(..., lazy=False)` loads one) |
+| `EvolutionArray` ([`evolution_array.py`](../python/glacierfno/data/evolution_array.py)) | `pyglacier` (default) | on `pyglacier.evolution_layout`: reads only the slices as one HDF5 hyperslab, fills each batch in place, takes files of different τ length (zero frames up to `ntau`), knows each row's live frames without reading data |
+| `MultiH5Array` | `legacy` | per-event reads via `read_3d_data_hdf5` |
+| `DownsampledArrayView` | any | wraps any source; coarsens on read |
 
-¹ h5py needs a local path, so HDF5 over GCS uses `data_source: gcs_download`.
-ROOT and Zarr stream directly via fsspec — no download.
+Remote files (`data_source: osdf | gcs`) are fetched into `cache_dir` first
+(`remote_mode: download`) or opened as URIs and read by byte range
+(`remote_mode: stream`); see [README_train_gcs.md](README_train_gcs.md). Old files with
+a whole event per HDF5 chunk can be rewritten once with
+`python -m pyglacier.rechunk_h5 FILES -o DIR`.
 
-```python
-from data import RootSource, ZarrSource
-src = RootSource(['evt.root'], choose_ntau=None)            # None = global max ntau
-src = RootSource(['gs://bucket/evt.root'], storage_options=get_gcs_storage_options(key))
-src = ZarrSource('gs://bucket/data.zarr', key='arr', storage_options=...)
-```
+The ROOT and Zarr sources (`RootSource`, `ZarrSource`) were removed in the
+glacier-ml-fno cleanup; they are in the tag `fno4d-final`.
 
-`RootSource[a:b]` is byte-for-byte equal to the matching slice of the old eager
-`read_3d_data` array, including the pad-to-`choose_ntau`.
-
-### `FluidDataset` — [`data/dataset.py`](../loc_libs/data/dataset.py)
+### `FluidDataset` — [`data/dataset.py`](../python/glacierfno/data/dataset.py)
 
 Index/slice view over a source. Returns a **raw, unnormalised, un-windowed**
 event with the spatial/eta/tau slices applied. Train/val splits are expressed as
 index ranges (`np.arange(n_train)` / `np.arange(n_train, n_total)`) — no array
 copies.
 
-### `make_collate` — [`data/collate.py`](../loc_libs/data/collate.py)
+### `make_collate` — [`data/collate.py`](../python/glacierfno/data/collate.py)
 
 Runs **once per batch, inside the worker**: stack → normalise (one vectorised
 `Normalizer.transform`) → first-tau-repeat window → to-tensor. Because
@@ -127,7 +118,7 @@ y = batch[..., 1:T]                 # τ steps 1 … T-1
 
 where `T` is the number of τ steps after `tauslice`.
 
-### `build_dataloaders` — [`data/loader.py`](../loc_libs/data/loader.py)
+### `build_dataloaders` — [`data/loader.py`](../python/glacierfno/data/loader.py)
 
 Ties it together (see [signature](#build_dataloaders-arguments)): optional
 downsample wrap + coarse-grid bind → train/val split → normalizer (chunked
@@ -138,9 +129,14 @@ torch `DataLoader`s for both backends.
 
 ## Configuration
 
-YAML keys consumed by `train_generic/train_h5.py` and `train_generic/train.py`:
+YAML keys consumed by `workflow_torch/train.py` (its `config.yaml` documents them all):
 
 ```yaml
+# --- source ---
+reader: pyglacier            # pyglacier (EvolutionArray) | legacy (MultiH5Array)
+# ntau: null                 # [pyglacier] tau length; null = the longest file's
+lazy: true
+
 # --- normalisation ---
 normalization:
   name: etau75_eta_3d        # none | etau75_3d | etau75_eta_3d |
@@ -182,24 +178,23 @@ Notes:
 
 ## Locality sampler
 
-ROOT baskets and HDF5 chunks decompress as a unit, so scattered single-event
+HDF5 chunks decompress as a unit, so scattered single-event
 reads are wasteful. `BlockBatchSampler` (`locality_block: <int>`) shuffles
 **blocks** of contiguous indices, then yields contiguous batch-sized ranges — so
 each batch maps to one contiguous slice read instead of N random reads. It
 trades looser shuffling for sequential I/O. `locality_block: null` falls back to
 ordinary shuffled batching. Every index is still visited exactly once per epoch.
 
-A good default for `block` is roughly the HDF5 chunk size (or a few ROOT
-baskets).
+A good default for `block` is roughly the HDF5 chunk size.
 
 ---
 
 ## Fork-safety (multi-worker reads)
 
-h5py / uproot file handles must **not** be shared across `fork()`. The pipeline
+h5py file handles must **not** be shared across `fork()`. The pipeline
 handles this two ways (`DATA_PIPELINE_PLAN.md` §9):
 
-1. **pid-keyed handle cache** — `MultiH5Array._open` and `RootSource._tree_for`
+1. **pid-keyed handle cache** — `MultiH5Array._open` and `EvolutionArray`
    key their open handles by `os.getpid()`, so a forked worker transparently
    reopens its own.
 2. **`worker_init_fn`** (passed automatically) drops any cache a worker
@@ -241,39 +236,26 @@ downsampling), one `DataLoader` per entry in `test_batch_sizes`.
 
 ## Backward compatibility
 
-The legacy modules are untouched, so existing imports keep working:
-
-- `from fluid_datasets import FluidDataset, FluidDatasetH5, FluidDatasetMLX, FluidDatasetH5MLX`
-- `from read_3d_root import read_3d_data`, `from read_3d_hdf5 import read_3d_data_hdf5`
-
-The new package also re-exports the legacy classes for incremental migration:
-
-```python
-from data import FluidDatasetH5, FluidDatasetMLX, FluidDatasetH5MLX
-from data import FluidDatasetEager      # the old eager FluidDataset
-```
-
-Note: `data.FluidDataset` is the **new** raw-event class (§7), which supersedes
-the old eager `fluid_datasets.FluidDataset` (available as `FluidDatasetEager`).
-
-Migrated to the new path so far: `train_generic/train_h5.py` (HDF5) and
-`train_generic/train.py` (ROOT). The specialized scripts under `train_torch/`
-and `train_gcs/` still run on the legacy modules and can be migrated the same
-way when needed.
+The legacy dataset modules (`fluid_datasets.py` with `FluidDatasetH5` and friends,
+`read_3d_root.py`) and the scripts still built on them (`train_torch/`, `train_gcs/`,
+`train_generic/`) were removed in the glacier-ml-fno cleanup; they are in the tag
+`fno4d-final`. `from glacierfno.read_3d_hdf5 import read_3d_data_hdf5` still works,
+and `reader: legacy` keeps its `MultiH5Array` as the source.
 
 ---
 
 ## Tests
 
 [`tests/test_data_pipeline.py`](../tests/test_data_pipeline.py) (`DATA_PIPELINE_PLAN.md`
-§15). Data-backed tests auto-skip when the sample `.root` / `.h5` files are
-absent.
+§15). Data-backed tests auto-skip when the sample `.h5` files are absent.
+[`tests/test_evolution_array.py`](../tests/test_evolution_array.py) and
+[`tests/test_reader_equivalence.py`](../tests/test_reader_equivalence.py) cover
+`EvolutionArray` and its agreement with `MultiH5Array`.
 
 ```bash
 cd tests && python -m pytest test_data_pipeline.py -q
 ```
 
-Covers: `BlockBatchSampler` coverage/length, `RootSource` vs eager parity (+
-pickle round-trip), `build_dataloaders` parity vs the legacy per-event path for
+Covers: `BlockBatchSampler` coverage/length, `build_dataloaders` parity vs the legacy per-event path for
 every normalizer, multi-worker fork-safety (`workers=4 == workers=0`), and
 downsample coarse-grid auto-bind.

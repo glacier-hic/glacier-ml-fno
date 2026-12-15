@@ -163,7 +163,7 @@ unmistakable — a first Tier-2 run reported `avg_loss = 1.0e9` against Tier 1's
 
 `skip_freezeout: true` (the default) makes the index space **ragged**: one pass
 computes each event's live τ length (`live_tau_lengths`, derived from the data
-rather than from `ntau_freezeout`, so it also holds for ROOT sources and survives
+rather than from `ntau_freezeout`, so it does not depend on that attribute and survives
 `tau_stride`), and each event offers only `live_len − W` starts. The layout stays
 event-major, so the cache still hits — one read per event, verified. After
 trimming, the same run reports `avg_loss = 5.6`.

@@ -1,7 +1,7 @@
 # FV solver vs. MUSIC on one shared MC-Glauber IC — results
 
 Companion to [`PLAN_fv_vs_music.md`](PLAN_fv_vs_music.md); to reproduce any number here,
-see [`README_fv_vs_music.md`](../README_fv_vs_music.md). Branch `fv_vs_music` in FNO4d and
+see [`README_fv_vs_music.md`](README_fv_vs_music.md). Branch `fv_vs_music` in FNO4d and
 in X-SCAPE. `$XSCAPE` = `/Users/du8478/JetScape/X-SCAPE`.
 
 This closes the gap `README_FastData.md` flags:

@@ -190,9 +190,7 @@ the spatial pattern at each fixed time step).
 ### Import
 
 ```python
-import sys
-sys.path.insert(0, 'loc_libs')       # adjust path as needed
-from NormFn3d import NormFn3d
+from glacierfno.NormFn3d import NormFn3d
 import numpy as np
 ```
 

@@ -1,8 +1,8 @@
 # CombinedTemporalLoss
 
 A combined, temporally-weighted L² + spatial-gradient loss for the 3+1D FNO.
-Available for both PyTorch (`loc_libs/LossFn.py`) and MLX
-(`neuralop_mlx/training/losses.py`) with identical API and numerics.
+Available for both PyTorch (`python/glacierfno/LossFn.py`) and MLX
+(`python/neuralop_mlx/training/losses.py`) with identical API and numerics.
 
 ---
 
@@ -186,9 +186,7 @@ dominating or collapsing.
 Replace `H1Loss(d=4)` as the training loss in any PyTorch training script:
 
 ```python
-import sys
-sys.path.insert(0, '../loc_libs')
-from LossFn import CombinedTemporalLoss
+from glacierfno.LossFn import CombinedTemporalLoss
 
 # H1-equivalent, but computed per τ-slice with spatial-only gradient
 loss_fn = CombinedTemporalLoss(preset='h1', mode='relative')
@@ -369,7 +367,7 @@ the energy-density profile (and hence v₂) converges slowly.
 
 | path | description |
 |------|-------------|
-| `loc_libs/LossFn.py` | PyTorch implementation |
-| `neuralop_mlx/training/losses.py` | MLX implementation (appended after `H1Loss`) |
+| `python/glacierfno/LossFn.py` | PyTorch implementation |
+| `python/neuralop_mlx/training/losses.py` | MLX implementation (appended after `H1Loss`) |
 | `tests/combined_loss_test.py` | PyTorch correctness tests (10 analytical invariants) |
 | `tests/combined_loss_test_mlx.py` | MLX correctness tests (same 10 invariants) |

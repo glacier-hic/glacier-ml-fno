@@ -2,8 +2,8 @@
 
 A generator seed fixes the collision. Data sets made with the same seeds repeat each other:
 - two X-SCAPE campaigns started at the same `FIRST_SEED`;
-- two FastHydro runs with the same master seed. The default, `20260919`, is in every shipped
-  `workflow_fastdata` config;
+- two FastHydro runs with the same master seed. The default, `20260919`, was in every shipped
+  `workflow_fastdata` config (that directory was removed; tag `fno4d-final`);
 - a bigger run that repeats a smaller one. FastHydro's per-event seeds are one prefix-stable
   stream, so a 250-event run starts with the 25-event run of the same seed.
 
@@ -21,11 +21,11 @@ FNO4d now fingerprints every event, and checks the fingerprints in three places:
 | `workflow_torch/evaluate.py` | compare the events it scores with the run's manifest; by default events the model was **trained on** are left out, and the result goes into `metrics_eval.json` |
 | `workflow_torch/check_overlap.py` | any files against each other, or against a run's manifest; exit status 1 on overlap |
 
-All of it is HDF5 only (ROOT inputs are not fingerprinted).
+All of it is HDF5 only (the training input is HDF5; ROOT input was removed).
 
 ## 1. The fingerprints
 
-Every event gets two keys (`loc_libs/data/fingerprint.py`):
+Every event gets two keys (`glacierfno/data/fingerprint.py`):
 
 - **`ic_key`: the initial condition.** A hash (blake2b-128) of the event's first stored frame,
   `arr[e, ..., 0]`, all channels. A match is the same collision on the same grid, however the

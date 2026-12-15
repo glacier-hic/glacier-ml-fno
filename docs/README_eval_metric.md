@@ -1,14 +1,11 @@
 # FNO Evaluation Metric Suite — `ModelEval`
 
-Reference documentation for `loc_libs/model_eval.py` and the two metric-focused
-marimo notebooks:
-
-| Notebook | Framework |
-|---|---|
-| `train/eval_model_test_metric_torch.py` | PyTorch |
-| `train/eval_model_test_metric_mlx.py` | MLX (Apple Silicon) |
-
-See [README_eval.md](README_eval.md) for the simpler contour-only notebooks.
+Reference documentation for `glacierfno/model_eval.py`
+([`python/glacierfno/model_eval.py`](../python/glacierfno/model_eval.py)). Its
+command-line driver is [`workflow_torch/evaluate.py`](../workflow_torch/evaluate.py);
+see [README_eval.md](README_eval.md). (The two metric-focused marimo notebooks,
+`train/eval_model_test_metric_torch.py` and `_mlx.py`, were removed in the glacier-ml-fno
+cleanup; they are in the tag `fno4d-final`.)
 
 **Warning**: These metrices are not fully tested and implemented by Claude Sonnet 4.6, so consider this as a starting point to further explore, not to be used w/o further validation. Ultimately the final hadron spectra, vn, etc will be used to validate, but it might be interesting to explore these alterntives, more focused on the pure prediction and model aspects.
 
@@ -42,7 +39,7 @@ See [README_eval.md](README_eval.md) for the simpler contour-only notebooks.
    - 8.1 [summary()](#81-summary)
    - 8.2 [Individual plots](#82-individual-plots)
    - 8.3 [plot_dashboard()](#83-plot_dashboard)
-9. [Marimo notebook UI](#9-marimo-notebook-ui)
+9. [Command-line evaluation](#9-command-line-evaluation)
 10. [Appendix — complete API reference](#appendix--complete-api-reference)
 
 ---
@@ -99,9 +96,8 @@ eccentricity information that drives anisotropic flow.
 ### Create a `ModelEval` object
 
 ```python
-import sys, numpy as np
-sys.path.insert(0, '../loc_libs')
-from model_eval import ModelEval
+import numpy as np
+from glacierfno.model_eval import ModelEval
 
 # pred, true: arrays (N, C, nx, ny, neta, T) in physical units
 ev = ModelEval(
@@ -134,12 +130,11 @@ with open('out/metrics_eval.json', 'w') as f:
     json.dump(ev.summary(), f, indent=2)
 ```
 
-### Run as a marimo notebook
+### Run from the command line
 
 ```bash
-cd train/
-marimo run eval_model_test_metric_torch.py   # PyTorch
-marimo run eval_model_test_metric_mlx.py     # MLX (native or PyTorch weight transfer)
+cd workflow_torch
+python evaluate.py --config config_eval.yaml   # -> out_eval/metrics_eval.json + figures
 ```
 
 ---
@@ -187,8 +182,8 @@ import numpy as np
 np.testing.assert_allclose(ev_np.nrmse(), ev_th.nrmse(), rtol=1e-4)
 ```
 
-In the GCS eval notebook the backend is controlled by `metric_backend` in
-`eval_gcs_config.yaml` (see [README_eval_gcs.md](README_eval_gcs.md)).
+In `workflow_torch/evaluate.py` the backend is controlled by `metric_backend` in
+`config_eval.yaml` (see [README_eval.md](README_eval.md)).
 
 ---
 
@@ -905,9 +900,8 @@ the full array including the initial condition, shape `(N, C, nx, ny, neta, T+1)
 ### PyTorch example
 
 ```python
-import sys, numpy as np, torch
-sys.path.insert(0, '../loc_libs')
-from model_eval import ModelEval
+import numpy as np, torch
+from glacierfno.model_eval import ModelEval
 
 device = torch.device('cpu')
 model.eval()
@@ -1040,42 +1034,18 @@ fig.savefig('dashboard.pdf', bbox_inches='tight')
 
 ---
 
-## 9. Marimo notebook UI
+## 9. Command-line evaluation
 
-Both metric notebooks share the controls described below.  They inherit the same
-config/model loading as the existing contour notebooks (see
-[README_eval.md](README_eval.md)), with the data/model loading cells unchanged.
+[`workflow_torch/evaluate.py`](../workflow_torch/evaluate.py) builds the `ModelEval`
+object for a trained checkpoint: it loads the model and `normalizer.npz`, runs
+inference on the held-out split (or on `eval_input_files`), and calls `summary()`,
+`plot_dashboard()` and the nRMSE heat map. Its config keys (`active_threshold`,
+`metric_backend`, `eval_batch_size`, the `rollout:` block for Section 7, …) are
+described in [README_eval.md](README_eval.md); the outputs are `metrics_eval.json`,
+`dashboard.png` and `nrmse_heatmap.png` in `odir`.
 
-### Config and model loading
-
-| Control | Default | Notes |
-|---|---|---|
-| Config YAML | `./config_test_train.yaml` | Same as training config |
-| Model directory | `./checkpoints` | Must contain checkpoint + optional `normalizer.npz` |
-| Checkpoint | `best` | `best`, `last`, `checkpoint_N` |
-| Epoch N | `10` | Only for `checkpoint_N` |
-| Separate eval file | *(empty)* | Empty = training file + test split |
-| Max events | `-1` | Limit events loaded; `-1` = all |
-
-The MLX notebook additionally supports `pytorch_best`, `pytorch_last`,
-`pytorch_checkpoint_N` for weight transfer from PyTorch checkpoints.
-
-### Metric controls
-
-| Control | Default | Effect |
-|---|---|---|
-| Channel | `0 (ε)` | Which field for per-channel plots and dashboard |
-| η bin | `0` | Which η bin for spectral error map and fRMSE plot |
-| τ indices for energy spectrum | `0,-1` | Start and end τ steps overlaid in log-log plot |
-| Save summary to JSON | unchecked | Writes `out/metrics_eval[_mlx].json` |
-
-### Cells produced
-
-1. **Dashboard (2×3)** — fires on any control change
-2. **nRMSE heat map** — (η × τ) for every channel
-3. **fRMSE heat maps** — (η × τ) for each band, for the selected channel
-4. **Scalar summary table** (markdown)
-5. **Training history** — reads `metrics.json` / `metrics_mlx.json` from `odir`
+The marimo notebook UI this section used to describe was removed with the notebooks
+(tag `fno4d-final`).
 
 ---
 
@@ -1261,7 +1231,7 @@ maintains its own set of caches; the numpy and torch caches are independent.
 ### Module-level helpers
 
 ```python
-from model_eval import _build_kmap, _boundary_mask
+from glacierfno.model_eval import _build_kmap, _boundary_mask
 
 kmap, shells = _build_kmap(nx=32, ny=32)
 # kmap: (32, 17) — radial wavenumber; shells: (0,1,...,22)

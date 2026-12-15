@@ -1,8 +1,9 @@
 # neuralop_mlx — FNO on Apple Silicon (MLX)
 
-MLX port of the 4D Fourier Neural Operator from `neuraloperator-4d-2.0.0`.  
+MLX port of the 4D Fourier Neural Operator from `external/neuraloperator-4d-2.0.0`.  
 Runs on Apple Silicon Metal GPU via [MLX](https://github.com/ml-explore/mlx).  
-The original PyTorch code in `train/test_train.py` is untouched.
+The package lives in `python/neuralop_mlx/`; the PyTorch training is
+[`workflow_torch/train.py`](../workflow_torch/train.py).
 
 ---
 
@@ -23,21 +24,20 @@ M-series chips.
 conda create -n fno_env_mlx python=3.13
 conda activate fno_env_mlx
 pip install mlx>=0.16          # Metal GPU backend
-pip install numpy uproot psutil matplotlib  # data pipeline deps
 ```
 
 ### 2. Install the package in editable mode
 
 ```bash
-cd /path/to/FNO2Mlx
-pip install -e .
+cd ~/glacier-ml-fno
+pip install -e "python[osdf,mlx]"
 ```
 
-**Important:** run `pip install -e .` from the **repo root** (`FNO2Mlx/`), not
-from inside the `neuralop_mlx/` sub-directory. The `pyproject.toml` at the repo
-root tells setuptools where to find the package. Installing from `./neuralop_mlx`
-instead produces an empty editable mapping and `import neuralop_mlx` will fail
-with `ModuleNotFoundError`.
+(`bash tools/install/install.sh --conda` does the same on a Mac: it adds the `mlx`
+extra there.)
+
+**Important:** install the `python/` directory, whose `pyproject.toml` lists both
+packages (`glacierfno*`, `neuralop_mlx*`), not `python/neuralop_mlx/` on its own.
 
 This makes `import neuralop_mlx` available anywhere in the environment.
 
@@ -57,31 +57,14 @@ scripts that parse their own argv and abort collection. List the MLX files.)
 
 ---
 
-## Quick-start: training script
+## Training
 
-`train/test_train_mlx.py` is the MLX equivalent of `train/test_train.py`.
-Edit the top-of-file parameters to match your setup:
-
-```python
-input_dir   = '/path/to/FNO_Hydro_Data/flat'
-input_files = ['dAu_25ev_mb.root']
-n_epochs    = 50
-batch_size  = 1
-hidden_channels = 16
-n_modes     = [32, 32, 16, 16]   # 4D: [nx, ny, nz, nt]
-lr          = 8e-3
-weight_decay= 1e-4
-```
-
-Then run:
-
-```bash
-conda activate fno_env_mlx
-python train/test_train_mlx.py
-```
-
-Training logs are written to `training_mlx.log` and `log_mlx.txt`.
-The best checkpoint is saved to `best_model.safetensors`.
+The MLX training scripts (`train/test_train_mlx.py` and the other `train/*_mlx.py`)
+were removed in the glacier-ml-fno cleanup; they are in the tag `fno4d-final`. An MLX
+counterpart of `workflow_torch/` is planned in
+[`workflow_mlx/PLAN_train_mlx.md`](../workflow_mlx/PLAN_train_mlx.md); its model
+selector `workflow_mlx/_model.py` exists. Until then, train with the `Trainer` below
+or in PyTorch, and move the weights with `load_from_torch`.
 
 ---
 
@@ -295,7 +278,7 @@ MLX version — the MLX constructor will raise `TypeError`.
 | 4D gradient flow (no NaN) | `test_fno_model_mlx.py` | Passing |
 | 2D / 3D / 4D forward pass shape | `test_fno_model_mlx.py` | Passing |
 | 4D training loop (loss decreases, checkpoint round-trip) | `test_training_mlx.py` | Passing |
-| End-to-end training on real ROOT data (dAu 25 GeV, 4D hydro) | `train/test_train_mlx.py` | Runs to completion; loss decreases; physics not validated |
+| End-to-end training on real data (dAu 25 GeV, 4D hydro) | `train/test_train_mlx.py` (removed; tag `fno4d-final`) | Ran to completion; loss decreased; physics not validated |
 | Per-layer shape and NaN checks (2D and 4D) | `test_layers_mlx.py` | Passing |
 | SpectralConv 2D numerical parity vs PyTorch (max_diff < 1e-3) | `test_compare_torch_mlx.py` | Passing |
 | Full FNO 2D output shape parity vs PyTorch | `test_compare_torch_mlx.py` | Passing |
@@ -440,11 +423,11 @@ source strides when two or more non-trivial slice dimensions are present.
 operation. If a future MLX release fixes the bug, the `mx.pad` approach
 remains correct but could be replaced with a direct scatter for clarity.
 
-### 7. `test_train_mlx.py` not run in CI
+### 7. No end-to-end MLX training test
 
-The end-to-end training script requires ROOT data files at
-`/Users/du8478/FNO_Hydro_Data/flat/`. It is not part of the automated test
-suite.
+The end-to-end training script `train/test_train_mlx.py` (removed; tag
+`fno4d-final`) read data files from `/path/to/FNO_Hydro_Data/flat/` and was never
+part of the automated test suite.
 
 Training has been run to completion on real data (dAu 25 GeV minimum-bias,
 4D hydrodynamic fields). The training loop runs without errors and the loss
@@ -480,26 +463,26 @@ weights. The MLX implementation stores `weight_r` and `weight_i` as separate
 ## File layout
 
 ```
-FNO2Mlx/
-├── pyproject.toml              # project root — install from here
-├── neuralop_mlx/               # installable MLX package
-│   ├── __init__.py             # exports FNO, Trainer, LpLoss, H1Loss, AdamW, load_from_torch
-│   ├── models/fno.py           # FNO model
-│   ├── layers/
-│   │   ├── spectral_convolution.py   # SpectralConvND (core FFT layer)
-│   │   ├── fno_block.py              # FNOBlocks
-│   │   ├── channel_mlp.py            # ChannelMLP
-│   │   ├── embeddings.py             # GridEmbeddingND
-│   │   └── skip_connections.py       # linear / soft-gating / identity skips
-│   ├── training/
-│   │   ├── trainer.py          # Trainer
-│   │   ├── losses.py           # LpLoss, H1Loss
-│   │   └── adamw.py            # AdamW wrapper
-│   ├── weight_transfer.py      # load_from_torch
-│   └── utils.py                # count_model_params
-├── train/
-│   ├── test_train.py           # original PyTorch script (unchanged)
-│   └── test_train_mlx.py       # MLX training script
+glacier-ml-fno/
+├── python/
+│   ├── pyproject.toml          # install from here: pip install -e "python[mlx]"
+│   └── neuralop_mlx/           # installable MLX package
+│       ├── __init__.py             # exports FNO, Trainer, LpLoss, H1Loss, AdamW, load_from_torch
+│       ├── models/fno.py           # FNO model (also fno_tau_eta, causal_fno_4d, loglo_tau_eta)
+│       ├── layers/
+│       │   ├── spectral_convolution.py   # SpectralConvND (core FFT layer)
+│       │   ├── fno_block.py              # FNOBlocks
+│       │   ├── channel_mlp.py            # ChannelMLP
+│       │   ├── embeddings.py             # GridEmbeddingND
+│       │   └── skip_connections.py       # linear / soft-gating / identity skips
+│       ├── training/
+│       │   ├── trainer.py          # Trainer
+│       │   ├── losses.py           # LpLoss, H1Loss
+│       │   └── adamw.py            # AdamW wrapper
+│       ├── weight_transfer.py      # load_from_torch
+│       └── utils.py                # count_model_params
+├── workflow_mlx/
+│   └── _model.py               # MLX model selector (build_model)
 └── tests/
     ├── test_layers_mlx.py      # per-layer unit tests
     ├── test_fno_model_mlx.py   # full FNO shape/gradient tests
@@ -606,8 +589,9 @@ mx.eval(pred)
 ```python
 from neuralop_mlx.models.fno_tau_eta import make_tau_tensor, make_eta_tensor
 
-# grid params come from read_3d_data() or your training config
-data = read_3d_data("path/to/file.root")
+# grid params come from read_3d_data_hdf5() or your training config
+from glacierfno.read_3d_hdf5 import read_3d_data_hdf5
+data = read_3d_data_hdf5("path/to/file.h5")
 tau = make_tau_tensor(tau_min=data["tau_min"], dtau=data["dtau"], n_tau=x.shape[-1])
 eta = make_eta_tensor(eta_min=data["eta_min"], deta=data["deta"], n_eta=x.shape[-2])
 

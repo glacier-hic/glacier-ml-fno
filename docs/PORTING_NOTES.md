@@ -1,7 +1,7 @@
 # MLX Porting Notes — neuraloperator to neuralop_mlx
 
 Technical reference for continuing the port of models from
-`neuraloperator-4d-2.0.0` (PyTorch) to `neuralop_mlx` (MLX / Apple Silicon).
+`external/neuraloperator-4d-2.0.0` (PyTorch) to `python/neuralop_mlx` (MLX / Apple Silicon).
 
 Audience: developer picking up this work cold. Contains every non-obvious
 decision made during the initial FNO port, a map of what remains, and the
@@ -32,7 +32,7 @@ concrete patterns to follow.
 | `CausalFNO4D`, `CausalFNO4DTauEta` | `models/causal_fno_4d.py` | `models/causal_fno_4d.py` |
 | `LogLoBlock`, `HFPExtractor3D`, `Pointwise` | `layers/loglo_block.py` | `models/loglo_tau_eta.py` |
 | `LogLoTauEta` | `models/loglo_tau_eta.py` | `models/loglo_tau_eta.py : LogLoTauEta` |
-| `CombinedTemporalLoss` | `training/losses.py` | `loc_libs/LossFn.py` |
+| `CombinedTemporalLoss` | `training/losses.py` | `glacierfno/LossFn.py` |
 | `build_model` (MLX factory) | `workflow_mlx/_model.py` | `workflow_torch/_model.py` |
 
 TFNO **inference** is also supported: `weight_transfer._get_complex_weight`
@@ -645,18 +645,18 @@ AdamW complex bug (§3c) will appear in the first gradient step, not the forward
 
 Adding a new model `XNO`:
 
-1. Create `neuralop_mlx/models/xno.py` with class `XNO(nn.Module)`.
-2. Export from `neuralop_mlx/models/__init__.py`.
+1. Create `python/neuralop_mlx/models/xno.py` with class `XNO(nn.Module)`.
+2. Export from `python/neuralop_mlx/models/__init__.py`.
 3. Add weight transfer logic to `weight_transfer.py` (new function
    `_transfer_xno_weights`, call from `load_from_torch` when model type is
    detected or via a separate `load_xno_from_torch` function).
-4. Export `load_xno_from_torch` from `neuralop_mlx/__init__.py`.
+4. Export `load_xno_from_torch` from `python/neuralop_mlx/__init__.py`.
 5. Add tests:
    - `tests/test_xno_model_mlx.py` — shape, NaN, gradient tests
    - Entry in `tests/test_weight_transfer.py` or new `tests/test_xno_transfer.py`
 6. Update `README_mlx.md` — tested configurations table, file layout.
 
-The `pyproject.toml` at the repo root uses `packages.find: include = ["neuralop_mlx*"]`
+`python/pyproject.toml` uses `packages.find: include = ["glacierfno*", "neuralop_mlx*"]`
 so any sub-package automatically gets picked up without editing the build config.
 
 ---
@@ -668,13 +668,14 @@ Python      : 3.13.1
 MLX         : 0.31.2  (installed in fno_env_mlx conda env)
 PyTorch     : 2.11.0.dev (for comparison tests only)
 conda env   : fno_env_mlx
-install cmd : pip install -e .   # from FNO2Mlx/ repo root
+install cmd : pip install -e "python[osdf,mlx]"   # from the repo root
 test cmd    : python -m pytest tests/ -v
 ```
 
-PyTorch source: `FNO2Mlx/neuraloperator-4d-2.0.0/`
-MLX package:    `FNO2Mlx/neuralop_mlx/`
-Training script: `FNO2Mlx/train/test_train_mlx.py`
+PyTorch source: `external/neuraloperator-4d-2.0.0/`
+MLX package:    `python/neuralop_mlx/`
+Training script: `train/test_train_mlx.py` at the time of the port (removed in the
+glacier-ml-fno cleanup; in the tag `fno4d-final`)
 
 ---
 
