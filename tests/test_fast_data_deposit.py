@@ -20,6 +20,10 @@ from glacierfno.fast_data.liquefier import (CausalLiquefierSource, DropletFlags,
                                  milne_dq_from_cartesian, support_box)
 
 P = LiquefierParams()
+#: D2, D4 and D6 check the lab-frame kernel, which they were written for: the default frame is
+#: "bjorken" since 9a79834 (X-SCAPE's default), and under it D4 and D6 no longer apply (a forward
+#: droplet is not squeezed in eta in the Bjorken flow's frame).
+P_LAB = LiquefierParams(frame="lab")
 
 
 def _grid(n=41, nz=33, d=0.3125):
@@ -53,17 +57,8 @@ def test_d1_milne_round_trip_reproduces_cpp_unit_test():
     assert np.allclose(P4, [1.0, 1.0, 1.0, 1.0], atol=0.05), P4
 
 
-_BJORKEN_DEFAULT = pytest.mark.xfail(
-    strict=True,
-    reason="written for the lab-frame kernel: LiquefierParams' default frame became 'bjorken' in "
-           "9a79834, and these fail since (they pass at 9a79834^). To revisit with the FastHydro work.")
-
-
-@_BJORKEN_DEFAULT
-def test_d2_exact_cartesian_conservation_including_holes_and_forward_droplets():
-    """The whole point of the scalar renormalisation: one number fixes all four components, so
-    the four-momentum the grid receives is exact regardless of how well the shape is resolved.
-    Checked through the SOLVER's own cartesian_four_momentum, not our own algebra."""
+def _worst_conservation_error(P):
+    """Worst relative error of the deposited Cartesian four-momentum over 40 random droplets."""
     g = _grid()
     rng = np.random.default_rng(7)
     worst = 0.0
@@ -85,6 +80,24 @@ def test_d2_exact_cartesian_conservation_including_holes_and_forward_droplets():
         got = fv.cartesian_four_momentum(q, tau_q, g)[0].numpy()
         want = drop[4:8] * patch.in_grid_fraction
         worst = max(worst, np.max(np.abs(got - want)) / max(np.max(np.abs(drop[4:8])), 1e-12))
+    return worst
+
+
+def test_d2_exact_cartesian_conservation_including_holes_and_forward_droplets():
+    """The whole point of the scalar renormalisation: one number fixes all four components, so
+    the four-momentum the grid receives is exact regardless of how well the shape is resolved.
+    Checked through the SOLVER's own cartesian_four_momentum, not our own algebra."""
+    worst = _worst_conservation_error(P_LAB)
+    assert worst < 1e-12, f"worst relative error {worst:.3e}"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="open: in the bjorken frame (the default since 9a79834) the deposited Cartesian "
+           "four-momentum is off by up to ~7% (lab frame: < 1e-12), so the scalar renormalisation "
+           "is not exact there. To fix with the FastHydro work.")
+def test_d2_bjorken_frame_conserves_too():
+    worst = _worst_conservation_error(P)
     assert worst < 1e-12, f"worst relative error {worst:.3e}"
 
 
@@ -96,14 +109,13 @@ def test_d3_weights_sum_to_one_after_renormalisation():
             assert patch.w.sum() == pytest.approx(1.0, abs=1e-12), f"eta_d={eta_d}"
 
 
-@_BJORKEN_DEFAULT
 def test_d4_point_sampling_is_not_conservative_on_this_grid():
     """Documents WHY conservative mode exists: the C++ cell-centre sampling, which is fine on
     MUSIC's fine grid, loses or multiplies the deposit on the FNO grid."""
     g = _grid(65, 33)
     got = {}
     for eta_d in (0.0, 2.0, 3.0):
-        patch = droplet_weights(np.array([1., 0., 0., eta_d, 1., 0., 0., 0.]), 3.0, g, P,
+        patch = droplet_weights(np.array([1., 0., 0., eta_d, 1., 0., 0., 0.]), 3.0, g, P_LAB,
                                 mode="xscape")
         got[eta_d] = patch.n_raw
     assert got[0.0] == pytest.approx(1.0, abs=0.01)      # fine near midrapidity
@@ -118,12 +130,11 @@ def test_d5_conservative_mode_resolves_what_point_sampling_cannot():
         assert abs(patch.n_raw - 1.0) < 0.05, f"eta_d={eta_d}: n_raw={patch.n_raw}"
 
 
-@_BJORKEN_DEFAULT
 def test_d6_unresolved_deposits_are_flagged_not_hidden():
     """A forward droplet whose support is a fraction of a cell still conserves exactly, but the
     shape is not trustworthy -- so it must carry a flag."""
     g = _grid(65, 33)
-    patch = droplet_weights(np.array([1., 0., 0., 4.0, 1., 0., 0., 0.]), 3.0, g, P)
+    patch = droplet_weights(np.array([1., 0., 0., 4.0, 1., 0., 0., 0.]), 3.0, g, P_LAB)
     assert patch.flags & (DropletFlags.UNDER_RESOLVED | DropletFlags.SUBCELL
                           | DropletFlags.SHELL_DOMINATED)
     assert patch.w.sum() == pytest.approx(1.0, abs=1e-12)     # still exactly conservative
