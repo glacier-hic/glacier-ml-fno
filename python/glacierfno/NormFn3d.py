@@ -48,6 +48,35 @@ ref / shape_ref  are indexed as [..., np.newaxis, np.newaxis, np.newaxis, :, :] 
 import numpy as np
 
 
+def _work(data, inplace):
+    """The array to write into: ``data`` itself (in place) or a copy. Non-float input is
+    promoted to float64."""
+    if not np.issubdtype(data.dtype, np.floating):
+        return data.astype(np.float64)
+    return data if inplace else data.copy()
+
+
+def _axis(n, step, start, dtype, shape):
+    """``start + step * arange(n)`` in ``dtype``, reshaped to broadcast against data[:, 0].
+
+    Built in float64 and rounded once, so float32 data meets float32 grid values (no
+    float64 temporaries over the whole array) and float64 data the same values as before."""
+    return (np.arange(n) * step + start).astype(dtype).reshape(shape)
+
+
+def _bcast(ref, dtype):
+    """A (n_eta, n_tau) reference in ``dtype``, shaped (1, 1, 1, n_eta, n_tau)."""
+    return np.asarray(ref, dtype=dtype)[np.newaxis, np.newaxis, np.newaxis, :, :]
+
+
+def _undo_tau(e, tau, eps):
+    """In place: e -> clip(nan_to_num(e / (tau + eps)), 0) ** (4/3)."""
+    e /= (tau + eps)
+    np.nan_to_num(e, copy=False, nan=0.0)
+    np.clip(e, 0.0, None, out=e)
+    np.power(e, 1.0 / 0.75, out=e)
+
+
 class NormFn3d:
 
     # =========================================================================
@@ -58,6 +87,7 @@ class NormFn3d:
     def etau75_3d(data: np.ndarray,
                   tau_min: float,
                   dtau: float,
+                  inplace: bool = False,
                   ) -> np.ndarray:
         """ed → ed^0.75 * τ  (tau-only normalisation).
 
@@ -76,9 +106,10 @@ class NormFn3d:
         out : same shape as *data*; feature 0 = ed^0.75 · τ, others unchanged.
         """
         nT  = data.shape[-1]
-        tau = (np.arange(nT) * dtau + tau_min).reshape(1, 1, 1, 1, nT)
-        out = data.copy()
-        out[:, 0] = data[:, 0] ** 0.75 * tau
+        out = _work(data, inplace)
+        e   = out[:, 0]
+        np.power(e, 0.75, out=e)
+        e  *= _axis(nT, dtau, tau_min, out.dtype, (1, 1, 1, 1, nT))
         return out
 
     @staticmethod
@@ -86,6 +117,7 @@ class NormFn3d:
                       tau_min: float,
                       dtau: float,
                       eps: float = 1e-6,
+                      inplace: bool = False,
                       ) -> np.ndarray:
         """Inverse of etau75_3d.  ed = (ed_norm / τ)^{4/3}.
 
@@ -101,10 +133,8 @@ class NormFn3d:
         out : same shape as *data* with physical energy density restored.
         """
         nT  = data.shape[-1]
-        tau = (np.arange(nT) * dtau + tau_min).reshape(1, 1, 1, 1, nT)
-        out = data.copy()
-        base = np.clip(np.nan_to_num(data[:, 0] / (tau + eps), nan=0.0), 0.0, None)
-        out[:, 0] = base ** (1.0 / 0.75)
+        out = _work(data, inplace)
+        _undo_tau(out[:, 0], _axis(nT, dtau, tau_min, out.dtype, (1, 1, 1, 1, nT)), eps)
         return out
 
     # =========================================================================
@@ -166,6 +196,7 @@ class NormFn3d:
                       dtau: float,
                       ref: np.ndarray = None,
                       eps: float = 1e-6,
+                      inplace: bool = False,
                       ) -> tuple:
         """ed → (ed^0.75 · τ) / ref[ieta, itau]  (tau + data-driven eta).
 
@@ -192,16 +223,14 @@ class NormFn3d:
         ref : (n_eta, n_tau) — save alongside the model for inversion
         """
         nT  = data.shape[-1]
-        tau = (np.arange(nT) * dtau + tau_min).reshape(1, 1, 1, 1, nT)
-
-        out = data.copy()
-        out[:, 0] = data[:, 0] ** 0.75 * tau            # (n_events, nx, ny, n_eta, n_tau)
-
+        out = _work(data, inplace)
+        e   = out[:, 0]                                  # (n_events, nx, ny, n_eta, n_tau)
+        np.power(e, 0.75, out=e)
+        e  *= _axis(nT, dtau, tau_min, out.dtype, (1, 1, 1, 1, nT))
         if ref is None:
-            ref = out[:, 0].max(axis=(1, 2)).mean(axis=0)   # (n_eta, n_tau)
+            ref = e.max(axis=(1, 2)).mean(axis=0)        # (n_eta, n_tau)
             ref = np.maximum(ref, eps)
-
-        out[:, 0] /= ref[np.newaxis, np.newaxis, np.newaxis, :, :]
+        e  /= _bcast(ref, out.dtype)
         return out, ref
 
     @staticmethod
@@ -210,6 +239,7 @@ class NormFn3d:
                           tau_min: float,
                           dtau: float,
                           eps: float = 1e-6,
+                          inplace: bool = False,
                           ) -> np.ndarray:
         """Inverse of etau75_eta_3d.
 
@@ -228,12 +258,10 @@ class NormFn3d:
         out : same shape as *data* with physical energy density restored.
         """
         nT  = data.shape[-1]
-        tau = (np.arange(nT) * dtau + tau_min).reshape(1, 1, 1, 1, nT)
-
-        out = data.copy()
-        ed_rescaled = data[:, 0] * ref[np.newaxis, np.newaxis, np.newaxis, :, :]
-        base = np.clip(np.nan_to_num(ed_rescaled / (tau + eps), nan=0.0), 0.0, None)
-        out[:, 0]   = base ** (1.0 / 0.75)
+        out = _work(data, inplace)
+        e   = out[:, 0]
+        e  *= _bcast(ref, out.dtype)
+        _undo_tau(e, _axis(nT, dtau, tau_min, out.dtype, (1, 1, 1, 1, nT)), eps)
         return out
 
     # =========================================================================
@@ -247,6 +275,7 @@ class NormFn3d:
                        eta_min: float,
                        deta: float,
                        alpha: float = 1.0,
+                       inplace: bool = False,
                        ) -> np.ndarray:
         """ed → (ed · cosh(η)^α)^0.75 · τ  (tau + analytic eta correction).
 
@@ -285,11 +314,12 @@ class NormFn3d:
         """
         n_eta = data.shape[4]
         nT    = data.shape[5]
-        eta = (np.arange(n_eta) * deta  + eta_min).reshape(1, 1, 1, n_eta, 1)
-        tau = (np.arange(nT)    * dtau  + tau_min).reshape(1, 1, 1, 1,    nT)
-
-        out = data.copy()
-        out[:, 0] = (data[:, 0] * np.cosh(eta) ** alpha) ** 0.75 * tau
+        out = _work(data, inplace)
+        eta = (np.arange(n_eta) * deta + eta_min).reshape(1, 1, 1, n_eta, 1)
+        e   = out[:, 0]
+        e  *= (np.cosh(eta) ** alpha).astype(out.dtype)
+        np.power(e, 0.75, out=e)
+        e  *= _axis(nT, dtau, tau_min, out.dtype, (1, 1, 1, 1, nT))
         return out
 
     @staticmethod
@@ -300,6 +330,7 @@ class NormFn3d:
                            deta: float,
                            alpha: float = 1.0,
                            eps: float = 1e-6,
+                           inplace: bool = False,
                            ) -> np.ndarray:
         """Inverse of cosh_etau75_3d.
 
@@ -323,12 +354,11 @@ class NormFn3d:
         """
         n_eta = data.shape[4]
         nT    = data.shape[5]
-        eta = (np.arange(n_eta) * deta  + eta_min).reshape(1, 1, 1, n_eta, 1)
-        tau = (np.arange(nT)    * dtau  + tau_min).reshape(1, 1, 1, 1,    nT)
-
-        out = data.copy()
-        base = np.clip(np.nan_to_num(data[:, 0] / (tau + eps), nan=0.0), 0.0, None)
-        out[:, 0] = base ** (1.0 / 0.75) / np.cosh(eta) ** alpha
+        out = _work(data, inplace)
+        eta = (np.arange(n_eta) * deta + eta_min).reshape(1, 1, 1, n_eta, 1)
+        e   = out[:, 0]
+        _undo_tau(e, _axis(nT, dtau, tau_min, out.dtype, (1, 1, 1, 1, nT)), eps)
+        e  /= (np.cosh(eta) ** alpha).astype(out.dtype)
         return out
 
     # =========================================================================
@@ -393,6 +423,7 @@ class NormFn3d:
                             dtau: float,
                             shape_ref: np.ndarray = None,
                             eps: float = 1e-6,
+                            inplace: bool = False,
                             ) -> tuple:
         """ed → (ed^0.75 · τ) / shape_ref[ieta, itau]  (tau + shape-only η correction).
 
@@ -432,18 +463,17 @@ class NormFn3d:
         shape_ref : (n_eta, n_tau) ∈ (0, 1] — save alongside the model for inversion
         """
         nT  = data.shape[-1]
-        tau = (np.arange(nT) * dtau + tau_min).reshape(1, 1, 1, 1, nT)
-
-        out = data.copy()
-        out[:, 0] = data[:, 0] ** 0.75 * tau
-
+        out = _work(data, inplace)
+        e   = out[:, 0]
+        np.power(e, 0.75, out=e)
+        e  *= _axis(nT, dtau, tau_min, out.dtype, (1, 1, 1, 1, nT))
         if shape_ref is None:
-            raw_ref   = out[:, 0].max(axis=(1, 2)).mean(axis=0)     # (n_eta, n_tau)
+            raw_ref   = e.max(axis=(1, 2)).mean(axis=0)              # (n_eta, n_tau)
             raw_ref   = np.maximum(raw_ref, eps)
             ref_peak  = raw_ref.max(axis=0, keepdims=True)           # (1, n_tau)
             shape_ref = np.maximum(raw_ref / np.maximum(ref_peak, eps), eps)
 
-        out[:, 0] /= shape_ref[np.newaxis, np.newaxis, np.newaxis, :, :]
+        e  /= _bcast(shape_ref, out.dtype)
         return out, shape_ref
 
     @staticmethod
@@ -452,6 +482,7 @@ class NormFn3d:
                                 tau_min: float,
                                 dtau: float,
                                 eps: float = 1e-6,
+                                inplace: bool = False,
                                 ) -> np.ndarray:
         """Inverse of etau75_eta_shape_3d.
 
@@ -470,10 +501,8 @@ class NormFn3d:
         out : same shape as *data* with physical energy density restored.
         """
         nT  = data.shape[-1]
-        tau = (np.arange(nT) * dtau + tau_min).reshape(1, 1, 1, 1, nT)
-
-        out = data.copy()
-        ed_rescaled = data[:, 0] * shape_ref[np.newaxis, np.newaxis, np.newaxis, :, :]
-        base = np.clip(np.nan_to_num(ed_rescaled / (tau + eps), nan=0.0), 0.0, None)
-        out[:, 0]   = base ** (1.0 / 0.75)
+        out = _work(data, inplace)
+        e   = out[:, 0]
+        e  *= _bcast(shape_ref, out.dtype)
+        _undo_tau(e, _axis(nT, dtau, tau_min, out.dtype, (1, 1, 1, 1, nT)), eps)
         return out

@@ -365,7 +365,8 @@ class _Collate:
 
         batch = np.stack(events, axis=0)                       # (B, F, nx, ny, neta, ntau)
         if self.apply_norm:
-            batch = self.normalizer.transform(batch)           # one vectorised call
+            # one vectorised call, in place: the stacked batch is ours
+            batch = self.normalizer.transform(batch, inplace=True)
 
         if self.mode == 'trajectory':
             # Byte-for-byte the pre-windowing path: no extra keys, so nothing

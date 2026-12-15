@@ -214,22 +214,29 @@ class Normalizer:
             return out.astype(data.dtype, copy=False)
         return out
 
-    def transform(self, data: np.ndarray) -> np.ndarray:
-        """Normalise *validation/test* data using the ref from fit_transform."""
+    def transform(self, data: np.ndarray, inplace: bool = False) -> np.ndarray:
+        """Normalise *validation/test* data using the ref from fit_transform.
+
+        Computed in the data's own float dtype (float32 data stays float32: no float64
+        temporaries over the batch). ``inplace=True`` overwrites ``data`` (the caller owns
+        it, e.g. a freshly stacked batch) instead of copying it."""
         if self.name == 'none':
             return data
         if self.name == 'etau75_3d':
-            out = NormFn3d.etau75_3d(data, self.tau_min, self.dtau)
+            out = NormFn3d.etau75_3d(data, self.tau_min, self.dtau, inplace=inplace)
         elif self.name == 'etau75_eta_3d':
             self._require_ref()
-            out, _ = NormFn3d.etau75_eta_3d(data, self.tau_min, self.dtau, ref=self.ref)
+            out, _ = NormFn3d.etau75_eta_3d(data, self.tau_min, self.dtau, ref=self.ref,
+                                            inplace=inplace)
         elif self.name == 'etau75_eta_shape_3d':
             self._require_ref()
-            out, _ = NormFn3d.etau75_eta_shape_3d(data, self.tau_min, self.dtau, shape_ref=self.ref)
+            out, _ = NormFn3d.etau75_eta_shape_3d(data, self.tau_min, self.dtau, shape_ref=self.ref,
+                                                  inplace=inplace)
         elif self.name == 'cosh_etau75_3d':
             self._require_eta_params(data)
             out = NormFn3d.cosh_etau75_3d(
-                data, self.tau_min, self.dtau, self.eta_min, self.deta, self.alpha)
+                data, self.tau_min, self.dtau, self.eta_min, self.deta, self.alpha,
+                inplace=inplace)
         else:
             raise AssertionError('unreachable')
         return self._match_dtype(out, data)
@@ -238,22 +245,26 @@ class Normalizer:
     # inverse
     # ------------------------------------------------------------------
 
-    def inverse(self, data: np.ndarray) -> np.ndarray:
-        """Undo normalisation — recover physical energy density units."""
+    def inverse(self, data: np.ndarray, inplace: bool = False) -> np.ndarray:
+        """Undo normalisation — recover physical energy density units (in the data's
+        dtype; ``inplace=True`` overwrites ``data``)."""
         if self.name == 'none':
             return data
         if self.name == 'etau75_3d':
-            out = NormFn3d.inv_etau75_3d(data, self.tau_min, self.dtau)
+            out = NormFn3d.inv_etau75_3d(data, self.tau_min, self.dtau, inplace=inplace)
         elif self.name == 'etau75_eta_3d':
             self._require_ref()
-            out = NormFn3d.inv_etau75_eta_3d(data, self.ref, self.tau_min, self.dtau)
+            out = NormFn3d.inv_etau75_eta_3d(data, self.ref, self.tau_min, self.dtau,
+                                             inplace=inplace)
         elif self.name == 'etau75_eta_shape_3d':
             self._require_ref()
-            out = NormFn3d.inv_etau75_eta_shape_3d(data, self.ref, self.tau_min, self.dtau)
+            out = NormFn3d.inv_etau75_eta_shape_3d(data, self.ref, self.tau_min, self.dtau,
+                                                   inplace=inplace)
         elif self.name == 'cosh_etau75_3d':
             self._require_eta_params(data)
             out = NormFn3d.inv_cosh_etau75_3d(
-                data, self.tau_min, self.dtau, self.eta_min, self.deta, self.alpha)
+                data, self.tau_min, self.dtau, self.eta_min, self.deta, self.alpha,
+                inplace=inplace)
         else:
             raise AssertionError('unreachable')
         return self._match_dtype(out, data)
