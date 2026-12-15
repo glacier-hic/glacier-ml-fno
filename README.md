@@ -1,5 +1,19 @@
 # glacier-ml-fno — Fourier neural operators for GLACIER's hydro evolutions
 
+<p align="center">
+  <a href="https://glacier-hic.github.io/glacier-ml-fno/"><b>Documentation</b></a> ·
+  <a href="https://glacier-hic.github.io/glacier-ml-fno/start/install/">Install</a> ·
+  <a href="https://glacier-hic.github.io/glacier-ml-fno/start/quickstart/">Quick start</a> ·
+  <a href="https://glacier-hic.github.io/glacier-ml-fno/models/">Models</a> ·
+  <a href="https://glacier-hic.github.io/glacier-ml-fno/norm/">Normalization</a> ·
+  <a href="https://glacier-hic.github.io/glacier-ml-fno/about/credits/">Citing</a>
+</p>
+
+The website, **[GLACIER FNO](https://glacier-hic.github.io/glacier-ml-fno/)**, has the full documentation: why and how the models were
+extended, the normalizations, the data pipeline, training and evaluation, MLX and C++, the Python
+API and every config key. This README is the overview. The 3+1D work is in progress; the published
+work is the 2+1D surrogate of [Stewart and Putschke, Phys. Rev. C 113, 014904 (2026)](https://doi.org/10.1103/jsh8-6tm7).
+
 Surrogate models of the 3+1D hydrodynamic evolution of heavy-ion collisions: 4D Fourier neural
 operators (FNO) trained on the evolution files that [GLACIER](https://github.com/glacier-hic/glacier)
 productions write. Formerly **FNO4d**; its last state is the tag `fno4d-final`.
