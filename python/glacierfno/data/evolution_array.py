@@ -104,7 +104,7 @@ class EvolutionArray:
             self._attrs = dict(f.attrs)
 
         lengths, self._rows, self._n_dropped = [], [], [0] * len(self.keys)
-        self._live, wide, self._file_ntau = [], [], []
+        self._live, wide, self._file_ntau, self._skip_ok = [], [], [], []
         for p in self._paths:
             with open_h5(p) as f:
                 for k, v in ref.items():
@@ -133,6 +133,9 @@ class EvolutionArray:
                     raise ValueError(f"{p}: the evolutions {list(self.keys)} have different "
                                      f"tau lengths {nts}")
                 self._file_ntau.append(nts[0])
+                # live_only skips reads only where the file states its freeze-out
+                # convention: a file without it may count one frame fewer than it holds
+                self._skip_ok.append("freezeout_convention_id" in f.attrs)
                 sels = [layout.unique_bg_indices(f, n) if u else None
                         for u in self.unique_bg_by_key]
                 for j, s in enumerate(sels):
@@ -233,7 +236,8 @@ class EvolutionArray:
         (an array of the selection's shape) if given. Selections: None (all), an int (that
         index, axis kept), a slice (steps allowed), or a list for channels.
         ``live_only``: frames after the row's live frames (:meth:`live_lengths`) are not
-        read but set to 0 -- what the writers store there."""
+        read but set to 0 -- what the writers store there. Only in files that state their
+        freeze-out convention (``freezeout_convention_id``); others are read in full."""
         i = self._check(i)
         fi, ev, kid = self._where(i)
         ds = self._open(fi)[self.keys[kid]]
@@ -245,7 +249,7 @@ class EvolutionArray:
             raise ValueError("tau: a positive step")
         n_all = len(range(start, stop, step))
         end = self._file_ntau[fi]
-        if live_only:
+        if live_only and self._skip_ok[fi]:
             end = min(end, int(self._live_global()[self._offset + i]))
         n_in = len(range(start, min(stop, end), step))         # frames read from the file
         sel = (ev, c, xs, ys, es, slice(start, start + max(n_in - 1, 0) * step + 1, step))

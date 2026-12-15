@@ -573,6 +573,13 @@ class DownsampledArrayView:
     def __getitem__(self, idx):
         # base[int] -> 5-D event -> downsample -> 5-D event
         # base[slice]/array -> 6-D batch -> downsample -> 6-D batch
+        if (isinstance(idx, (int, np.integer)) and hasattr(self._base, 'read')
+                and self._kw['tau_interp'] == 'skip' and int(self._kw['tau_stride']) > 1):
+            # an EvolutionArray: read only the kept frames (every tau_stride-th from 0,
+            # as skip_tau keeps them), then downsample in space
+            s = int(self._kw['tau_stride'])
+            a = self._base.read(int(idx), tau=slice(0, None, s), live_only=True)
+            return downsample(a, **{**self._kw, 'tau_stride': 1})
         return self._down(self._base[idx])
 
     def __array__(self, dtype=None, copy=None):  # noqa: ARG002

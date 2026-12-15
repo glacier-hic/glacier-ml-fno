@@ -207,3 +207,25 @@ def test_live_only_reads_change_nothing():
         np.testing.assert_array_equal(ea.read(i, tau=slice(90, None), xy=slice(10, 50), live_only=True),
                                       ea.read(i, tau=slice(90, None), xy=slice(10, 50)))
     np.testing.assert_array_equal(ea.read_batch([0, 7], live_only=True), np.stack([ea[0], ea[7]]))
+
+
+@pytest.mark.parametrize("kw", [dict(spatial_factors=2, tau_stride=2),
+                                dict(spatial_factors=1, tau_stride=3),
+                                dict(spatial_factors=2, tau_stride=2, tau_interp="linear")])
+def test_downsampled_view_reads_only_the_kept_frames_and_matches(tmp_path, kw):
+    from glacierfno.downsample import DownsampledArrayView
+    paths = _pair_files(tmp_path)
+    ea, mh = EvolutionArray(paths, key="arr"), MultiH5Array(paths, key="arr")
+    a, b = DownsampledArrayView(ea, **kw), DownsampledArrayView(mh, **kw)
+    assert a.shape == b.shape
+    for i in range(len(a)):
+        np.testing.assert_array_equal(a[i], b[i])
+
+
+def test_live_only_never_drops_data_in_files_without_the_convention(tmp_path):
+    """The pair-file helper writes no freeze-out convention and counts the frames written:
+    taken as legacy (+1) its live lengths are one short, so live_only must read in full."""
+    paths = _pair_files(tmp_path)
+    ea = EvolutionArray(paths, key="both")
+    for i in range(len(ea)):
+        np.testing.assert_array_equal(ea.read(i, live_only=True), ea[i])
