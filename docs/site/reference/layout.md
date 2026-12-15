@@ -66,6 +66,7 @@ docs/
 mkdocs.yml                    the site's configuration
 data/                         local data and the download cache (ignored by git)
 README.md, LICENSE            the overview; GPL-3.0-or-later
+AGENTS.md, CLAUDE.md          notes for AI coding assistants; CLAUDE.md imports AGENTS.md
 pytest.ini                    collect tests/test_*.py only
 .gitattributes, .gitignore, .vscode/extensions.json
 ```

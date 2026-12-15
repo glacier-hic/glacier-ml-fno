@@ -96,6 +96,9 @@ extra_javascript:
   - assets/diagram-zoom.js
   - assets/api-signatures.js  # the Python API pages: module path muted, the name bold
 
+hooks:
+  - docs/site/_tools/llms_nav_check.py
+
 plugins:
   - search
   - glightbox:
@@ -133,6 +136,87 @@ plugins:
             show_signature_annotations: true
             signature_crossrefs: true
             line_length: 88
+  # llms.txt for language models (https://llmstxt.org): /llms.txt lists every page below with
+  # one line, each page is also written as Markdown next to its HTML (models/causal/index.md),
+  # and /llms-full.txt holds all of them in one file. A page added to the nav needs a line here
+  # too; docs/site/_tools/llms_nav_check.py warns (an error with --strict) when one is missing.
+  - llmstxt:
+      full_output: llms-full.txt
+      # the cleaning is done in the preprocess module, which keeps the labels of content tabs
+      autoclean: false
+      preprocess: docs/site/_tools/llms_preprocess.py
+      markdown_description: |
+        glacier-ml-fno (GLACIER FNO) trains Fourier neural operators as surrogates of the 3+1D
+        viscous hydrodynamics of heavy-ion collisions, on the hydro-evolution HDF5 files of
+        GLACIER's productions (channels e, vx, vy, vz: Cartesian lab-frame velocities, on an
+        (x, y, eta_s, tau) grid). It extends the 4D FNO of a vendored neuraloperator fork with a
+        tau/eta positional embedding (FNOTauEta), a causal FNO (CausalFNO4D) and a LOGLO trunk
+        (LogLoTauEta), normalizations that take out the fall of the energy density (etau75:
+        e^{3/4} tau), a lazy reader on pyglacier.evolution_layout with data from disk, the OSDF
+        or GCS, training and evaluation in PyTorch (workflow_torch), an MLX port and a C++/Metal
+        inference library for Apple Silicon. The 3+1D work is in progress, not validated or
+        published; the published work is the 2+1D surrogate of Stewart and Putschke, Phys. Rev.
+        C 113, 014904 (2026).
+
+        Notes for assistants: the repository has an AGENTS.md (and a CLAUDE.md importing it) at
+        its top with the environments, a first check and the rules. Train, resume and evaluate
+        with `python train.py --config config.yaml`, `resume.py --config config_resume.yaml`,
+        `evaluate.py --config config_eval.yaml` in workflow_torch/; every config documents its
+        keys in comments. The default config trains one epoch on a public test production.
+      sections:
+        Start here:
+          - index.md: what glacier-ml-fno is, the state of the 3+1D work, where to go next
+          - start/index.md: the path from install to a first trained model
+          - start/install.md: install from a clone with tools/install/install.sh into the js_fno conda env (Linux, CUDA) or an MLX env (Mac)
+          - start/quickstart.md: one epoch on GLACIER's Au+Au test production from the OSDF, the outputs, the parameter counts
+          - start/data.md: the hydro-evolution HDF5 files, their channels and grid, the test production
+          - reference/ai-assistants.md: using Claude Code, other coding agents and chat assistants with glacier-ml-fno
+        About:
+          - about/index.md: what the project is and how the About pages are organized
+          - about/why.md: why a neural-operator surrogate of 3+1D hydro, what it costs and what it would allow
+          - about/glacier.md: how glacier-ml-fno fits with GLACIER, pyglacier and glacier-contrib
+          - about/credits.md: credits, licenses and how to cite (Stewart and Putschke 2026, neuraloperator)
+        Models:
+          - models/index.md: the model family, one-shot trajectory models and one-step rollout models
+          - models/fno4d.md: the dense 4D FNO and what the neuraloperator fork changes; parameter counts in PyTorch and MLX
+          - models/tau-eta.md: FNOTauEta, the sinusoidal tau/eta embedding, eta_max and tau_max and the grid
+          - models/causal.md: CausalFNO4D and CausalFNO4DTauEta, a dilated causal tau convolution with 3D spectral layers
+          - models/loglo.md: LogLoTauEta, the LOGLO trunk with global, local-patch and high-frequency branches
+          - models/trajectory.md: trajectory versus autoregressive training, rollouts and why the two do not cross
+          - models/choosing.md: which model, windowing and normalization for which task; what has been measured
+        Normalization:
+          - norm/index.md: why normalize the energy density, the names, the measured effect on the metrics
+          - norm/etau75.md: the etau75 family (e^{3/4} tau, the eta and cosh variants) and their inverses
+          - norm/data-driven.md: data-driven (eta, tau) reference tables fitted on the training events
+          - norm/losses.md: the training losses (relative H1 over four axes, L2 for model selection, LastPositionLoss, CombinedTemporalLoss)
+        Train and evaluate:
+          - train/index.md: the training and evaluation workflow in brief
+          - train/training.md: workflow_torch train.py and resume.py, their keys, outputs and checkpoints
+          - train/windowing.md: windowing modes (trajectory, autoregressive, window, pair), Tier 1 and Tier 2 starts
+          - train/evaluation.md: evaluate.py and ModelEval, the metrics (nRMSE, bRMSE, fRMSE, ...) and outputs
+          - train/overlap.md: event fingerprints, data_manifest.json, keeping trained events out of the test
+          - train/memory.md: memory on unified-memory GPUs (GB10, Apple Silicon) and how to reduce it
+        Data pipeline:
+          - data/index.md: the data path from HDF5 files to batches, build_source, FluidDataset, the loaders
+          - data/reader.md: EvolutionArray, the lazy reader on pyglacier.evolution_layout, padding and freeze-out
+          - data/remote.md: data from the OSDF and GCS, download or stream, uploads with output_prefix
+          - data/tools.md: downsampling, repadding and rechunking files, on disk or on the fly
+        MLX and C++:
+          - mlx/index.md: the MLX port and the C++ library for Apple Silicon, what they cover
+          - mlx/training.md: workflow_mlx, the MLX training test, its per-epoch learning rate and shared-memory batches
+          - mlx/cpp.md: the C++/Metal inference library, export_weights.py, fno_infer
+          - mlx/porting.md: the PyTorch to MLX porting status, the known gaps, weight transfer
+        Python API:
+          - api/index.md: the Python API reference, generated from the docstrings
+          - api/data.md: glacierfno.data, build_source, EvolutionArray, datasets and loaders
+          - api/norm.md: glacierfno.norm_utils, NormFn3d and LossFn (the normalizer, its array functions, the combined loss)
+          - api/eval.md: evaluation, ModelEval and the rollout
+          - api/remote.md: glacierfno.remote, OSDF and GCS access
+        Reference:
+          - reference/index.md: the reference pages
+          - reference/config.md: every config key of workflow_torch and workflow_mlx, its default and meaning
+          - reference/layout.md: the repository layout, one line per directory
+          - reference/history.md: from FNO4d to glacier-ml-fno, what changed and moved, the config keys that changed
 
 extra:
   social:
@@ -194,4 +278,5 @@ nav:
       - reference/index.md
       - Config keys: reference/config.md
       - Repository layout: reference/layout.md
+      - AI assistants: reference/ai-assistants.md
       - From FNO4d to glacier-ml-fno: reference/history.md

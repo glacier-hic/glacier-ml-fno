@@ -55,7 +55,8 @@ mlx = ["mlx>=0.16; sys_platform == 'darwin'"]
 test = ["pytest>=7"]
 # this site (mkdocs.yml, docs/site/): mkdocs serve / mkdocs build
 docs = ["mkdocs>=1.6", "mkdocs-material>=9.5,<9.8", "pymdown-extensions>=10.7,<11",  # marimo needs pymdown <11
-        "mkdocs-glightbox>=0.4", "mkdocstrings[python]>=0.26"]
+        "mkdocs-glightbox>=0.4", "mkdocstrings[python]>=0.26",
+        "mkdocs-llmstxt>=0.5"]   # llms.txt, llms-full.txt and the pages as Markdown
 
 [tool.setuptools.packages.find]
 where = ["."]

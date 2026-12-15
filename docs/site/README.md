@@ -8,3 +8,6 @@ MkDocs Material, the same design as [GLACIER's site](https://glacier-hic.github.
 
 The pages are under `docs/site/`; the navigation is in `mkdocs.yml`. The guides in `docs/` and
 the notes in `docs/notes/` are the sources many pages are written from.
+
+`mkdocs-llmstxt` also writes `/llms.txt`, `/llms-full.txt` and every page as Markdown: a page
+added to the nav needs a line in the plugin's `sections` in `mkdocs.yml` (`--strict` fails otherwise).

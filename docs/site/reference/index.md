@@ -7,6 +7,8 @@ Look-up pages. They are not meant to be read in order:
   config sets, what the script uses when the key is missing, and what it means.
 - **[Repository layout](layout.md):** what is where in the repository, one line per
   directory or group of files.
+- **[AI assistants](ai-assistants.md):** using Claude Code, other coding agents and chat
+  assistants with glacier-ml-fno: the instruction file `AGENTS.md`, `llms.txt`.
 - **[From FNO4d to glacier-ml-fno](history.md):** how FNO4d became glacier-ml-fno, what the
   move changed, a table of what moved where, the config keys that changed, and how to get
   removed code back from the tag `fno4d-final`.
