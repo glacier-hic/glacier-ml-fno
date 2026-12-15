@@ -15,3 +15,4 @@ field_diagnostics:
   enabled: true
   weight_threshold: 0.3        # cells weighting the vz bias (true e, GeV/fm^3)
   e_fo: 0.18                   # freeze-out cell count threshold (GeV/fm^3)
+  eta_window: 3.0              # S, E ratios inside |eta| < 3; the forward region (S_*_forward) is reported apart

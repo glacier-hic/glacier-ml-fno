@@ -65,7 +65,8 @@ def table(rows):
     cols = [('run', 'run', '{}'), ('epochs', 'epochs', '{}'), ('s_per_epoch', 's/epoch', '{:.0f}'),
             ('peak_cuda_GB', 'GPU GB', '{:.1f}'), ('best_val_l2', 'val L2', '{:.4f}'),
             ('diag.vz_bias_odd_rms', 'vz odd', '{:.4f}'), ('diag.vz_bias_even_rms', 'vz even', '{:.4f}'),
-            ('diag.S_ratio_first3', 'S first3', '{:.4f}'), ('diag.S_ratio_mean', 'S mean', '{:.4f}'),
+            ('diag.S0_ratio_first3', 'S0 first3', '{:.4f}'), ('diag.S_ratio_first3', 'S first3', '{:.4f}'),
+            ('diag.S_ratio_mean', 'S mean', '{:.4f}'),
             ('diag.E_ratio_first3', 'E first3', '{:.4f}'), ('diag.fo_ratio_mean', 'fo cells', '{:.4f}')]
 
     def get(r, key):

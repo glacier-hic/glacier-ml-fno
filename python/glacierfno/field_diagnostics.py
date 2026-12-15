@@ -32,20 +32,39 @@ import numpy as np
 __all__ = ['field_diagnostics', 'save_field_diagnostics']
 
 
+V_MAX = 0.999
+
+
+def _nanmean(a):
+    """np.nanmean without the all-NaN warning (an empty region gives NaN)."""
+    a = np.asarray(a, dtype=np.float64)
+    return float(a[np.isfinite(a)].mean()) if np.isfinite(a).any() else float('nan')
+
+
 def _u_tau(v, cosh_eta, sinh_eta):
-    """u^tau per cell from (vx, vy, vz) of shape (3, nx, ny, neta, ntau)."""
-    v2 = np.clip(v[0] ** 2 + v[1] ** 2 + v[2] ** 2, 0.0, 0.999)
-    gamma = 1.0 / np.sqrt(1.0 - v2)
-    return gamma * (cosh_eta - v[2] * sinh_eta)
+    """u^tau per cell from (vx, vy, vz) of shape (3, nx, ny, neta, ntau).
+
+    A predicted |v| >= 1 is scaled back to V_MAX (keeping its direction), so u^tau
+    stays positive.  Near the eta edges the Cartesian vz is close to tanh(eta) ~ +-1
+    and u^tau = gamma (cosh eta - vz sinh eta) is a near-cancellation: small vz
+    errors there make large u^tau errors.  The flow-weighted sums are therefore
+    reported inside an |eta| window (``eta_window``)."""
+    vmag = np.sqrt(v[0] ** 2 + v[1] ** 2 + v[2] ** 2)
+    scale = np.where(vmag > V_MAX, V_MAX / np.maximum(vmag, 1e-30), 1.0)
+    vz = v[2] * scale
+    gamma = 1.0 / np.sqrt(1.0 - (vmag * scale) ** 2)
+    return gamma * (cosh_eta - vz * sinh_eta)
 
 
 def _slice_sums(ev, tau, cosh_eta, sinh_eta):
-    """dS/deta and dE/deta proxies, each (neta, ntau), for one event (4, nx, ny, neta, ntau)."""
+    """Per (neta, ntau), for one event (4, nx, ny, neta, ntau): the flow-free
+    sum of e^(3/4) tau, dS/deta (s u^tau tau) and dE/deta (T^tautau tau)."""
     e = np.clip(ev[0].astype(np.float64), 0.0, None)
     ut = _u_tau(ev[1:4].astype(np.float64), cosh_eta, sinh_eta)
-    s_flux = (e ** 0.75) * ut * tau                          # s u^tau tau
+    s0 = (e ** 0.75) * tau                                   # s tau, local rest frame
     t_tautau = (4.0 / 3.0) * e * ut * ut - e / 3.0           # (e+P) u u - P, P = e/3
-    return s_flux.sum(axis=(0, 1)), (t_tautau * tau).sum(axis=(0, 1))
+    return (s0.sum(axis=(0, 1)), (s0 * ut).sum(axis=(0, 1)),
+            (t_tautau * tau).sum(axis=(0, 1)))
 
 
 def _radial_power(field2d_stack, nbins):
@@ -64,7 +83,7 @@ def _radial_power(field2d_stack, nbins):
 
 
 def field_diagnostics(pred, true, eta, tau, *, weight_threshold=0.3, e_fo=0.18,
-                      power_tau_index=(0, 10, 30), n_kbins=16):
+                      eta_window=3.0, power_tau_index=(0, 10, 30), n_kbins=16):
     """Compute the diagnostics; returns ``(arrays, summary)``.
 
     Parameters
@@ -73,6 +92,9 @@ def field_diagnostics(pred, true, eta, tau, *, weight_threshold=0.3, e_fo=0.18,
     eta, tau : (neta,), (ntau,) coordinates of the arrays' eta and tau axes
     weight_threshold : cells with true e above this (GeV/fm^3) weight the vz bias
     e_fo : energy density of the freeze-out cell count (GeV/fm^3)
+    eta_window : |eta| range of the flow-weighted (S, E) ratios; the region outside it
+        is reported separately (S_ratio_forward_*, S0_ratio_forward_*); the flow-free
+        e^(3/4) tau ratio (S0) uses the whole grid
     power_tau_index : tau indices at which the transverse power spectrum is taken
     """
     pred = np.asarray(pred)
@@ -87,6 +109,7 @@ def field_diagnostics(pred, true, eta, tau, *, weight_threshold=0.3, e_fo=0.18,
     num = np.zeros((neta, ntau))
     den = np.zeros((neta, ntau))
     S_p = np.zeros((N, neta, ntau)); S_t = np.zeros_like(S_p)
+    S0_p = np.zeros_like(S_p);       S0_t = np.zeros_like(S_p)
     E_p = np.zeros_like(S_p);        E_t = np.zeros_like(S_p)
     fo_p = np.zeros(ntau); fo_t = np.zeros(ntau)
     for i in range(N):
@@ -94,8 +117,8 @@ def field_diagnostics(pred, true, eta, tau, *, weight_threshold=0.3, e_fo=0.18,
         w = np.where(et > weight_threshold, et, 0.0)
         num += (w * (pred[i, 3] - true[i, 3])).sum(axis=(0, 1))
         den += w.sum(axis=(0, 1))
-        S_p[i], E_p[i] = _slice_sums(pred[i], tau, ch, sh)
-        S_t[i], E_t[i] = _slice_sums(true[i], tau, ch, sh)
+        S0_p[i], S_p[i], E_p[i] = _slice_sums(pred[i], tau, ch, sh)
+        S0_t[i], S_t[i], E_t[i] = _slice_sums(true[i], tau, ch, sh)
         fo_p += (pred[i, 0] > e_fo).sum(axis=(0, 1, 2))
         fo_t += (true[i, 0] > e_fo).sum(axis=(0, 1, 2))
 
@@ -106,11 +129,21 @@ def field_diagnostics(pred, true, eta, tau, *, weight_threshold=0.3, e_fo=0.18,
     vz_even = 0.5 * (vz_bias + vz_bias[::-1]) if symmetric else np.full_like(vz_bias, np.nan)
 
     Sp, St = S_p.sum(axis=0), S_t.sum(axis=0)                        # (neta, ntau)
+    S0p, S0t = S0_p.sum(axis=0), S0_t.sum(axis=0)
     Ep, Et = E_p.sum(axis=0), E_t.sum(axis=0)
-    live = St.sum(axis=0) > 0                                        # tau steps before freeze-out
+    win = np.abs(eta) < eta_window
+    live = S0t.sum(axis=0) > 0                                       # tau steps before freeze-out
     with np.errstate(invalid='ignore', divide='ignore'):
-        S_ratio_tau = np.where(live, Sp.sum(axis=0) / St.sum(axis=0), np.nan)
-        E_ratio_tau = np.where(live, Ep.sum(axis=0) / Et.sum(axis=0), np.nan)
+        S0_ratio_tau = np.where(live, S0p.sum(axis=0) / S0t.sum(axis=0), np.nan)
+        S_ratio_tau = np.where(live, Sp[win].sum(axis=0) / St[win].sum(axis=0), np.nan)
+        E_ratio_tau = np.where(live, Ep[win].sum(axis=0) / Et[win].sum(axis=0), np.nan)
+        # the forward region separately: ill-conditioned u^tau there, but this is where
+        # the eta wrap acts, so it is reported, not dropped
+        fwd = ~win
+        S_ratio_fwd_tau = (np.where(live, Sp[fwd].sum(axis=0) / St[fwd].sum(axis=0), np.nan)
+                           if fwd.any() else np.full(ntau, np.nan))
+        S0_ratio_fwd_tau = (np.where(live, S0p[fwd].sum(axis=0) / S0t[fwd].sum(axis=0), np.nan)
+                            if fwd.any() else np.full(ntau, np.nan))
         S_ratio_eta_tau = np.where(St > 0, Sp / St, np.nan)
         fo_ratio = np.where(fo_t > 0, fo_p / fo_t, np.nan)
 
@@ -129,7 +162,9 @@ def field_diagnostics(pred, true, eta, tau, *, weight_threshold=0.3, e_fo=0.18,
         'vz_bias': vz_bias, 'vz_bias_odd': vz_odd, 'vz_bias_even': vz_even,
         'S_pred_eta_tau': Sp, 'S_true_eta_tau': St,
         'E_pred_eta_tau': Ep, 'E_true_eta_tau': Et,
-        'S_ratio_tau': S_ratio_tau, 'E_ratio_tau': E_ratio_tau,
+        'S0_pred_eta_tau': S0p, 'S0_true_eta_tau': S0t,
+        'S0_ratio_tau': S0_ratio_tau, 'S_ratio_tau': S_ratio_tau, 'E_ratio_tau': E_ratio_tau,
+        'S_ratio_forward_tau': S_ratio_fwd_tau, 'S0_ratio_forward_tau': S0_ratio_fwd_tau,
         'S_ratio_eta_tau': S_ratio_eta_tau,
         'fo_cells_pred': fo_p, 'fo_cells_true': fo_t, 'fo_ratio_tau': fo_ratio,
         'power_k': k_centers,
@@ -146,22 +181,28 @@ def field_diagnostics(pred, true, eta, tau, *, weight_threshold=0.3, e_fo=0.18,
     hi = slice(2 * n_kbins // 3, n_kbins)
     summary = {
         'n_events': int(N),
-        'weight_threshold': weight_threshold, 'e_fo': e_fo,
+        'weight_threshold': weight_threshold, 'e_fo': e_fo, 'eta_window': eta_window,
         'eta_symmetric': bool(symmetric),
         'vz_bias_rms': _rms(vz_bias),
         'vz_bias_odd_rms': _rms(vz_odd),
         'vz_bias_even_rms': _rms(vz_even),
         'vz_bias_odd_rms_first3': _rms(vz_odd[:, :3]),
-        'S_ratio_first3': float(np.nanmean(S_ratio_tau[first])) if first else float('nan'),
-        'S_ratio_mean': float(np.nanmean(S_ratio_tau)),
+        'S0_ratio_first3': (_nanmean(S0_ratio_tau[first])) if first else float('nan'),
+        'S0_ratio_mean': (_nanmean(S0_ratio_tau)),
+        'S_ratio_first3': (_nanmean(S_ratio_tau[first])) if first else float('nan'),
+        'S_ratio_mean': (_nanmean(S_ratio_tau)),
         'S_ratio_max_dev': float(np.nanmax(np.abs(S_ratio_tau - 1))),
-        'E_ratio_first3': float(np.nanmean(E_ratio_tau[first])) if first else float('nan'),
-        'E_ratio_mean': float(np.nanmean(E_ratio_tau)),
-        'S_ratio_midrap_first3': float(np.nanmean(
+        'E_ratio_first3': (_nanmean(E_ratio_tau[first])) if first else float('nan'),
+        'E_ratio_mean': (_nanmean(E_ratio_tau)),
+        'S_ratio_forward_first3': ((_nanmean(S_ratio_fwd_tau[first]))
+                                   if first else float('nan')),
+        'S_ratio_forward_mean': (_nanmean(S_ratio_fwd_tau)),
+        'S0_ratio_forward_mean': (_nanmean(S0_ratio_fwd_tau)),
+        'S_ratio_midrap_first3': (_nanmean(
             S_ratio_eta_tau[np.abs(eta) < 1.0][:, first])) if first else float('nan'),
-        'fo_ratio_first3': float(np.nanmean(fo_ratio[first])) if first else float('nan'),
-        'fo_ratio_mean': float(np.nanmean(fo_ratio)),
-        'power_ratio_high_k': {int(i): float(np.nanmean(power[i][hi])) for i in sorted(power)},
+        'fo_ratio_first3': (_nanmean(fo_ratio[first])) if first else float('nan'),
+        'fo_ratio_mean': (_nanmean(fo_ratio)),
+        'power_ratio_high_k': {int(i): (_nanmean(power[i][hi])) for i in sorted(power)},
         'live_tau_steps': int(live.sum()),
     }
     return arrays, summary
@@ -190,8 +231,9 @@ def save_field_diagnostics(arrays, summary, out_dir, *, title='', figures=True):
     ax[0, 1].set_title('vz bias, even part (e-weighted)')
     for a in ax[0]:
         a.axhline(0, color='k', lw=0.5); a.set_xlabel('eta_s'); a.legend(fontsize=8)
-    ax[1, 0].plot(tau, arrays['S_ratio_tau'], label='dS/deta (s u^tau tau)')
-    ax[1, 0].plot(tau, arrays['E_ratio_tau'], label='dE/deta (T^tautau tau)')
+    ax[1, 0].plot(tau, arrays['S0_ratio_tau'], label='e^(3/4) tau, all eta')
+    ax[1, 0].plot(tau, arrays['S_ratio_tau'], label='s u^tau tau, |eta| window')
+    ax[1, 0].plot(tau, arrays['E_ratio_tau'], label='T^tautau tau, |eta| window')
     ax[1, 0].plot(tau, arrays['fo_ratio_tau'], label='cells above e_fo', ls=':')
     ax[1, 0].axhline(1, color='k', lw=0.5)
     ax[1, 0].set_xscale('log'); ax[1, 0].set_xlabel('tau (fm)')
