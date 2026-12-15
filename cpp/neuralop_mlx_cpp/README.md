@@ -98,7 +98,7 @@ its training YAML as it is.
 |---|---|
 | `--cpu`, `--matmul` | the reshape + batched-matmul contraction instead of the Metal kernel; it still runs on MLX's default device (the GPU on a Mac), not on the CPU |
 | `--seed N` | seed of the random input (default 0) |
-| `--input FILE` | the input from `FILE.safetensors` (key `x`, `(B, C, d0, …)`); batch and grid then come from the file |
+| `--input FILE` | the input from `FILE.safetensors` (key `x`, `(B, C, d0, …)`); batch and grid then come from the file, and size arguments after the config are ignored with a warning |
 | `--output FILE` | write the input and the output (`x`, `y`) to `FILE.safetensors` |
 
 ### 5. Check it against PyTorch

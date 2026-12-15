@@ -45,6 +45,10 @@ int main(int argc, char* argv[]) {
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     const bool has_value = i + 1 < argc;
+    if ((a == "--seed" || a == "--input" || a == "--output") && !has_value) {
+      std::cerr << "Error: " << a << " needs a value\n";
+      return 1;
+    }
     if (a == "--cpu" || a == "--matmul") force_cpu = true;
     else if (a == "--seed" && has_value) seed = std::strtoull(argv[++i], nullptr, 10);
     else if (a == "--input" && has_value) input_path = argv[++i];
@@ -89,6 +93,9 @@ int main(int argc, char* argv[]) {
     }
     batch = file_input->shape(0);
     for (int i = 2; i < file_input->ndim(); ++i) spatial.push_back(file_input->shape(i));
+    if (pos_args.size() > 2)
+      std::cerr << "Warning: with --input the batch and grid come from " << input_path
+                << "; the " << pos_args.size() - 2 << " size argument(s) after the config are ignored\n";
   } else {
     batch = std::atoi(pos_args[2]);
     for (size_t i = 3; i < pos_args.size(); ++i) spatial.push_back(std::atoi(pos_args[i]));

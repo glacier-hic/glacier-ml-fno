@@ -101,13 +101,16 @@ The arguments are the weights, the config (`.json` or the training `.yaml`), the
 and the grid, one number per axis of `n_modes` (x, y, η, τ for a 4D model). `fno_infer` is a
 demo and a benchmark: it builds a random input of that shape (`--seed N`, default 0), runs a
 warm-up pass that compiles the Metal kernels, then times the forward pass. `--input FILE`
-takes the input from a safetensors file (key `x`; batch and grid then come from it), and
+takes the input from a safetensors file (key `x`; batch and grid then come from it, and size
+arguments after the config are ignored with a warning), and
 `--output FILE` writes the input and the output (`x`, `y`). `--cpu` switches to the matmul
 contraction at run time, so the two can be compared without rebuilding; it still runs on the
 GPU.
 
-The custom kernel gains most at `hidden_channels` ≥ 64. At `hidden_channels = 16` both paths
-are limited by memory bandwidth and perform alike.
+Measured on a Mac at `hidden_channels = 16` (a 4D FNO with 8 modes per axis on a
+32 × 32 × 16 × 40 grid): both contractions take about 56 ms, Python MLX about 42 ms with the
+same weights. The C++ library is not faster yet at this size; a gain of the custom kernel at
+`hidden_channels` ≥ 64 is expected but not measured.
 
 ## Use it from C++
 

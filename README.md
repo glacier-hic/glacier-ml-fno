@@ -324,13 +324,11 @@ training YAML or the exported JSON.
 **Quick start:**
 
 ```bash
-cd cpp/neuralop_mlx_cpp && mkdir -p build && cd build
-cmake -DMLX_DIR=$(python -c "
-import importlib.util, os
-sp = importlib.util.find_spec('mlx')
-print(os.path.join(list(sp.submodule_search_locations)[0],'share','cmake','MLX'))
-") ..
-make -j$(sysctl -n hw.ncpu)
+# from the repository root, in the environment with mlx (as cpp/neuralop_mlx_cpp/README.md)
+cmake -DMLX_DIR=$(python -c "import importlib.util, os; sp=importlib.util.find_spec('mlx'); print(os.path.join(list(sp.submodule_search_locations)[0],'share','cmake','MLX'))") \
+      -DCMAKE_BUILD_TYPE=Release -S cpp/neuralop_mlx_cpp -B cpp/neuralop_mlx_cpp/build
+cmake --build cpp/neuralop_mlx_cpp/build --target fno_infer -j
+cd cpp/neuralop_mlx_cpp/build
 
 # Run inference (Metal kernel, default) on a seeded random input: batch 1, grid 64x64x32x64
 ./fno_infer ../../../best_model_cpp.safetensors ../../../best_model_cpp.json 1 64 64 32 64
@@ -357,18 +355,9 @@ tests/test_export_cpp.py`.
 - CMake auto-detects Metal toolchain availability; falls back to matmul path if absent
 
 > **Note:** The custom Metal kernel and the MLX matmul path both execute on the Apple GPU.
-> The speedup from the custom kernel is most visible at `hidden_channels ≥ 64`;
-> at `hidden_channels=16` both paths are memory-bandwidth bound and perform similarly.
-
-```python
-from neuralop.models import FNO
-from neuralop import Trainer, LpLoss, H1Loss
-from neuralop.training import AdamW
-from neuralop.layers.embeddings import GridEmbeddingND
-
-model = FNO(n_modes=(32, 32, 16, 16), hidden_channels=16,
-            in_channels=4, out_channels=4)
-```
+> At `hidden_channels=16` (a 4D FNO, n_modes 8, grid 32×32×16×40) both take about 56 ms on a
+> Mac, where Python MLX takes about 42 ms with the same weights: the C++ library is not faster
+> yet. A gain of the custom kernel at `hidden_channels ≥ 64` is expected but not measured.
 
 ## Tests
 
@@ -376,13 +365,16 @@ model = FNO(n_modes=(32, 32, 16, 16), hidden_channels=16,
 python -m pytest -q          # from the repository root
 ```
 
-On the GB10: 451 passed, 45 skipped (the MLX tests, without mlx), 1 expected failure (the
+On the GB10: 461 passed, 48 skipped (the MLX tests, without mlx), 1 expected failure (the
 four-momentum conservation of the `fast_data` deposit in the Bjorken-flow frame, an open
 problem; see `tests/test_fast_data_deposit.py`). `tests/_reference_reader.py` is the retired
 legacy reader, kept as the independent reference the reader tests compare against. Some tests use the
 FNO4d sample files in `data/` or the GLACIER test production
 (`osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro`, downloaded to
 `~/prod/glacierfno_test/AuAu_0_10_hydro`) and skip without them.
+With MLX (on a Mac, or the `mlx[cpu]` wheel on Linux) and a built C++ library
+(`NEURALOP_CPP_BIN=cpp/neuralop_mlx_cpp/build/fno_infer`): 688 passed, 2 skipped on the GB10;
+669 passed, 17 skipped on a Mac.
 
 ## Porting status (PyTorch → MLX)
 
