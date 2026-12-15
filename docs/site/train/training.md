@@ -164,12 +164,18 @@ What it keeps from the original run:
   as well, since the model has seen them.
 - **The τ/η grid** of embedding models, checked against `embedding_grid.json`
   (`verify_embedding_grid`).
-- **Optimizer, scheduler and epoch** from `last_model.pt`. If the run is already at
+- **Optimizer, scheduler and epoch** from `last_model.pt`, or with `checkpoint_type: periodic`
+  from `checkpoint_<N>/`: the weights (`best_model_state_dict.pt`, or `model_state_dict.pt`
+  without `save_best`), `optimizer.pt` and `scheduler.pt`. A missing optimizer or scheduler file
+  is reported and that part restarts from the config. If the run is already at
   `total_epochs`, it says so and stops.
 
-!!! warning "Periodic checkpoints"
-    For `checkpoint_type: periodic`, `resume.py` looks in `checkpoint_<N>/` for
-    `last_model.pt` or `best_model.safetensors`, and with the latter restarts the optimizer from
-    the configured `lr`. The PyTorch trainer's periodic directories hold
-    `best_model_state_dict.pt` (neuraloperator's save), which this branch does not read as the
-    code stands; `checkpoint_type: last` is the tested way to resume.
+`checkpoint_<N>/` is written at the start of epoch N and holds the state after epochs
+0 … N−1, so a periodic resume continues at epoch N:
+
+```yaml
+# config_resume.yaml
+checkpoint_type: periodic
+checkpoint_epoch: 2        # checkpoint_2/: trained epochs 0 and 1; resumes at epoch 2
+total_epochs: 30
+```

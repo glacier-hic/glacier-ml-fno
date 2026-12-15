@@ -78,7 +78,7 @@ eval-selected checkpoint), which differ only in `normalization.name`
 The relative error (nRMSE) favours `etau75_3d` at every mask threshold, by 1.1 to 2.4 times;
 the absolute RMSE, dominated by the high-amplitude early cells that the normalization
 de-emphasises, is 5% worse. Per field, the relative error improves for all four channels and
-$v_x$ most (2.44 to 0.84), while the absolute RMSE of the fourth channel (labelled vη by the metric code; see
+$v_x$ most (2.44 to 0.84), while the absolute RMSE of $v_z$ (labelled vη in these runs; see
 [Evaluation and metrics](../train/evaluation.md#the-outputs)) is 10% worse. Normalization is a
 trade, and a claim about it must say which metric and which threshold it uses
 ([Evaluation and metrics](../train/evaluation.md)).

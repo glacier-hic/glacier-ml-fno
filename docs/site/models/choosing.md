@@ -34,9 +34,9 @@ Combinations that are refused at config load, before any data is read:
   `loss_positions: all`): the joint FFT over $\tau$ can read the target from the input;
 - any causal model with a window of 1 (`pair`): the causal convolution would see only padding.
 
-Whatever the model, set `eta_max` and `tau_max` so the embedding covers the grid: `eta_max`
-above the largest $\lvert\eta_s\rvert$ (4.84 on GLACIER's Au+Au test production), $\tau < 2\,$`tau_max`
-([τ/η embedding](tau-eta.md#the-construction)).
+For the embedding models the embedding must cover the grid: `workflow_torch` takes a missing
+`eta_max` from the η grid's outer edge (5.0 on GLACIER's Au+Au test production) and warns when
+the τ span reaches 2 `tau_max` ([τ/η embedding](tau-eta.md#the-construction)).
 
 ## What has been measured
 

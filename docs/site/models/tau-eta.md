@@ -54,13 +54,21 @@ rapidity. The embedding enters twice
 The extra weights are $4\,C\,n_{\text{layers}}$ for the biases plus the four extra input
 channels of the lifting: 384 parameters at $C = 16$ and four layers.
 
-!!! warning "Choose `eta_max` and `tau_max` for your grid"
+!!! warning "`eta_max` and `tau_max` must cover the grid"
     The pair $(\sin, \cos)$ of $\pi\eta_s/\eta_{\max}$ is periodic in $\eta_s$ with period
-    $2\eta_{\max}$, so two rapidities $2\eta_{\max}$ apart get the same embedding. It is
-    one-to-one on the grid only if $\eta_{\max}$ exceeds the largest $\lvert\eta_s\rvert$. The
-    default `eta_max: 4.0` does not cover GLACIER's Au+Au test production, which reaches
-    $\lvert\eta_s\rvert = 4.84$; use, for example, `eta_max: 5.0` there. For $\tau$ the
-    condition is $\tau < 2\tau_{\max}$, which the default 12.4 fm/c meets for $\tau \le 11.6$ fm/c.
+    $2\eta_{\max}$, so two rapidities $2\eta_{\max}$ apart get the same embedding. It tells the
+    grid's cells apart only if the grid spans less than $2\eta_{\max}$. The constructors'
+    default `eta_max=4.0` does not cover GLACIER's Au+Au test production, which reaches
+    $\lvert\eta_s\rvert = 4.84$: $\eta_s = -4.84$ would be embedded as $+3.16$.
+
+    `workflow_torch` therefore takes `eta_max` from the grid when the config leaves it out:
+    the outer edge of the η grid the model sees, after any crop and downsampling, rounded up
+    to 0.01 (5.0 for the test production). Resume and evaluation take the value recorded in
+    `embedding_grid.json`, so they keep what the model was trained with. `tau_max` comes from
+    the config, else the recorded value, else 12.4 fm/c; it is not taken from the grid, since in
+    windowed modes the model sees a window, not the trajectory. Both scripts warn when a span
+    reaches $2x_{\max}$. A model built in your own code gets no such help: pass `eta_max`
+    yourself, as in the example below.
 
 ## The grid the model is asked about
 

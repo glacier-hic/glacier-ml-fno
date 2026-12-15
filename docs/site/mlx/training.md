@@ -49,10 +49,26 @@ remote and output keys are those of `workflow_torch/config.yaml`.
 - `model_type` other than `fno`, and any windowing other than `trajectory`: the script stops
   with a message.
 - No resume and no evaluation script yet.
-- The learning rate stays constant. The script hands `mlx.optimizers.cosine_decay(lr, 30)`
-  to the `Trainer` as `scheduler`, but the MLX `Trainer` accepts a scheduler and never steps
-  it ([Porting status](porting.md#known-gaps)). The PyTorch workflow runs
-  `CosineAnnealingLR(T_max=30)`, so the two do not train alike at the same config.
+
+## The learning rate
+
+The script uses `neuralop_mlx.training.cosine_annealing(lr, 30)`, the same per-epoch curve as
+the PyTorch workflow's `CosineAnnealingLR(T_max=30)`: the `Trainer` sets the rate at the start of
+every epoch and logs it (`lr=`). MLX's own `mlx.optimizers.cosine_decay` counts optimizer
+updates, not epochs: handed to the optimizer with `decay_steps=30`, it reaches zero after 30
+batches, at 10 batches per epoch within the fourth epoch.
+
+```python
+from neuralop_mlx.training import Trainer, cosine_annealing
+
+trainer.train(train_loader, test_loaders, optimizer,
+              scheduler=cosine_annealing(1e-3, T_max=30))   # lr(epoch), stepped per epoch
+```
+
+`scheduler` takes a callable `lr(epoch)` or an object with `.step()`, which is called after each
+epoch. `train(start_epoch=N)` continues the curve at epoch N. A callable together with an
+optimizer that already holds an MLX schedule is refused, since the two would fight over the
+rate.
 
 ## How the batches reach MLX
 

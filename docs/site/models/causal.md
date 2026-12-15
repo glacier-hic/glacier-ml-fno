@@ -85,7 +85,7 @@ reproduce, at step $k$, the computation training did at position $k$.
 | `t_kernel_size` | 2 | $K$; larger kernels add taps per layer and parameters |
 | `dilation_schedule` | `"double"` | `"double"` for a receptive field growing as $2^L$; `"constant"` for $L(K-1)+1$ steps, a strictly local model |
 | `factorization`, `rank` | `"tucker"`, 0.05 | passed to `SpectralConv` |
-| `tau_max`, `eta_max` | 12.4, 4.0 | `CausalFNO4DTauEta` only: embedding scales, which must cover the grid ([the warning on the τ/η page](tau-eta.md#the-construction)) |
+| `tau_max`, `eta_max` | 12.4, 4.0 | `CausalFNO4DTauEta` only: embedding scales, which must cover the grid; `workflow_torch` sets a missing `eta_max` from the grid ([τ/η page](tau-eta.md#the-construction)) |
 | `tau_min`, `dtau`, `eta_min`, `deta` | none | `CausalFNO4DTauEta` only: the physical grid; set by `workflow_torch` from the data |
 
 At `hidden_channels: 16`, `n_modes_spatial=(32, 32, 16)` and 7 layers, `CausalFNO4D` has
@@ -119,7 +119,7 @@ causal_fno4d:                      # extra constructor arguments
   factorization: tucker
   rank: 0.05
   tau_max: 12.4                    # causal_fno4d_tau_eta only
-  eta_max: 5.0                     # covers |eta_s| <= 4.84 of the test production
+  # eta_max: left out, the eta grid's outer edge (5.0 here)
 ```
 
 ```bash

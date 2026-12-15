@@ -86,15 +86,15 @@ ModelEval: active_mask set — 11.5% of cells are active
 === Metric summary (mean over C, η, τ) — active_threshold=0.3, active_frac=0.1147 ===
 ...
 === Per-field (mean over η, τ; MaxError is a max) ===
-  metric                 ε            vx            vy            vη
+  metric                 ε            vx            vy            vz
 ...
 ```
 
-!!! note "The channel labelled vη is $v_z$"
-    `evaluate.py` and `ModelEval` name the four channels `ε, vx, vy, vη`, in the console, in
-    `per_field` of `metrics_eval.json` and in the figures. The fourth channel of GLACIER's files
-    is the Cartesian lab-frame $v_z$, not $v_\eta$ (`feature_names` = `energy_density, vx, vy, vz`
-    and the `velocity_convention` attribute of the files); the label is a mislabel in the code.
+!!! note "The fourth channel is $v_z$"
+    `evaluate.py` and `ModelEval` name the four channels `ε, vx, vy, vz`, in the console, in
+    `per_field` of `metrics_eval.json` and in the figures: the Cartesian lab-frame velocity
+    (`feature_names` = `energy_density, vx, vy, vz` and the `velocity_convention` attribute of
+    the files), not $v_\eta$. Runs evaluated before 2026-12-15 label it `vη`.
 
 | file | content |
 |---|---|

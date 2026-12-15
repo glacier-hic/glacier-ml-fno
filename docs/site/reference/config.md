@@ -98,7 +98,7 @@ The combination with `model_type` is checked before any data is read
 | `windowing.window` | `null` | W, for `mode: window` only (1 ≤ W ≤ T−1) |
 | `windowing.start` | `zero` | `zero` or `random` (Tier 1: one start per batch) |
 | `windowing.loss_positions` | `all` | `all` (every position is a training signal) or `last` (the last only; exempt from the leakage check) |
-| `windowing.per_sample_start` | `false` | `true` (Tier 2): every sample its own start, the data set becomes (event, start); needs `start: random`; refused for `trajectory` and `autoregressive` |
+| `windowing.per_sample_start` | `false` | `true` (Tier 2): every sample its own start, the data set becomes (event, start); no `start` key needed; refused for `trajectory` and `autoregressive` |
 | `windowing.skip_freezeout` | `true` | with `per_sample_start`: drop windows whose target is freeze-out padding |
 
 A mode other than `trajectory` with `loss_positions: all` needs a τ-safe `model_type`
@@ -116,7 +116,7 @@ the target from its input. A causal model at a window of 1 (`pair`) is refused t
 | `loglo_tau_eta` | *commented* | `{}` | keyword arguments of `LogLoTauEta`, below |
 
 `causal_fno4d:` (the config's commented example sets `n_layers: 7`, `tau_max: 12.4`,
-`eta_max: 4.0`); the defaults are the constructor's:
+`eta_max: 5.0`); the defaults are the constructor's, except `eta_max`:
 
 | key | if missing | meaning |
 |---|---|---|
@@ -125,11 +125,11 @@ the target from its input. A causal model at a window of 1 (`pair`) is refused t
 | `dilation_schedule` | `double` | `double` or `constant` |
 | `factorization` | `tucker` | factorization of the spectral weights |
 | `rank` | `0.05` | factorization rank |
-| `tau_max`, `eta_max` | `12.4`, `4.0` | scales of the sinusoidal τ/η embedding; `causal_fno4d_tau_eta` only |
+| `tau_max`, `eta_max` | `12.4`, the grid | scales of the sinusoidal τ/η embedding; `causal_fno4d_tau_eta` only. A missing `eta_max` is the value in `embedding_grid.json` (resume, evaluation), else the η grid's outer edge; a missing `tau_max` the recorded value, else 12.4. A warning if a span reaches 2 × the scale |
 
 `loglo_tau_eta:` (the config's commented example sets `patch_size`, `n_layers`, `causal`,
 `tau_max`, `eta_max`, `hfp_noise_alpha`, `use_checkpoint`, `n_modes_spatial`); the defaults
-are the constructor's:
+are the constructor's, except `eta_max`:
 
 | key | if missing | meaning |
 |---|---|---|
@@ -139,7 +139,7 @@ are the constructor's:
 | `n_layers` | `7` | depth |
 | `causal` | `false` | `true` adds the dilated causal τ convolution; refused at a window of 1 |
 | `t_kernel_size`, `dilation_schedule` | `2`, `double` | of that convolution |
-| `tau_max`, `eta_max` | `12.4`, `4.0` | embedding scales |
+| `tau_max`, `eta_max` | `12.4`, the grid | embedding scales, as for `causal_fno4d` |
 | `hfp_noise_alpha` | `0.025` | high-frequency-adaptive input noise during training; 0 = off |
 | `hfp_pool` | `4` | pooling kernel and stride of the high-frequency extractor |
 | `use_local_branch`, `use_hfp_branch` | `true`, `true` | switch the two LOGLO branches (the 2 × 2 of the LOGLO plan) |
@@ -260,7 +260,7 @@ script uses if a key is missing.
 | `batch_size` | `2` | *required* | training batch size |
 | `test_batch_sizes` | `[2]` | `[10]` | validation batch size(s) |
 | `train_ratio` | `0.8` | `0.8` | training fraction |
-| `lr` | `0.001` | *required* | AdamW learning rate, constant (the MLX `Trainer` does not step the scheduler) |
+| `lr` | `0.001` | *required* | AdamW learning rate at epoch 0; cosine annealing per epoch with `T_max` 30, as in `workflow_torch` |
 | `weight_decay` | `0.0001` | `1e-4` | AdamW weight decay |
 | `eval_interval` | `1` | `2` | validate every N epochs |
 | `checkpoint_freq`, `min_save_epoch` |  | none, none | as above |

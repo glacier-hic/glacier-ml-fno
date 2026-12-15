@@ -83,7 +83,9 @@ for re-gridding to a non-integer factor, not for plain coarsening.
 
 **On the fly, in the DataLoader:** a `downsample:` block in the training config wraps the source
 in a `DownsampledArrayView`, which coarsens each event on read, before the `xyslice`, `etaslice`
-and `tauslice` crops; the grid the normalizer is built on follows automatically.
+and `tauslice` crops. The grid the normalizer, the τ/η embedding and the collate see follows
+automatically: coarsened first, then cropped, with each origin moved to the first cell kept
+(`glacierfno.downsample.effective_grid_params`).
 
 ```yaml
 downsample:

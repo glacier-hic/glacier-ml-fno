@@ -75,9 +75,8 @@ rollout with `teacher_forced` on the same events; the difference is the exposure
 
 ## glacierfno.model_eval
 
-The data's four channels are (e, vx, vy, vz), Cartesian lab-frame three-velocities.
-`ModelEval`'s default `channel_names` label the fourth channel `vη`; pass
-`channel_names=["e", "vx", "vy", "vz"]` for correct plot labels. The module's own
+The data's four channels are (e, vx, vy, vz), Cartesian lab-frame three-velocities, and
+`ModelEval`'s default `channel_names` are `ε, vx, vy, vz`. The module's own
 description of its metrics is in
 [`model_eval.py`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/python/glacierfno/model_eval.py)
 and [`docs/README_eval_metric.md`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/docs/README_eval_metric.md).

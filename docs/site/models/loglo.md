@@ -100,7 +100,7 @@ config load: the convolution would see only padding.
 | `hfp_noise_alpha` | 0.025 | input noise scaled by the high-frequency statistics, in training only; 0 disables it |
 | `use_checkpoint` | `false` | gradient checkpointing per layer: recompute instead of storing activations |
 | `factorization`, `rank` | `tucker`, 0.05 | passed to `SpectralConv` |
-| `tau_max`, `eta_max` | 12.4, 4.0 | embedding scales; must cover the grid ([τ/η page](tau-eta.md#the-construction)) |
+| `tau_max`, `eta_max` | 12.4, 4.0 | embedding scales; must cover the grid; `workflow_torch` sets a missing `eta_max` from the grid ([τ/η page](tau-eta.md#the-construction)) |
 | `use_delta_tau` | `false` | two more channels with the local $\Delta\tau$; inert on a uniform grid |
 | `local_branch` | `spectral` | `cno` is reserved for an alias-free local branch and raises `NotImplementedError` |
 
@@ -129,7 +129,7 @@ loglo_tau_eta:
   n_layers: 7
   causal: false
   tau_max: 12.4
-  eta_max: 5.0                     # covers |eta_s| <= 4.84 of the test production
+  # eta_max: left out, the eta grid's outer edge (5.0 here)
   use_checkpoint: false
 # one-step training on every (event, tau) pair:
 windowing:

@@ -61,9 +61,11 @@ conservation.
   ~300 MB of AdamW state). Scale `hidden_channels` or `n_modes_spatial` down for MLX training.
   A fresh MLX 4D model is therefore not comparable with a fresh PyTorch one; compare from
   transferred weights.
-- **The LR scheduler is not stepped.** `Trainer.train(scheduler=...)` accepts it and never
-  calls it. MLX's way is a schedule as the optimizer's learning rate
-  (`mlx.optimizers.cosine_decay`); the plan is to build that in the workflow.
+- **The LR schedule is per epoch.** `Trainer.train(scheduler=...)` takes a callable
+  `lr(epoch)`, such as `neuralop_mlx.training.cosine_annealing(lr, T_max)` (PyTorch's
+  `CosineAnnealingLR`), or an object with `.step()`. An MLX schedule set as the optimizer's
+  learning rate (`mlx.optimizers.cosine_decay`) counts batches instead
+  ([MLX training](training.md#the-learning-rate)).
 - **No float16.** `Trainer(mixed_precision=True)` does nothing: MLX's float16 has no complex
   type, so the spectral contraction stays float32.
 - **No wandb, no distributed training.** Both flags print a warning and are ignored.

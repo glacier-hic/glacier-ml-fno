@@ -17,7 +17,7 @@ removed in the move is there.
 | 2026-10 – 11 | Codeberg | shared-background pair files, training on `arr`, `arr_bg` or both legs (#28); the `fast_data` liquefier in the Bjorken frame (#29, #30) |
 | 2026-11-07 | Codeberg and the private GitHub repository `FNO4dDev` | the last FNO4d commit, tagged `fno4d-final` |
 | 2026-12-14 | GitHub, `glacier-hic/glacier-ml-fno` | the private repository transferred to glacier-hic; cleanup, the `glacierfno` package, the reader on `pyglacier.evolution_layout`; public |
-| 2026-12-15 | | training on the full grid by default (below) |
+| 2026-12-15 | | training on the full grid by default; fixes found while writing this site (below) |
 
 ## What changed in the move
 
@@ -59,6 +59,18 @@ In the order of the commits on `main` after `fno4d-final`:
     at 0), so the configs and the scripts' defaults dropped the last x, y and η bin. GLACIER's
     files are 64 × 64 × 32, and the same crop cut them to 63 × 63 × 31. Now `xyslice`,
     `etaslice` and `tauslice` default to the full axis; `[null, -1]` is for odd grids.
+14. **Fixes found while writing this site.**
+    - `export_weights.py` passed `load_from_torch`'s arguments in the wrong order;
+      `load_from_torch` now also takes a loaded state dict or checkpoint dict.
+    - The MLX `Trainer` never stepped its scheduler, so MLX training ran at a constant rate;
+      it now steps a per-epoch schedule (`cosine_annealing`, as PyTorch's `CosineAnnealingLR`).
+    - The fourth channel is labelled `vz`, not `vη`, in `ModelEval` and `evaluate.py`.
+    - `eta_max` defaults to the η grid's outer edge (the constructor's 4.0 wrapped the
+      embedding on GLACIER's and FNO4d's grids), and both scales warn when the grid outgrows them.
+    - A cropped grid (`xyslice`, `etaslice`, `tauslice`) carries its own origins and counts
+      into the normalizer, the embedding and the collate.
+    - A periodic checkpoint resumes with its optimizer and scheduler, at its own epoch (one
+      epoch was skipped before).
 
 The data path before and after, on the GB10 (40 events of GLACIER's Au+Au 0–10 % hydro test
 production, 64 × 64 × 32 × 112, batch 8 = 1.7 GiB, 2 workers; `tools/bench_reader.py`):

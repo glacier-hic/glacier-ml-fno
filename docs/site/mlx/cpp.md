@@ -71,10 +71,11 @@ hyper-parameters from the training YAML (a missing one takes the script's defaul
 loader splits its complex weights into real and imaginary parts itself. After the export,
 the `.safetensors` file runs anywhere `fno_infer` runs, without Python.
 
-!!! warning "Check the export before you rely on it"
-    No test covers `export_weights.py` or the C++ library. As the code reads now, the script
-    calls `load_from_torch(model, checkpoint)`, while the function's signature is
-    `load_from_torch(source, mlx_model)`.
+!!! note "What the tests cover"
+    `tests/test_weight_transfer.py` runs the script's two loaders (`--pt` and `--safetensors`)
+    and compares the MLX model's output with the PyTorch model's. The C++ library itself has no
+    test in the repository: compare `fno_infer`'s output with the Python model once on a new
+    build.
 
 ## Run
 

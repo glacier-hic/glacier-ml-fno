@@ -28,7 +28,8 @@ $$
 
 The table has the shape `(neta, ntau)` of the grid the model sees, after `xyslice`,
 `etaslice`, `tauslice` and any `downsample:` (`build_dataloaders` wraps the source in the
-downsampled view before it fits).
+downsampled view before it fits, and moves the grid's origins to the first cell the crops
+keep).
 
 ## The two transforms
 
