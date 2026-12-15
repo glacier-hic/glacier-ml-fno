@@ -105,7 +105,8 @@ tauslice: [null, null]    # full tau range
 #                  n_events windows and every sample in a batch shares a tau.
 #                  true (Tier 2) gives each sample its own start: the dataset
 #                  becomes (event, start), an epoch covers n_events * n_starts
-#                  windows, and a batch mixes tau.  Requires start: random, and
+#                  windows, and a batch mixes tau.  Leave `start` out (Tier 2
+#                  visits every start; setting `start` too is refused), and it
 #                  is rejected for trajectory/autoregressive, where there is
 #                  only one legal start.  It also defaults loader.locality_block
 #                  to n_starts so the dataset's event cache hits — measured 94.7%
@@ -132,11 +133,15 @@ tauslice: [null, null]    # full tau range
 #  mode: autoregressive
 #  loss_positions: all
 #
-# One-step (pair) training with full tau coverage:
+# One-step (pair) training with full tau coverage (Tier 2: every start, no `start`):
+#windowing:
+#  mode: pair
+#  per_sample_start: true
+#
+# One-step (pair) training, one random start per batch (Tier 1):
 #windowing:
 #  mode: pair
 #  start: random
-#  per_sample_start: true
 
 # See README_Iter_LogLo.md for how the training setups and the rollout fit
 # together, and which combinations are deployable.
@@ -157,8 +162,8 @@ n_modes: [32, 32, 16, 16] # [x, y, eta, tau] -- ONE key shared by every model_ty
                           # 3D operator, so do not drop the 4th if you may switch back.
 #causal_fno4d:            # extra kwargs for the causal variants
 #  n_layers: 7
-#  tau_max: 12.4          # causal_fno4d_tau_eta only
-#  eta_max: 4.0
+#  tau_max: 12.4          # causal_fno4d_tau_eta only; 2*tau_max must exceed the tau span
+#  eta_max: 5.0          # default: the eta grid's outer edge (2*eta_max must exceed its span)
 
 # LOGLO trunk: global (truncated modes) + local (ALL modes per spatial patch) +
 # high-frequency branches, applied per tau slice.  T is a pure batch axis, so it
@@ -184,8 +189,8 @@ n_modes: [32, 32, 16, 16] # [x, y, eta, tau] -- ONE key shared by every model_ty
 #                         # (~3.7k params at C=16); default off is the Markovian
 #                         # design decision, and the flag keeps the 2x2 of
 #                         # PLAN_next_steps.md §4 answerable rather than assumed
-#  tau_max: 12.4
-#  eta_max: 4.0
+#  tau_max: 12.4          # 2*tau_max must exceed the tau span the model sees
+#  eta_max: 5.0          # default: the eta grid's outer edge (2*eta_max must exceed its span)
 #  hfp_noise_alpha: 0.025
 #  use_checkpoint: false
 #  n_modes_spatial: [32, 32, 16]   # explicit override of the n_modes[:3] default

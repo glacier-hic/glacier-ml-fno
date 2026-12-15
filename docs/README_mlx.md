@@ -162,9 +162,9 @@ receive parameters at update time, not at construction.
 
 ```python
 from neuralop_mlx import Trainer
-import mlx.optimizers as optim_mlx
+from neuralop_mlx.training import cosine_annealing
 
-scheduler = optim_mlx.cosine_decay(lr, T_max=30)
+scheduler = cosine_annealing(lr, T_max=30)   # per epoch, as torch's CosineAnnealingLR
 
 trainer = Trainer(
     model         = model,
@@ -390,13 +390,19 @@ training with Tucker regularisation, the original PyTorch TFNO must be used.
 [mps-c64-2]: https://github.com/pytorch/pytorch/issues/119088
 [mps-einsum]: https://github.com/pytorch/pytorch/issues/143140
 
-### 2. LR scheduler is not called by the Trainer
+### 2. The learning-rate schedule is stepped per epoch
 
-The `scheduler` argument to `trainer.train()` is accepted but not stepped.
-The cosine decay schedule in `test_train_mlx.py` is wired up at optimizer
-construction time (`mlx.optimizers.cosine_decay`), which MLX handles
-internally. If you need explicit per-epoch stepping of a custom scheduler,
-call it yourself outside the Trainer.
+`trainer.train(scheduler=...)` takes a callable `epoch -> lr`, evaluated at the start of
+every epoch and written into `optimizer.learning_rate`, or an object with `.step()`, called
+after every epoch: the PyTorch Trainer's per-epoch `scheduler.step()`.
+`neuralop_mlx.training.cosine_annealing(lr, T_max)` equals PyTorch's
+`CosineAnnealingLR(optimizer, T_max)`, past `T_max` too. Until 2026-12 the scheduler was
+accepted and never used, so every MLX run trained at a constant learning rate.
+
+`mlx.optimizers.cosine_decay` and its relatives count optimizer *updates* (batches), not
+epochs: as `scheduler=` they would be read per epoch, and as the optimizer's
+`learning_rate=` they reach zero after that many batches (with 10 batches per epoch,
+`cosine_decay(lr, 30)` is 0 from the fourth epoch on). The Trainer refuses both at once.
 
 ### 3. No mixed-precision (float16) path
 
@@ -573,14 +579,16 @@ model.update(nested)
 mx.eval(model.parameters())
 ```
 
-`tau` and `eta` coordinate tensors are **not** stored in the checkpoint — only `_tau_max` / `_eta_max` are.  The physical grid parameters (`tau_min`, `dtau`, `eta_min`, `deta`) are not persisted automatically; `NormFn3d` is stateless and takes them as arguments on every call.  You must track them yourself (e.g. in your training YAML or read them from the data dict returned by `read_3d_data()`).  Two options:
+`tau` and `eta` coordinate tensors are **not** stored in the checkpoint — only `_tau_max` / `_eta_max` are.  The physical grid parameters (`tau_min`, `dtau`, `eta_min`, `deta`) are not persisted automatically; `NormFn3d` is stateless and takes them as arguments on every call.  You must track them yourself (e.g. in your training YAML or read them from the grid parameters `glacierfno.data.build_source` returns).  Two options:
 
-**Option A — pass `None` (uniform linspace fallback)**
+**Option A — the grid stored in the model**
 
-Falls back to `mx.linspace(0, tau_max, T)` and `mx.linspace(-eta_max, +eta_max, Z)`.  Correct only if the data covers those ranges uniformly:
+A model constructed with `tau_min`, `dtau`, `eta_min` and `deta` builds the physical grid
+itself when `tau` and `eta` are left out. Without those four, leaving them out raises
+`ValueError`: there is no linspace fallback.
 
 ```python
-pred = model(x)          # tau=None, eta=None → linspace defaults
+pred = model(x)          # tau=None, eta=None → the model's own tau_min/dtau, eta_min/deta
 mx.eval(pred)
 ```
 

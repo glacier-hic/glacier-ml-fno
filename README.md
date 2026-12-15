@@ -192,7 +192,7 @@ ev = ModelEval(
     true             = y_true_phys,
     tau_coords       = tau_out_coords,   # fm/c
     eta_coords       = eta_coords,
-    channel_names    = ['ε', 'vx', 'vy', 'vη'],
+    channel_names    = ['ε', 'vx', 'vy', 'vz'],
     active_threshold = 0.3,  # mask freeze-out cells (≈ T_c → ε_c ≈ 0.3 GeV/fm³)
 )
 
@@ -550,6 +550,7 @@ tools/
 tests/                      pytest suite
 docs/                       guides (README_*.md); notes/ plans and results; addition_drafts/
 data/                       local data (gitignored)
+AGENTS.md, CLAUDE.md        notes for AI coding assistants (CLAUDE.md imports AGENTS.md)
 ```
 
 The license is GPL-3.0-or-later ([LICENSE](LICENSE)); `external/neuraloperator-4d-2.0.0/` keeps
@@ -644,13 +645,15 @@ model.eval()
 
 `tau` and `eta` coordinate tensors are **not** stored in the model checkpoint — `_metadata` only holds the constructor kwargs (`tau_max`, `eta_max`).  The physical grid parameters (`tau_min`, `dtau`, `eta_min`, `deta`) are not persisted automatically; `NormFn3d` is stateless and takes them as arguments on every call.  You must track them yourself (e.g. in your training YAML or read them from the grid parameters `glacierfno.data.build_source` returns).  Two options at inference time:
 
-**Option A — pass `None` (uniform linspace fallback)**
+**Option A — the grid stored in the model**
 
-The model falls back to `torch.linspace(0, tau_max, T)` and `torch.linspace(-eta_max, +eta_max, Z)`.  Correct only if the data covers those ranges uniformly:
+A model constructed with `tau_min`, `dtau`, `eta_min` and `deta` builds the physical grid
+itself when `tau` and `eta` are left out (`make_tau_tensor` / `make_eta_tensor`). Without those
+four, leaving them out raises `ValueError`: there is no linspace fallback.
 
 ```python
 with torch.no_grad():
-    pred = model(x)          # tau=None, eta=None → linspace defaults
+    pred = model(x)          # tau=None, eta=None → the model's own tau_min/dtau, eta_min/deta
 ```
 
 **Option B — exact physical grid from your data / config**
@@ -1048,7 +1051,7 @@ than a grid pinned to one window width.
 ### In a simulation
 
 ```python
-from rollout import rollout_from_ic
+from glacierfno.rollout import rollout_from_ic
 
 pred = rollout_from_ic(model, ic, n_steps=37, normalizer=nz, device=dev,
                        tau_min=0.58, dtau=0.1)      # ic: (N, 4, X, Y, Z, 1)

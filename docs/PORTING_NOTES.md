@@ -60,7 +60,7 @@ factorized model is unavailable.
 | `H1Loss` for d>4 | `training/losses.py` | Current MLX H1Loss is capped at d=4 |
 | `wandb` logging | `training/trainer.py` | Not implemented |
 | Distributed training | `training/trainer.py` | Not implemented |
-| LR scheduler stepping | `training/trainer.py` | Scheduler accepted but not called per epoch |
+| LR scheduler stepping | `training/trainer.py` | Fixed (2026-12): stepped per epoch; `training.cosine_annealing` = torch's `CosineAnnealingLR` |
 | Data normalizers | `data/transforms/normalizers.py` | `UnitGaussianNormalizer` etc — straightforward port |
 
 ---

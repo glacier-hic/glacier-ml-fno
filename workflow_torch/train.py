@@ -74,7 +74,7 @@ from glacierfno.training_utils import (RunLog, patch_trainer_logging, patch_trai
                             LastPositionLoss,
                             save_last_checkpoint)
 from glacierfno.parse_training_log import TrainingHistory
-from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params
+from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params, effective_grid_params
 from glacierfno.data import build_source, build_dataloaders, validate_windowing, train_split
 from glacierfno.data.loader import safe_num_workers
 from glacierfno.data.fingerprint import record_training_data
@@ -255,7 +255,9 @@ record_training_data(model_dir, source_paths, n_total=n_total,
 # Effective grid for grid-aware models (Normalizer/loaders apply the same
 # downsample internally; mirror it here so the embedding uses the coarse grid).
 _dkw = parse_downsample_cfg(downsample_cfg)
-grid_params_eff = downsampled_grid_params(grid_params, **_dkw) if _dkw else grid_params
+# coarsened, then cropped: the slices move the origins to the first cell kept
+grid_params_eff = effective_grid_params(grid_params, source.shape, downsample_cfg=downsample_cfg,
+                                        xyslice=xyslice, etaslice=etaslice, tauslice=tauslice)
 
 # ---------------------------------------------------------------------------
 # device

@@ -7,7 +7,7 @@ Data convention
 ---------------
     pred, true : ndarray (N, C, nx, ny, neta, T)
     N     — test events
-    C     — channels  (0=ε, 1=vx, 2=vy, 3=vη)
+    C     — channels  (0=ε, 1=vx, 2=vy, 3=vz: Cartesian lab-frame velocities, the files' feature_names)
     nx,ny — transverse spatial grid
     neta  — pseudo-rapidity bins
     T     — output τ steps  (initial condition *not* included)
@@ -56,7 +56,7 @@ Known failure modes
              active_mask and sums only over active cells (same masking as
              nRMSE and vRMSE).
 
-3. cRMSE undefined for symmetric channels (vx, vy, vη)
+3. cRMSE undefined for symmetric channels (vx, vy, vz)
    Cause   : velocity fields are antisymmetric → their volume integral ≈ 0
              → denominator collapses to eps → cRMSE → 10¹³.
    Fix     : the denominator is now max(|signed_sum|, 0.01 * L1_sum).
@@ -136,7 +136,7 @@ class ModelEval:
         Ignored when backend='numpy'.
     """
 
-    _DEFAULT_CHANNELS = ['ε', 'vx', 'vy', 'vη']
+    _DEFAULT_CHANNELS = ['ε', 'vx', 'vy', 'vz']
 
     def __init__(
         self,

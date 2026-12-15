@@ -51,7 +51,7 @@ import yaml
 
 
 from glacierfno.data import build_source, train_split                           # noqa: E402
-from glacierfno.downsample import (DownsampledArrayView, downsampled_grid_params,  # noqa: E402
+from glacierfno.downsample import (DownsampledArrayView, downsampled_grid_params, effective_grid_params,  # noqa: E402
                         parse_downsample_cfg)
 from glacierfno.envelope_basis import project_log_ref                           # noqa: E402
 from glacierfno.norm_utils import Normalizer, accumulate_chunked                # noqa: E402
@@ -117,10 +117,11 @@ source, grid_params = build_source(source_paths, lazy=True, start_event=start_ev
                                    nevents=nevents_in, verbose=True,
                                    h5_key=h5_key, unique_bg=unique_bg,
                                    reader=reader, ntau=ntau)
+grid_params = effective_grid_params(grid_params, source.shape, downsample_cfg=downsample_cfg,
+                                    xyslice=xyslice, etaslice=etaslice, tauslice=tauslice)
 dkw = parse_downsample_cfg(downsample_cfg)
 if dkw:
     source = DownsampledArrayView(source, **dkw)
-    grid_params = downsampled_grid_params(grid_params, **dkw)
 
 n_total = len(source) if nevents_in is None or nevents_in <= 0 else min(nevents_in, len(source))
 n_train = train_split(source, n_total, train_ratio, group_split=group_split)

@@ -74,7 +74,7 @@ All metrics work on numpy arrays with this shared convention:
 pred, true : ndarray  shape (N, C, nx, ny, neta, T)
 
 N    — number of test events
-C    — field channels  (0=ε, 1=vx, 2=vy, 3=vη)
+C    — field channels  (0=ε, 1=vx, 2=vy, 3=vz: Cartesian lab-frame velocities)
 nx   — transverse x grid points
 ny   — transverse y grid points
 neta — pseudo-rapidity (η) bins
@@ -105,7 +105,7 @@ ev = ModelEval(
     true             = y_true_phys,
     tau_coords       = tau_out_coords,    # 1-D array, length T
     eta_coords       = eta_coords,        # 1-D array, length neta
-    channel_names    = ['ε', 'vx', 'vy', 'vη'],
+    channel_names    = ['ε', 'vx', 'vy', 'vz'],
     active_threshold = 0.3,               # mask freeze-out cells (see Section 4.1)
     backend          = 'numpy',           # 'numpy' (default) or 'torch' (GPU, see 3.1)
 )
@@ -283,7 +283,7 @@ cRMSE 1.17626e+13   ← unphysical
 ```
 
 **Root cause:** The classical cRMSE denominator is `|Q_true| + ε` where
-$Q = \sum_{x,y,\eta} f$.  For the velocity channels `vx`, `vy`, `vη` the spatial
+$Q = \sum_{x,y,\eta} f$.  For the velocity channels `vx`, `vy`, `vz` the spatial
 distribution is approximately antisymmetric by initial-state symmetry: positive
 velocity on one side and negative on the other cancel in the sum, so $Q_{\text{true}}
 \approx 0$.  The relative error formula then divides a small absolute error by an

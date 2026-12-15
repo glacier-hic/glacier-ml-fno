@@ -12,7 +12,7 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, Sampler
 
-from ..downsample import (parse_downsample_cfg, downsampled_grid_params,
+from ..downsample import (parse_downsample_cfg, downsampled_grid_params, effective_grid_params,
                         DownsampledArrayView)
 from ..norm_utils import build_normalizer
 
@@ -190,11 +190,14 @@ def build_dataloaders(source, *, n_total, train_ratio, xyslice, etaslice, tausli
     ``int(n_total * train_ratio)``.  The workflow scripts pass
     ``data.split.train_split(...)``, which keeps a shared background on one side.
     """
-    # 1) optional downsample wrap — auto-bind the coarse grid
+    # 1) optional downsample wrap; the grid of what the model sees: coarsened, then cropped
+    #    by the slices (origins moved to the first cell kept), for the normalizer's tau and
+    #    the collate's window tau labels
+    grid_params = effective_grid_params(grid_params, source.shape, downsample_cfg=downsample_cfg,
+                                        xyslice=xyslice, etaslice=etaslice, tauslice=tauslice)
     dkw = parse_downsample_cfg(downsample_cfg)
     if dkw:
         source      = DownsampledArrayView(source, **dkw)
-        grid_params = downsampled_grid_params(grid_params, **dkw)
 
     # 2) split (index remap; no array copies)
     if n_train is None:

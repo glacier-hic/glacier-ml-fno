@@ -159,6 +159,50 @@ class TestCheckpointTransfer:
         finally:
             os.unlink(path)
 
+    def test_dict_forms(self):
+        """What torch.load returns, passed directly: a state dict or a checkpoint dict."""
+        from neuralop_mlx.weight_transfer import load_from_torch
+        pt, x_np, pt_out = self._pt_and_input()
+        for src in (pt.state_dict(), {"epoch": 3, "model_state_dict": pt.state_dict()}):
+            mlx_m = _make_mlx((4, 4, 3, 3))
+            load_from_torch(src, mlx_m)
+            diff = np.max(np.abs(pt_out - _mlx_forward(mlx_m, x_np)))
+            assert diff < 1e-3, f"dict source max_diff={diff:.2e}"
+
+    def test_export_weights_loaders(self):
+        """cpp/neuralop_mlx_cpp/tools/export_weights.py's two loaders (they once passed
+        load_from_torch's arguments in the wrong order)."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "export_weights", os.path.join(os.path.dirname(__file__), "..", "cpp",
+                                           "neuralop_mlx_cpp", "tools", "export_weights.py"))
+        ew = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ew)
+        pt, x_np, pt_out = self._pt_and_input()
+        with tempfile.NamedTemporaryFile(suffix=".pt", delete=False) as f:
+            path = f.name
+        try:
+            torch.save({"model_state_dict": pt.state_dict()}, path)
+            mlx_m = _make_mlx((4, 4, 3, 3))
+            ew._load_from_pytorch_pt(mlx_m, path)
+            assert np.max(np.abs(pt_out - _mlx_forward(mlx_m, x_np))) < 1e-3
+        finally:
+            os.unlink(path)
+        try:
+            from safetensors.torch import save_file
+        except ImportError:
+            return
+        with tempfile.NamedTemporaryFile(suffix=".safetensors", delete=False) as f:
+            path = f.name
+        try:
+            save_file({k: v.contiguous() for k, v in pt.state_dict().items()
+                       if isinstance(v, torch.Tensor)}, path)
+            mlx_m = _make_mlx((4, 4, 3, 3))
+            ew._load_from_pytorch_safetensors(mlx_m, path)
+            assert np.max(np.abs(pt_out - _mlx_forward(mlx_m, x_np))) < 1e-3
+        finally:
+            os.unlink(path)
+
     def test_checkpoint_roundtrip_matches_live(self):
         """Loading from file must give same result as loading from live model."""
         from neuralop_mlx.weight_transfer import load_from_torch

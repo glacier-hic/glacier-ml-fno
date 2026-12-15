@@ -87,12 +87,12 @@ warnings.filterwarnings('ignore', category=UserWarning, module='neuralop')
 
 sys.path.insert(0, str(Path(__file__).parent))      # for the local _model helper
 from glacierfno.norm_utils import Normalizer
-from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params, DownsampledArrayView
+from glacierfno.downsample import parse_downsample_cfg, effective_grid_params, DownsampledArrayView
 from glacierfno.data import build_source, train_split
 from glacierfno.data.fingerprint import check_eval_overlap
 from glacierfno.eval import run_inference, compute_grid_coords, load_torch_model
 from glacierfno.model_eval import ModelEval
-from glacierfno.training_utils import verify_embedding_grid
+from glacierfno.training_utils import verify_embedding_grid, load_embedding_grid
 from glacierfno.data import validate_windowing
 from glacierfno.rollout import growing_prefix_rollout, teacher_forced, rollout_gap
 from _model import build_model, tau_grid_origin
@@ -204,10 +204,13 @@ source_paths = resolve_inputs(input_files, data_source=data_source, input_dir=in
 source, grid_params = build_source(source_paths, lazy=True,
                                    nevents=nevents, verbose=True,
                                    h5_key=h5_key, unique_bg=unique_bg, reader=reader, ntau=ntau)
+# the grid the model saw: coarsened, then cropped (the slices move the origins to the
+# first cell kept), for the model's embedding grid and the rollout's tau
+grid_params = effective_grid_params(grid_params, source.shape, downsample_cfg=downsample_cfg,
+                                    xyslice=xyslice, etaslice=etaslice, tauslice=tauslice)
 _dkw = parse_downsample_cfg(downsample_cfg)
 if _dkw:
     source      = DownsampledArrayView(source, **_dkw)
-    grid_params = downsampled_grid_params(grid_params, **_dkw)
     print(f'downsample:      {_dkw}')
 
 n_total = len(source) if nevents is None or nevents <= 0 else min(nevents, len(source))
@@ -269,7 +272,7 @@ model = build_model(
     model_type, n_modes=n_modes, hidden_channels=hidden_channels, device=device,
     sample_x_shape=sample_x_shape, grid_params=grid_params,
     causal_cfg=causal_cfg, loglo_cfg=loglo_cfg, save_embedding=False, log=print,
-    windowing_mode=windowing_mode)
+    windowing_mode=windowing_mode, recorded_grid=load_embedding_grid(model_dir))
 
 if model_type in ('causal_fno4d_tau_eta', 'loglo_tau_eta'):
     verify_embedding_grid(
@@ -383,7 +386,7 @@ del data_test
 evaluator = ModelEval(
     pred=model_out_phys, true=y_true_phys,
     tau_coords=tau_out_coords, eta_coords=eta_coords,
-    channel_names=['ε', 'vx', 'vy', 'vη'],
+    channel_names=['ε', 'vx', 'vy', 'vz'],
     active_threshold=active_threshold,
     backend=metric_backend,
 )

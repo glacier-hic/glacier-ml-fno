@@ -92,10 +92,54 @@ def _warn_causal_window(window, receptive_field, windowing_mode, log):
             f'history", or use mode: autoregressive with growing-prefix rollout.')
 
 
+def embedding_scales(cfg, *, tau_origin, dtau, n_tau, eta_min, deta, n_eta,
+                     recorded=None, log=print, tau_max_default=12.4):
+    """Set ``cfg['eta_max']`` (and check ``tau_max``) for the sinusoidal tau/eta embedding.
+
+    The embedding is ``sin/cos(pi * x / x_max)``: it repeats every ``2 * x_max``, so the
+    coordinates of a grid are told apart only if the grid spans less than ``2 * x_max``.
+    The constructors' ``eta_max`` default (4.0) is narrower than the eta grids in use
+    (FNO4d's d+Au files reach ``|eta_s| = 5``, glacier's Au+Au files 4.84): the embedding
+    wraps past ``|eta| = 4``, ``eta_s = -4.84`` is embedded as the coordinate +3.16, and the
+    outer cells take embeddings of cells near the other side.
+
+    ``eta_max``: a value the config sets is kept (with a warning if the grid reaches past
+    it); a missing one is the value recorded at training time (``recorded``, the run's
+    embedding_grid.json: resume and evaluation keep what the model was trained with), else
+    the eta grid's outer cell edge, rounded up to 0.01.
+
+    ``tau_max``: the config's, else the recorded one, else the constructor default
+    (``tau_max_default``). Not taken from the grid: in windowed modes ``n_tau`` is the
+    window, not the trajectory. A warning when the tau grid seen here reaches past it.
+    Returns ``cfg`` (a new dict).
+    """
+    import math
+    cfg = dict(cfg or {})
+    eta_edge = max(abs(eta_min - 0.5 * deta), abs(eta_min + (n_eta - 0.5) * deta))
+    if 'eta_max' in cfg:
+        src = 'config'
+    elif recorded is not None and 'eta_max' in recorded:
+        cfg['eta_max'], src = float(recorded['eta_max']), 'recorded at training (embedding_grid.json)'
+    else:
+        cfg['eta_max'], src = math.ceil(eta_edge * 100) / 100, "the eta grid's outer edge"
+    log(f"eta_max: {cfg['eta_max']:g} ({src})")
+    if recorded is not None and 'tau_max' in recorded and 'tau_max' not in cfg:
+        cfg['tau_max'] = float(recorded['tau_max'])
+    for key, value, span in (('eta_max', float(cfg['eta_max']), (n_eta - 1) * deta),
+                             ('tau_max', float(cfg.get('tau_max', tau_max_default)),
+                              (n_tau - 1) * dtau)):
+        if span >= 2 * value:
+            log(f'[WARN] {key}={value:g}: the sinusoidal embedding repeats every {2 * value:g}, '
+                f'and the grid spans {span:g}, so coordinates {2 * value:g} apart look alike '
+                f'to the model; set {key} above {span / 2:g}'
+                + (" (or leave it out: the grid's edge is the default)" if key == 'eta_max' else ''))
+    return cfg
+
+
 def build_model(model_type, *, n_modes, hidden_channels, device,
                 sample_x_shape=None, grid_params=None, causal_cfg=None,
                 loglo_cfg=None, model_dir=None, save_embedding=False, log=print,
-                windowing_mode='trajectory'):
+                windowing_mode='trajectory', recorded_grid=None):
     """Build the selected model and move it to ``device``.
 
     Parameters
@@ -113,6 +157,8 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
     loglo_cfg    : dict | None          extra kwargs for LogLoTauEta (patch_size,
         n_layers, causal, n_modes_spatial, ...).
     model_dir    : str | None           where to write embedding_grid.json.
+    recorded_grid : dict | None         a training run's embedding_grid.json (resume,
+        evaluation): its tau_max/eta_max fill those the config leaves out.
     save_embedding : bool               write the embedding grid (training only).
     log          : callable             logger (defaults to print).
     windowing_mode : str                'trajectory' (default) | 'autoregressive' |
@@ -162,6 +208,10 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
         # from tau_min/dtau at forward time, and to log its endpoints.
         tau_vec = make_tau_tensor(tau_origin, grid_params['dtau'], n_tau, device=device)
         eta_vec = make_eta_tensor(grid_params['eta_min'], grid_params['deta'], n_eta, device=device)
+        causal_cfg = embedding_scales(
+            causal_cfg, tau_origin=tau_origin, dtau=float(grid_params['dtau']), n_tau=n_tau,
+            eta_min=float(grid_params['eta_min']), deta=float(grid_params['deta']),
+            n_eta=n_eta, recorded=recorded_grid, log=log)
         base = CausalFNO4DTauEta(
             in_channels=4, out_channels=4,
             hidden_channels=hidden_channels,
@@ -221,6 +271,10 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
             f'(a 4D fno at n_modes[2]={n_modes[2]} retains '
             f'|k_eta| <= {eta_band_limit(int(n_modes[2]))})')
 
+        loglo_cfg = embedding_scales(
+            loglo_cfg, tau_origin=tau_origin, dtau=float(grid_params['dtau']), n_tau=n_tau,
+            eta_min=float(grid_params['eta_min']), deta=float(grid_params['deta']),
+            n_eta=n_eta, recorded=recorded_grid, log=log)
         model = LogLoTauEta(
             in_channels=4, out_channels=4,
             hidden_channels=hidden_channels,

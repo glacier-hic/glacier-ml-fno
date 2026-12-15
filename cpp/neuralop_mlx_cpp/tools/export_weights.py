@@ -98,7 +98,7 @@ def _load_from_pytorch_pt(model, pt_path: str):
     from neuralop_mlx.weight_transfer import load_from_torch
     import torch
     ckpt = torch.load(pt_path, map_location="cpu", weights_only=False)
-    load_from_torch(model, ckpt)
+    load_from_torch(ckpt, model)            # (source, mlx_model)
 
 
 def _load_from_pytorch_safetensors(model, st_path: str):
@@ -112,7 +112,7 @@ def _load_from_pytorch_safetensors(model, st_path: str):
                 tensors[key] = f.get_tensor(key)
         # Build a fake checkpoint dict that load_from_torch understands
         from neuralop_mlx.weight_transfer import load_from_torch
-        load_from_torch(model, {"model_state_dict": tensors})
+        load_from_torch({"model_state_dict": tensors}, model)   # (source, mlx_model)
     except ImportError:
         raise RuntimeError(
             "The 'safetensors' Python package is required to read "
