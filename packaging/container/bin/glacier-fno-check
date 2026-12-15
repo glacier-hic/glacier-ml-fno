@@ -1,0 +1,94 @@
+#!/opt/venv/bin/python
+"""Check the training image on this machine: the build, the GPU, shared memory, the OSDF.
+
+    glacier-fno-check            # everything, with a read from the public OSDF namespace
+    glacier-fno-check --offline  # without the network
+"""
+import os
+import shutil
+import subprocess
+import sys
+
+offline = "--offline" in sys.argv[1:]
+home = os.environ.get("GLACIER_FNO_HOME", "/opt/glacier-ml-fno")
+problems = []
+
+
+def say(label, text):
+    print(f"{label:<14} {text}")
+
+
+try:
+    with open(os.path.join(home, "BUILD_INFO.txt")) as f:
+        for line in f:
+            if not line.startswith("#"):
+                say("build", line.rstrip())
+except OSError:
+    say("build", f"no BUILD_INFO.txt in {home} (a mounted clone?)")
+
+import warnings                                 # noqa: E402
+warnings.filterwarnings("ignore", message=".*compute capability.*")
+warnings.filterwarnings("ignore", message=".*not compatible with the current PyTorch.*")
+import torch                                    # noqa: E402
+import glacierfno                               # noqa: E402
+import neuralop                                 # noqa: E402
+
+say("glacierfno", f"{glacierfno.__version__}  {os.path.dirname(glacierfno.__file__)}")
+say("neuralop", os.path.dirname(neuralop.__file__))
+say("torch", f"{torch.__version__}, CUDA {torch.version.cuda}, built for {' '.join(torch.cuda.get_arch_list())}")
+try:
+    import pyglacier.evolution_layout  # noqa: F401
+    say("pyglacier", "evolution_layout ok")
+except Exception as e:                          # noqa: BLE001
+    problems.append(f"pyglacier.evolution_layout: {e}")
+
+if torch.cuda.is_available():
+    for i in range(torch.cuda.device_count()):
+        p = torch.cuda.get_device_properties(i)
+        sm = f"sm_{p.major}{p.minor}"
+        say(f"GPU {i}", f"{p.name}, {p.total_memory / 2**30:.0f} GiB, {sm}")
+        # a cubin runs on GPUs of the same major and a higher minor (sm_120 code on sm_121),
+        # PTX (compute_XY) on any later one
+        archs = torch.cuda.get_arch_list()
+        cubin = any(a == f"sm_{p.major}{m}" for a in archs for m in range(p.minor + 1))
+        ptx = any(a.startswith("compute_") and int(a[8:]) <= p.major * 10 + p.minor for a in archs)
+        if not (cubin or ptx):
+            problems.append(f"GPU {i} is {sm}, which this torch is not built for: use the "
+                            "cu130 image for Blackwell (B200, GB10, RTX 50xx)")
+    try:
+        x = torch.randn(256, 256, device="cuda")
+        torch.fft.fftn(x @ x).abs().sum().item()
+        say("CUDA", "a matmul and an FFT ran")
+    except Exception as e:                      # noqa: BLE001
+        problems.append(f"CUDA failed: {type(e).__name__}: {str(e).splitlines()[0]}")
+else:
+    problems.append("no CUDA device: docker run --gpus all, apptainer exec --nv; the host "
+                    "driver must be new enough (cu130: R580+)")
+
+st = os.statvfs("/dev/shm")
+shm = st.f_frsize * st.f_blocks / 2**30
+say("/dev/shm", f"{shm:.1f} GiB")
+if shm < 2:
+    problems.append(f"/dev/shm is {shm:.2f} GiB: DataLoader workers pass batches through it; "
+                    "docker run --ipc=host (or --shm-size=16g), or loader.num_workers: 0")
+
+say("pelican", (subprocess.run(["pelican", "--version"], capture_output=True, text=True).stdout
+                .splitlines() or ["?"])[0] if shutil.which("pelican") else "missing")
+say("glacier-osdf", shutil.which("glacier-osdf") or "missing")
+say("HOME", f"{os.environ.get('HOME')} ({'writable' if os.access(os.environ.get('HOME', '/'), os.W_OK) else 'NOT writable'})")
+say("workdir", f"{os.getcwd()} ({'writable' if os.access(os.getcwd(), os.W_OK) else 'NOT writable'})")
+
+if not offline:
+    try:
+        from glacierfno import remote
+        uri = "osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro/AuAu_0_10_glacierfno_test_0001.h5"
+        say("OSDF", f"{uri.rsplit('/', 1)[1]}: {remote.stat(uri)['size'] / 2**20:.0f} MiB (public read ok)")
+    except Exception as e:                      # noqa: BLE001
+        problems.append(f"OSDF read failed: {type(e).__name__}: {e}")
+
+print()
+if problems:
+    for p in problems:
+        print("PROBLEM:", p)
+    sys.exit(1)
+print("All checks passed.")

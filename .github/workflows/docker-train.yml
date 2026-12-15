@@ -1,0 +1,262 @@
+name: Build & push training images
+
+# Builds glacier-ml-fno's training images from packaging/container/Dockerfile.train (usage:
+# packaging/container/README.md): PyTorch with CUDA, glacierfno and the neuraloperator fork at
+# fno_ref, pyglacier's Python parts at the glacier commit tools/install/install.sh pins, the
+# Pelican CLI and glacier-osdf (glacier's js_osdf.py), Google Cloud Storage for Python.
+#
+# Manual only: Actions -> "Build & push training images" -> "Run workflow", or
+#
+#   gh workflow run docker-train.yml                                       # main, cu126 + cu130
+#   gh workflow run docker-train.yml -f variants=cu130 -f platforms=arm64  # one image, a test
+#   gh workflow run docker-train.yml -f fno_ref=glacier-v0.1.0             # a release (+ its tag)
+#   gh workflow run docker-train.yml -f fno_ref=my-branch -f moving_tag=false   # a branch's test
+#   gh workflow run docker-train.yml -f push=false                         # build only
+#   gh run watch                                                           # follow the run
+#
+# fno_ref takes a branch, a tag or a FULL 40-character commit hash; the first job resolves it to
+# a commit, so every build of a run has the same code. The commit is in the run summary, the
+# image's labels and /opt/glacier-ml-fno/BUILD_INFO.txt.
+#
+# Variants (build arguments of Dockerfile.train), each for amd64 and arm64 on native runners:
+#   cu126  PyTorch's CUDA 12.6 wheels: sm_50-90 (V100, A100, L40S, H100, GH200); driver R560+
+#   cu130  PyTorch's CUDA 13.0 wheels: + Blackwell (B200, GB200, RTX 50xx, GB10); driver R580+
+#
+# Tags pushed to ghcr.io/<owner>/glacier-ml-fno:
+#   cu126, cu130                        moving: the latest build (not with moving_tag=false)
+#   cu126-<YYYYMMDD>-<commit7>          date + glacier-ml-fno commit of this run
+#   cu126-<release>                     when fno_ref's commit carries a glacier-v* tag, and the
+#                                       release_tag input if given
+# Each tag is a multi-arch manifest (amd64 + arm64): docker and apptainer pull the host's.
+# The push uses the workflow's GITHUB_TOKEN (packages: write). A new package is private: make
+# it public once in the package's settings. The workflow file must be on the default branch
+# (main) for the "Run workflow" button to appear.
+
+on:
+  workflow_dispatch:
+    inputs:
+      fno_ref:
+        description: "glacier-ml-fno: branch, tag or full commit hash"
+        default: main
+        required: true
+        type: string
+      variants:
+        description: "cu126 (V100 ... H100, GH200), cu130 (+ Blackwell: B200, GB10; driver R580+)"
+        default: cu126+cu130
+        type: choice
+        options: [cu126+cu130, cu126, cu130]
+      platforms:
+        description: "CPU architectures (a manifest normally has both)"
+        default: both
+        type: choice
+        options: [both, amd64, arm64]
+      torch_version:
+        description: "PyTorch version (its cu126 / cu130 wheels)"
+        default: "2.11.0"
+        type: string
+      release_tag:
+        description: "Optional extra tag, e.g. 2027.01 -> cu126-2027.01 (never overwrite one in use)"
+        default: ""
+        required: false
+        type: string
+      moving_tag:
+        description: "Also move the moving tags (cu126, cu130) to this build; off for a branch's test image"
+        default: true
+        type: boolean
+      push:
+        description: "Push to the GitHub Container Registry (off: build only, to test the Dockerfile)"
+        default: true
+        type: boolean
+
+# One build at a time: the moving tags would otherwise race.
+concurrency:
+  group: docker-train
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  FNO_REPO: https://github.com/${{ github.repository }}.git
+  IMAGE: ghcr.io/${{ github.repository_owner }}/glacier-ml-fno
+
+jobs:
+  # ── Resolve the ref to a commit, and build the job matrix ───────────────────────────
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.refs.outputs.sha }}
+      version: ${{ steps.refs.outputs.version }}
+      date: ${{ steps.refs.outputs.date }}
+      build_matrix: ${{ steps.matrix.outputs.build_matrix }}
+      variants: ${{ steps.matrix.outputs.variants }}
+    steps:
+      - name: Resolve the ref to a commit
+        id: refs
+        shell: bash
+        env:
+          REF: ${{ inputs.fno_ref }}
+        run: |
+          set -euo pipefail
+          if [[ $REF =~ ^[0-9a-f]{40}$ ]]; then sha=$REF
+          elif [[ $REF =~ ^[0-9a-f]{7,39}$ ]]; then
+            echo "::error::'$REF' looks like a short commit hash: pass the full 40-character hash" >&2; exit 1
+          else
+            out=$(git ls-remote "$FNO_REPO" "refs/heads/$REF" "refs/tags/$REF" "refs/tags/$REF^{}")
+            sha=$(awk '$2 ~ /\^\{\}$/ {print $1; exit}' <<<"$out")   # an annotated tag's commit
+            [ -n "$sha" ] || sha=$(awk 'NR==1 {print $1}' <<<"$out")
+            [ -n "$sha" ] || { echo "::error::'$REF' is neither a branch nor a tag" >&2; exit 1; }
+          fi
+          # the release on that commit, if any: the tag glacier-v<X.Y.Z>
+          ver=$(git ls-remote --tags "$FNO_REPO" 'glacier-v[0-9]*' \
+                 | awk -v c="$sha" '$1 == c {t=$2; sub("refs/tags/", "", t); sub(/\^\{\}$/, "", t); print t}' \
+                 | sort -uV | tail -1)
+          { echo "sha=$sha"; echo "version=$ver"; echo "date=$(date -u +%Y%m%d)"; } >> "$GITHUB_OUTPUT"
+          echo "### glacier-ml-fno \`$REF\` = \`$sha\` (release: ${ver:-none})" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build matrix
+        id: matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json
+          variants = {"cu126": {"cuda": "12.6.3", "torch_cuda": "cu126"},
+                      "cu130": {"cuda": "13.0.2", "torch_cuda": "cu130"}}
+          platforms = {  # native runners: no QEMU emulation
+              "amd64": {"runner": "ubuntu-latest", "platform": "linux/amd64"},
+              "arm64": {"runner": "ubuntu-24.04-arm", "platform": "linux/arm64"},
+          }
+          vchoice, pchoice = "${{ inputs.variants }}", "${{ inputs.platforms }}"
+          vs = ["cu126", "cu130"] if vchoice == "cu126+cu130" else [vchoice]
+          ps = list(platforms) if pchoice == "both" else [pchoice]
+          include = [{"variant": v, "arch": p, **variants[v], **platforms[p]} for v in vs for p in ps]
+          print("build_matrix=" + json.dumps({"include": include}))
+          print("variants=" + json.dumps(vs))
+          EOF
+
+  # ── One image per variant and CPU architecture, each on a native runner ─────────────
+  build:
+    needs: setup
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.build_matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        # the torch wheel and its CUDA libraries are several GB, unpacked twice during the build
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+
+      - name: Log in to the GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build (${{ matrix.variant }}-${{ matrix.arch }})
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          # the Dockerfile and bin/ come from the workflow's checkout; the code it bakes in is
+          # cloned at fno_ref's commit
+          context: packaging/container/
+          file: packaging/container/Dockerfile.train
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            CUDA_VERSION=${{ matrix.cuda }}
+            TORCH_CUDA=${{ matrix.torch_cuda }}
+            TORCH_VERSION=${{ inputs.torch_version }}
+            FNO_REPO=${{ env.FNO_REPO }}
+            FNO_REF=${{ needs.setup.outputs.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ needs.setup.outputs.sha }}
+            org.opencontainers.image.version=${{ needs.setup.outputs.version }}
+          # Pushed untagged, by digest; the merge job puts the tags on the multi-arch manifest.
+          outputs: ${{ inputs.push && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) || 'type=cacheonly' }}
+          cache-from: type=gha,scope=train-${{ matrix.variant }}-${{ matrix.arch }}
+          cache-to: type=gha,scope=train-${{ matrix.variant }}-${{ matrix.arch }},mode=max
+
+      - name: Save the digest for the merge
+        if: inputs.push
+        shell: bash
+        run: |
+          mkdir -p /tmp/digests
+          digest="${{ steps.build.outputs.digest }}"
+          touch "/tmp/digests/${digest#sha256:}"
+          echo "${{ matrix.variant }}-${{ matrix.arch }}: $digest" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.push
+        with:
+          name: digests-${{ matrix.variant }}-${{ matrix.arch }}
+          path: /tmp/digests/*
+          retention-days: 1
+
+  # ── Tag the multi-arch manifests ─────────────────────────────────────────────────────
+  merge:
+    needs: [setup, build]
+    if: inputs.push
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        variant: ${{ fromJSON(needs.setup.outputs.variants) }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digests-${{ matrix.variant }}-*
+          merge-multiple: true
+          path: /tmp/digests
+
+      - name: Log in to the GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Create and tag the manifest (${{ matrix.variant }})
+        shell: bash
+        env:
+          V: ${{ matrix.variant }}
+          SHA: ${{ needs.setup.outputs.sha }}
+          DATE: ${{ needs.setup.outputs.date }}
+          VERSION: ${{ needs.setup.outputs.version }}
+          RELEASE: ${{ inputs.release_tag }}
+          MOVING: ${{ inputs.moving_tag }}
+        run: |
+          set -euo pipefail
+          names=("$IMAGE:$V-$DATE-${SHA:0:7}")
+          [ "$MOVING" = true ] && names+=("$IMAGE:$V")
+          [ -n "$VERSION" ] && names+=("$IMAGE:$V-$VERSION")
+          [ -n "$RELEASE" ] && names+=("$IMAGE:$V-$RELEASE")
+          tags=(); for n in "${names[@]}"; do tags+=(-t "$n"); done
+          srcs=$(cd /tmp/digests && printf "$IMAGE@sha256:%s " *)
+          docker buildx imagetools create "${tags[@]}" $srcs
+          docker buildx imagetools inspect "$IMAGE:$V-$DATE-${SHA:0:7}"
+          {
+            echo "### $V"
+            echo "Pushed: $(printf '`%s` ' "${names[@]}")"
+            echo '```bash'
+            echo "docker pull $IMAGE:$V-$DATE-${SHA:0:7}"
+            echo "apptainer pull glacier_ml_fno_$V.sif docker://$IMAGE:$V-$DATE-${SHA:0:7}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

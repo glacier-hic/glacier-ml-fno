@@ -1,0 +1,9 @@
+#!/bin/bash
+# glacier's js_osdf.py (at the glacier commit glacier-ml-fno pins), in this image's Python:
+#   glacier-osdf login                                       # once: a link to open in any browser
+#   glacier-osdf ls test/glacierfno/AuAu_0_10_hydro          # the public /fno4hic namespace
+#   glacier-osdf download test/glacierfno/AuAu_0_10_hydro --to data
+#   glacier-osdf upload out/run01 --prefix runs              # -> osdf:///fno4hic/runs/run01
+# All commands and options: glacier-osdf --help, and /opt/glacier-osdf/README.md.
+export JS_OSDF_NO_ENV=1
+exec /opt/venv/bin/python /opt/glacier-osdf/js_osdf.py "$@"

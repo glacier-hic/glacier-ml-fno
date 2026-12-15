@@ -1,0 +1,25 @@
+#!/bin/bash
+# Copy workflow_torch's configs into a working directory (default: the current one) to edit and
+# run there: config.yaml (train), config_resume.yaml, config_eval.yaml. The data cache is put
+# inside it (cache_dir: ./data/cache), so downloads survive the container. Never overwrites.
+#   glacier-fno-init [DIR]
+set -euo pipefail
+dir=${1:-.}
+src="${GLACIER_FNO_HOME:-/opt/glacier-ml-fno}/workflow_torch"
+mkdir -p "$dir"
+for f in config.yaml config_resume.yaml config_eval.yaml; do
+    if [ -e "$dir/$f" ]; then
+        echo "kept      $dir/$f (exists)"
+    else
+        sed 's#^\(cache_dir: *\)\.\./data/cache#\1./data/cache#' "$src/$f" > "$dir/$f"
+        echo "written   $dir/$f"
+    fi
+done
+cat <<MSG
+
+Next, in $dir:
+  glacier-fno-check            # GPU, versions, shared memory, the OSDF
+  fno-train                    # one epoch on GLACIER's public Au+Au test production (OSDF)
+  fno-evaluate                 # config_eval.yaml: the held-out events
+Edit config.yaml for your data (data_source, input_dir, input_files) and the run.
+MSG
