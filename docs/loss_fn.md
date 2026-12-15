@@ -1,1 +1,1 @@
---8<-- "README_LossFn.md"
+--8<-- "docs/README_LossFn.md"

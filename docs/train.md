@@ -1,1 +1,1 @@
---8<-- "README_train.md"
+--8<-- "docs/README_train.md"

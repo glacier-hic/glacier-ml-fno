@@ -2,7 +2,7 @@
 
 Follow-up to [`PLAN_fv_vs_music.md`](PLAN_fv_vs_music.md) and
 [`RESULTS_fv_vs_music.md`](RESULTS_fv_vs_music.md); to re-run anything, see
-[`README_fv_vs_music.md`](README_fv_vs_music.md). Branch `fv_vs_music` in FNO4d and X-SCAPE.
+[`README_fv_vs_music.md`](../README_fv_vs_music.md). Branch `fv_vs_music` in FNO4d and X-SCAPE.
 Line numbers are as of commit `92d50a1`.
 
 > **Status.** Section A is **done** (A1 and A3 applied, A2 deliberately not — see A2).
@@ -40,7 +40,7 @@ cannot absorb is refused, and nothing falls between them.
 
 ### A1. Absorb a tiny remainder substep instead of taking it
 
-**Where:** [`loc_libs/fast_data/evolve.py:116-125`](loc_libs/fast_data/evolve.py#L116).
+**Where:** [`loc_libs/fast_data/evolve.py:116-125`](../../loc_libs/fast_data/evolve.py#L116).
 
 The loop clips the last substep of each frame to `tau_rec - tau` and only skips it below
 `1e-12`:
@@ -58,7 +58,7 @@ while tau < tau_rec - 1e-12:
 The `pass` is already the right place: the author spotted the case and judged it harmless
 because `validate_config` forbids the one combination then known to care. It is not harmless.
 `strang_step` computes `dudtau = (prim_final["u"] - prim["u"]) / dtau`
-([`fv.py:870`](loc_libs/fast_data/fv.py#L870)), a difference of two *Newton-recovered*
+([`fv.py:870`](../../loc_libs/fast_data/fv.py#L870)), a difference of two *Newton-recovered*
 velocities divided by the step. A residual step of ~1e-9 fm/c turns that into noise, the noise
 goes into the shear source, and the Israel–Stewart run dies at τ ≈ 1.6 fm. The ideal sector
 never consumes `dudtau` (`fv.py:872` returns it unused when `transport is None`), which is why
@@ -100,7 +100,7 @@ to τ = 12.58 fm/c where it used to die at 1.58, agreeing with the snapped run t
 
 **Expected improvement** (as written before the work, and it held). Nothing measurable for
 `generate.py`: `derived_tau_grid`
-([`config.py:184`](loc_libs/fast_data/config.py#L184)) builds the axis from config floats and
+([`config.py:184`](../../loc_libs/fast_data/config.py#L184)) builds the axis from config floats and
 `writer.grid_attrs` stores `tau_min`/`dtau` as float64, so a config-driven run already gets an
 exact ratio — verified on the leg-3 rerun, 600 substeps, exactly 5 per frame. The gain is that
 **the storage precision of an input can no longer silently change the physics of the viscous
@@ -111,7 +111,7 @@ axis or they get a divergence that reads as a physics result.
 
 ### A2. Extend the config check — **not done, on this plan's own reasoning**
 
-[`config.py:255-275`](loc_libs/fast_data/config.py#L255) demands an integer
+[`config.py:255-275`](../../loc_libs/fast_data/config.py#L255) demands an integer
 `record_dtau / hydro_dtau` only for `source.mode: xscape`.
 
 Skipped. **It would not have caught the bug that motivated it.** The ratio in question was exactly 5;
@@ -123,8 +123,8 @@ also checks `hydro_dtau == source.params.dtau` and the CFL bound, neither of whi
 
 ### A3. Stop `EvolutionDiverged` from misdirecting — **done**
 
-**Where:** [`evolve.py:34-45`](loc_libs/fast_data/evolve.py#L34) (`_diagnosis`) and
-[`evolve.py:47`](loc_libs/fast_data/evolve.py#L47) (`_check_frame`).
+**Where:** [`evolve.py:34-45`](../../loc_libs/fast_data/evolve.py#L34) (`_diagnosis`) and
+[`evolve.py:47`](../../loc_libs/fast_data/evolve.py#L47) (`_check_frame`).
 
 The source-free branch currently asserts:
 

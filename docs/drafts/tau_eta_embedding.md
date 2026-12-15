@@ -1,1 +1,1 @@
---8<-- "addition_drafts/EtaTauEmeddingFNO/README tau eta embedding.md"
+--8<-- "docs/addition_drafts/EtaTauEmeddingFNO/README tau eta embedding.md"

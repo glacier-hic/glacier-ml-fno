@@ -1,1 +1,1 @@
---8<-- "addition_drafts/README.md"
+--8<-- "docs/addition_drafts/README.md"

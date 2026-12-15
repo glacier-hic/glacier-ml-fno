@@ -4,12 +4,12 @@ This covers the kinds of HDF5 file the FNO4d loaders read, how to pick what a tr
 run reads from them, and how the tau axis is padded, both on disk and once the data is
 in memory.
 
-- Loader: [`loc_libs/read_3d_hdf5.py`](loc_libs/read_3d_hdf5.py) (`read_3d_data_hdf5`,
+- Loader: [`loc_libs/read_3d_hdf5.py`](../loc_libs/read_3d_hdf5.py) (`read_3d_data_hdf5`,
   `MultiH5Array`).
 - Pipeline built on top of it: [README_data_pipeline.md](README_data_pipeline.md).
 - Tools, all in `loc_libs/` and needing only h5py + numpy:
-  - [`repad_h5.py`](loc_libs/repad_h5.py) gives files a common tau length (§6).
-  - [`h5_inspect.py`](loc_libs/h5_inspect.py) looks inside a file. It detects the
+  - [`repad_h5.py`](../loc_libs/repad_h5.py) gives files a common tau length (§6).
+  - [`h5_inspect.py`](../loc_libs/h5_inspect.py) looks inside a file. It detects the
     format and prints the grid, what each axis means, per-event freeze-out, the ragged
     groups and `diag/`:
 
@@ -239,7 +239,7 @@ ValueError: Dimension mismatch for 'choose_ntau': a.h5 has 95, b.h5 has 106.
   `python loc_libs/repad_h5.py FILES...` ...
 ```
 
-Fix it once per campaign with [`loc_libs/repad_h5.py`](loc_libs/repad_h5.py):
+Fix it once per campaign with [`loc_libs/repad_h5.py`](../loc_libs/repad_h5.py):
 
 ```bash
 python loc_libs/repad_h5.py run*/*.h5                   # to the largest extent

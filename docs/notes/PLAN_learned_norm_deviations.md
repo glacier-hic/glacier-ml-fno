@@ -78,14 +78,14 @@ below are limited to what needs no external event generator.
    `STAGED_PLAN.md` have never existed on any branch
    (`git log --all --diff-filter=A` finds nothing). `causal_loglo_4d_v2.py`,
    `trainer_adapter.py` and `combined_causal_loglo_loss.py` are drafts under
-   `addition_drafts/`, none of them wired into the production path. Filename
+   `docs/addition_drafts/`, none of them wired into the production path. Filename
    status as of 2026-09-14 — four `ConservationLayer/` files were renamed to
    underscores mid-review (pure renames, content identical), so
    `combined_causal_loglo_loss.py`, `conservation_projection.py`,
    `fireball_mask.py` and `README_conservation_projection.md` are now
-   importable. **`addition_drafts/ConservationLayer/trainer adapter.py` still
-   has a space**, as do `addition_drafts/FastData/structure_preserving_hydro
-   _fv.py` and `addition_drafts/CausalLogLo4d/combined_causal_loglo_ loss.py`
+   importable. **`docs/addition_drafts/ConservationLayer/trainer adapter.py` still
+   has a space**, as do `docs/addition_drafts/FastData/structure_preserving_hydro
+   _fv.py` and `docs/addition_drafts/CausalLogLo4d/combined_causal_loglo_ loss.py`
    (the older pre-mask copy). The usage snippet at `trainer adapter.py:48-52`
    therefore now resolves except for its own module.
    Production runs `fno` | `causal_fno4d` | `causal_fno4d_tau_eta`
@@ -200,7 +200,7 @@ below are limited to what needs no external event generator.
   (2026-09-13) added 4307 lines (`conservation projection.py`,
   `fireball mask.py`, `combined causal loglo loss.py`, `trainer adapter.py`,
   `structure_preserving_hydro _fv.py`, `cno3d_local_branch.py`) — all under
-  `addition_drafts/`, all originally with spaces in the filenames (four since
+  `docs/addition_drafts/`, all originally with spaces in the filenames (four since
   renamed — see false claim 1), none imported by `loc_libs/` or
   `workflow_torch/`, none covered by `tests/`.
 
@@ -546,7 +546,7 @@ the plan targets the production `workflow_torch` stack. Real dependencies:
 `workflow_torch/_model.py` (the single construction seam),
 `loc_libs/NormFn3d.py` + `norm_utils.py` (the etau75 baseline to reproduce),
 `neuralop/layers/embeddings.py` (D5). Explicitly list as **not** dependencies,
-with reasons: the five `addition_drafts/` files (drafts, not wired into the
+with reasons: the five `docs/addition_drafts/` files (drafts, not wired into the
 production path; `trainer adapter.py` additionally not importable — see false
 claim 1) and `gubser_bjorken_harness.py` / `STAGED_PLAN.md` (never existed);
 note that "Stage 4" means the one-step reformulation described in
@@ -624,7 +624,7 @@ were wrong or unstated this round:
 All gates go in a new `tests/test_envelope.py`, following the existing pytest
 convention (`tests/test_data_pipeline.py:1-25`: `sys.path.insert` to `loc_libs`,
 skip when data is absent). Do **not** extend
-`addition_drafts/FastData/structure_preserving_hydro _fv.py` — it is a hydro
+`docs/addition_drafts/FastData/structure_preserving_hydro _fv.py` — it is a hydro
 *solver* self-test host with a space in its filename; coupling it to the model
 stack buys nothing.
 
@@ -696,7 +696,7 @@ from claim to hypothesis accordingly.
   through machinery that assumes periodicity. Keep the Li et al. citation; it
   still supports the restated form.
 - §5: mark `CausalLogLo`, LOGLO, Tucker/TFNO, FireballMask, conservation
-  projection and the FV hybrid as **drafts under `addition_drafts/`**, not live
+  projection and the FV hybrid as **drafts under `docs/addition_drafts/`**, not live
   components. Keep the rows — they are the forward-looking design contract.
 - §7: strike "ref-table machinery deleted" as a headline (it is a `.npz` beside
   the checkpoint); keep "silent-fallback path removed" and "discretization

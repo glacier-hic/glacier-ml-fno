@@ -137,7 +137,7 @@ with the trajectory collate would measure a task it never trained on.
 
 See the "Trajectory vs. autoregressive" section of the top-level
 [README.md](../README.md) for the full table, including what `x` contains at each
-rollout step, and [`README_Iter_LogLo.md`](../README_Iter_LogLo.md) for the LOGLO
+rollout step, and [`README_Iter_LogLo.md`](../docs/README_Iter_LogLo.md) for the LOGLO
 settings, the Tier 1 / Tier 2 sampling tiers (`per_sample_start`,
 `skip_freezeout`) and worked config recipes.
 

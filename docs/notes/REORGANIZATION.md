@@ -35,7 +35,7 @@ already in place (see "What's already good" below).
 |---|---------|----------|
 | 1 | **Duplicated training scripts across trees** | `train_generic/train.py` ≈ `train_torch/train_torch.py`; `train_generic/train_h5.py` ≈ `train_torch/train_h5_torch.py`; `train_generic/resume_train_h5.py` ≈ `train_torch/resume_train_h5_torch.py`; plus `*_sel.py` variants and several near-identical `train_gcs/test_train_*_gcs_*.py` scripts. |
 | 2 | **`loc_libs/` is a flat namespace** | 17 modules in one directory (data I/O, normalization, losses, eval, viz, utils all mixed). Importable but hard to navigate; the `__init__.py` docstring has drifted from filenames (mentions `datasets` while the file is `fluid_datasets.py`). |
-| 3 | **Copy-pasted utilities in drafts** | `addition_drafts/CausalFNO4d/NormFn3d.py` duplicates `loc_libs/NormFn3d.py`. |
+| 3 | **Copy-pasted utilities in drafts** | `docs/addition_drafts/CausalFNO4d/NormFn3d.py` duplicates `loc_libs/NormFn3d.py`. |
 | 4 | **Root directory visually noisy** | 9 `README_*.md` files + many top-level dirs at the repo root. They feed MkDocs, but make the root hard to scan. |
 | 5 | **Conversion/profiling scripts at top level** | `root2hdf5/`, `flatSplitTime/`, `cloud_util/` sit beside core packages with no `tools/` grouping. |
 
@@ -189,9 +189,9 @@ shared by the torch and MLX backends.
 
 ## 5. Drafts cleanup
 
-`addition_drafts/*` should import shared utilities instead of carrying copies:
+`docs/addition_drafts/*` should import shared utilities instead of carrying copies:
 
-- Delete `addition_drafts/CausalFNO4d/NormFn3d.py`; import `from loc_libs.norm import NormFn3d`.
+- Delete `docs/addition_drafts/CausalFNO4d/NormFn3d.py`; import `from loc_libs.norm import NormFn3d`.
 - Audit the other draft dirs (`CausalLogLo4d/`, `EtaTauEmeddingFNO/`, `PinoLoss/`) for the
   same pattern and repoint them at `loc_libs.norm` / `loc_libs.losses`.
 - Keep the experimental models themselves — only the duplicated helpers go away.

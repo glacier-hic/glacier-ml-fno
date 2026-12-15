@@ -18,7 +18,7 @@ MUSIC and a large amount of C++ (a composite hydro source in music4gpu, new PyJe
 paired two-instance events). Its own "Variant" section already concedes the pure-Python path is
 viable.
 
-Meanwhile `addition_drafts/FastData/` holds three unwired drafts covering the same ground in Python.
+Meanwhile `docs/addition_drafts/FastData/` holds three unwired drafts covering the same ground in Python.
 I ran their self-tests in `fno_env` while planning — **both relevant drafts pass fully, as-is**:
 
 - `structure_preserving_hydro_fv.py` — 10/10 (`telescoping 3.3e-16`, `Bjorken 3.8e-7`,
@@ -67,9 +67,9 @@ I ran the solver on MPS across every configuration the config exposes:
 | **hotQCD `TabulatedEoS`, any mode** | **BROKEN** | `TypeError: Cannot convert a MPS Tensor to float64` |
 
 Cause: `TabulatedEoS.__init__` pins its tables to `torch.float64`
-([fv:139-142](addition_drafts/FastData/structure_preserving_hydro_fv.py#L139-L142)) and `_interp`
+([fv:139-142](../addition_drafts/FastData/structure_preserving_hydro_fv.py#L139-L142)) and `_interp`
 does `self.loge.to(e.device)` **on every call**
-([fv:149-151](addition_drafts/FastData/structure_preserving_hydro_fv.py#L149-L151)). Moving a
+([fv:149-151](../addition_drafts/FastData/structure_preserving_hydro_fv.py#L149-L151)). Moving a
 float64 tensor to MPS raises; on CUDA it would *work* but perform four host→device copies of the
 tables per EoS call — and `primitive_recovery` calls the EoS inside a 20-iteration Newton loop, so
 that would dominate CUDA runtime.
@@ -124,25 +124,25 @@ vx, vy, vz = ux/ut, uy/ut, uz/ut
 ```
 
 The FV solver's `primitive_recovery` returns **contravariant** `u_eta` (u^η, 1/fm), so
-`ueta_orthonormal = tau * u^eta`. The `'vη'` label at [model_eval.py:139](loc_libs/model_eval.py#L139)
+`ueta_orthonormal = tau * u^eta`. The `'vη'` label at [model_eval.py:139](../../loc_libs/model_eval.py#L139)
 is a misnomer for `vz`.
 
 **Freeze-out indexing** (measured on all 25 events of `data/dAu_25ev_mb.h5`):
 `tau_freezeout == tau_min + (ntau_freezeout - 1)*dtau` exactly, and
 `ntau_freezeout == (non-zero frames) + 1`. Frames `[0, ntau_freezeout-1)` hold data;
 `[ntau_freezeout-1, choose_ntau)` are **exactly zero**. This matters because
-[live_tau_lengths](loc_libs/data/dataset.py#L173) derives each event's lifetime from
+[live_tau_lengths](../../loc_libs/data/dataset.py#L173) derives each event's lifetime from
 `abs(ev[0]).max(axis=(0,1,2)) > 0`, not from the dataset.
 
 **HDF5 contract.** `arr` float32, `chunks=(1,4,nx,ny,neta,ntau)`, `compression='lzf'`.
-`attrs['nevents']` **must** equal `arr.shape[0]` — [read_3d_hdf5.py:417](loc_libs/read_3d_hdf5.py#L417)
-trusts the attribute while [MultiH5Array](loc_libs/read_3d_hdf5.py#L235) trusts the shape. Required
-attrs are `_SCALAR_KEYS` ([read_3d_hdf5.py:41-46](loc_libs/read_3d_hdf5.py#L41-L46)) plus
+`attrs['nevents']` **must** equal `arr.shape[0]` — [read_3d_hdf5.py:417](../../loc_libs/read_3d_hdf5.py#L417)
+trusts the attribute while [MultiH5Array](../../loc_libs/read_3d_hdf5.py#L235) trusts the shape. Required
+attrs are `_SCALAR_KEYS` ([read_3d_hdf5.py:41-46](../../loc_libs/read_3d_hdf5.py#L41-L46)) plus
 `choose_ntau` and `nevents`. Multi-file consistency is checked only on
 `('nFeatures','nx','ny','neta','choose_ntau')`. Extra root attributes ride along free —
 `read_3d_data_hdf5` returns `dict(hf.attrs)`.
 
-**FV source hook** ([structure_preserving_hydro_fv.py:623-625](addition_drafts/FastData/structure_preserving_hydro_fv.py#L623-L625)):
+**FV source hook** ([structure_preserving_hydro_fv.py:623-625](../addition_drafts/FastData/structure_preserving_hydro_fv.py#L623-L625)):
 
 ```python
 q_new, prim_old = ideal_step(q, pi, Pi, tau, dtau, grid, eos, slope_fn, speed)
@@ -152,7 +152,7 @@ if source is not None:
 
 A source is any object with `.step(tau, dtau, grid, prim) -> Δq (B,4,X,Y,Z)` in the units of
 `q = τ·T^{τν}` **contravariant Milne**, plus `.last_dq`, which
-[rollout](addition_drafts/FastData/structure_preserving_hydro_fv.py#L651-L652) accumulates between
+[rollout](../addition_drafts/FastData/structure_preserving_hydro_fv.py#L651-L652) accumulates between
 records.
 
 **Liquefier basis mismatch — the single most important correctness point.** The C++ returns `jmu`
@@ -172,7 +172,7 @@ design — including the measured numbers and the device-portability finding —
 the code it describes. Add a `docs/` stub + mkdocs nav entry for it in the P8 docs commit.
 
 Then add `loc_libs/fast_data/` and `workflow_fastdata/`, plus a line in the
-[loc_libs/__init__.py](loc_libs/__init__.py) module index. No packaging edit is needed —
+[loc_libs/__init__.py](../../loc_libs/__init__.py) module index. No packaging edit is needed —
 `loc_libs/pyproject.toml` has `where=[".."]`, `include=["loc_libs*"]`, so a new subpackage is picked
 up automatically. Add `scipy>=1.10` to its `dependencies`; **do not** add `torch` (it is
 env-provided, and `loc_libs` has pure-numpy consumers). Add `eos/` to `.gitignore` (3.2 MB tables);
@@ -181,11 +181,11 @@ env-provided, and `loc_libs` has pure-numpy consumers). Add `eos/` to `.gitignor
 `loc_libs/fast_data/__init__.py` uses a **PEP 562 `__getattr__`** so that `import fast_data` does not
 drag in torch — eager numpy exports (`config`, `eos`, `partons`, `writer`, `glauber`), lazy torch
 ones (`fv`, `evolve`, `convert`, `source`, `liquefier`). This follows the repo's existing convention
-for heavy optional deps (`zarr` at [sources.py:366](loc_libs/data/sources.py#L366)).
+for heavy optional deps (`zarr` at [sources.py:366](../../loc_libs/data/sources.py#L366)).
 
 ### P1 — promote the drafts
 
-Copy into `loc_libs/fast_data/`; do not import from `addition_drafts/`. That directory has no
+Copy into `loc_libs/fast_data/`; do not import from `docs/addition_drafts/`. That directory has no
 package anywhere, is wired into mkdocs as "Experimental Drafts", and `gubser_benchmark.py` carries a
 hardcoded `sys.path.insert(0,'/mnt/project')` (:498) and `/tmp/_gubser_selftest.h5` (:495) that must
 be fixed — and editing a draft in place destroys it as a frozen provenance record.
@@ -434,7 +434,7 @@ event and a variable τ axis breaks multi-file consistency.
 
 ### P5 — the writer (`loc_libs/fast_data/writer.py`)
 
-Structural template: [write_downsampled_h5](loc_libs/downsample.py#L621-L757) — force guard, shape
+Structural template: [write_downsampled_h5](../../loc_libs/downsample.py#L621-L757) — force guard, shape
 probe, attrs block, streaming per-event write with `gc.collect()`. `gubser.py` is refactored to write
 through it, so the Gubser self-test doubles as an independent writer cross-check.
 
@@ -478,8 +478,8 @@ not train on it.**
 Follow the repo pattern exactly — stdlib PyYAML, **not** OmegaConf (which
 [PLAN_OmegaConf.md](PLAN_OmegaConf.md) proposes but nothing implements; `fast_data` should not become
 its first user): `argparse --config FILE` → `yaml.safe_load` → a `cfg.get(...)` unpack →
-[RunLog](loc_libs/training_utils.py#L6) dump, modelled on
-[workflow_torch/train.py:50-154](workflow_torch/train.py#L50-L154).
+[RunLog](../../loc_libs/training_utils.py#L6) dump, modelled on
+[workflow_torch/train.py:50-154](../../workflow_torch/train.py#L50-L154).
 
 ```
 workflow_fastdata/
@@ -680,7 +680,7 @@ portability bugs fixed.
 `README_FastData.md` at the repo root, `docs/fastdata.md` as a one-line snippet include, a
 `mkdocs.yml` nav entry **and** a `redirect_maps` entry, all in the **same commit** —
 `mkdocs build --strict` runs in CI and a nav entry without a file breaks the build. Add a `fast_data`
-line to `loc_libs/__init__.py`'s index and a pointer in `addition_drafts/README.md` noting the
+line to `loc_libs/__init__.py`'s index and a pointer in `docs/addition_drafts/README.md` noting the
 promotion.
 
 Caveats to state plainly, not bury:
@@ -770,7 +770,7 @@ dimension check passes, the generated data is drop-in for training.
 - **CUDA is unverified.** The audit and the MPS results say the solver is backend-agnostic once
   `TabulatedEoS` is fixed, but no CUDA device exists on this machine. `test_fast_data_device.py` is
   the first thing to run on a CUDA box; budget for small surprises there rather than assuming none.
-- **Draft divergence.** Promoted copies will drift from `addition_drafts/`. Accepted deliberately and
+- **Draft divergence.** Promoted copies will drift from `docs/addition_drafts/`. Accepted deliberately and
   stated in the README; managed by carrying each draft's self-tests into `tests/`.
 - **The FV backgrounds are not MUSIC.** Mixing them with the dAu files in one training run is
   mechanically possible (step 6) but is a physics decision, not a data-format one.

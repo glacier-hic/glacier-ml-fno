@@ -6,7 +6,7 @@ select MUSIC's EoS, and mismatch 6's τ-axis advice was not strict enough — a 
 to divide the record spacing *exactly*, or `evolve_event`'s remainder step destroys ∂_τu and
 takes the viscous sector with it. Both are documented in the results.
 
-How to actually run it: [`README_fv_vs_music.md`](README_fv_vs_music.md).
+How to actually run it: [`README_fv_vs_music.md`](../README_fv_vs_music.md).
 
 Branch `fv_vs_music` in **both** repos. Paths below are relative to the FNO4d root;
 X-SCAPE paths are prefixed `$XSCAPE/` = `/Users/du8478/JetScape/X-SCAPE`.
@@ -37,7 +37,7 @@ PyJetscape · all three physics legs as a ladder.
 
 ## Why it works
 
-**What `fast_data` produces** — `glauber.save_events` ([glauber.py:495](loc_libs/fast_data/glauber.py#L495)):
+**What `fast_data` produces** — `glauber.save_events` ([glauber.py:495](../../loc_libs/fast_data/glauber.py#L495)):
 `e0 (N, X, Y, eta)` = **energy density GeV/fm³ at `tau0`**, plus the EoS tables and grid
 metadata in the same file. The FV solver starts from `_fv.initial_state_from_energy` —
 **zero flow, zero π, zero Π**.
@@ -112,7 +112,7 @@ differ by `0.15625`, so a fluid **at rest in the lab** would show `Δvz ≈ tanh
 **Fix: compare in Milne, not Cartesian.** Invert MUSIC's transform
 (`HydroinfoMUSIC.cpp:316-329`) with MUSIC's own `η_M = i·dη − neta·dη/2`:
 `γ = 1/√(1−v²)`, `ueta = γ(vz·cosh η_M − sinh η_M)`, and compare against `fv`'s
-`tau * prim["u_eta"]` ([convert.py:38](loc_libs/fast_data/convert.py#L38)). The offset
+`tau * prim["u_eta"]` ([convert.py:38](../../loc_libs/fast_data/convert.py#L38)). The offset
 cancels exactly.
 
 *(Alternative, for a Cartesian comparison: override `g.eta = (arange(neta) − neta/2)·deta`
@@ -123,8 +123,8 @@ after constructing `fv.Grid` — note `neta/2`, not `(neta−1)/2`. Only `q_to_f
 
 `fast_data` reads MUSIC's own EOS-91 binary, but then `glauber.TableEoS` resamples to
 `n_points=1500`, `fv.TabulatedEoS` resamples again onto a log-`e` grid with linear
-interpolation ([fv.py:195-205](loc_libs/fast_data/fv.py#L195)), and `cs2` comes from
-`torch.gradient` of that *resampled* `p(e)` ([fv.py:155](loc_libs/fast_data/fv.py#L155)) —
+interpolation ([fv.py:195-205](../../loc_libs/fast_data/fv.py#L195)), and `cs2` comes from
+`torch.gradient` of that *resampled* `p(e)` ([fv.py:155](../../loc_libs/fast_data/fv.py#L155)) —
 whereas MUSIC uses `eos_hotQCD`'s own lookup. `c_s` enters the KT numerical viscosity on both
 sides (`advance.cpp:1227`, `fv.py:505`), so a small `p(e)` difference changes the dissipation.
 **Dump and diff `p(e)` and `cs2(e)` before running any hydro** — this sets the floor on any
@@ -141,12 +141,12 @@ size `Total_evolution_time_tau` for a slow run.
 ### 5. Reconstruction: match the limiter
 
 MUSIC uses generalized minmod with `Minmod_Theta 1.8` (`minmod.h:30-38`); `fv` uses plain
-minmod, θ = 1 ([fv.py:251-266](loc_libs/fast_data/fv.py#L251)). **Set `Minmod_Theta 1.0` in
+minmod, θ = 1 ([fv.py:251-266](../../loc_libs/fast_data/fv.py#L251)). **Set `Minmod_Theta 1.0` in
 the MUSIC input file** — free, and removes a first-order discrepancy.
 
 Not fixable from config: MUSIC's geometric source uses the discretized
 `cosh(Δη/2)/sinh(Δη/2)` form (`advance.cpp:1261-1277`) where `fv` uses the analytic one
-([fv.py:493-502](loc_libs/fast_data/fv.py#L493)); they agree only as Δη → 0, so expect an
+([fv.py:493-502](../../loc_libs/fast_data/fv.py#L493)); they agree only as Δη → 0, so expect an
 `O(Δη²/24) ≈ 0.4 %` floor at `Δη = 0.3125`. RK2 (Heun) and the replicate/clamp boundaries
 **do** match.
 
@@ -173,7 +173,7 @@ Not fixable from config: MUSIC's geometric source uses the discretized
 
 `evolve_event` defaults `zero_tail=True, stop_at_freezeout=True` and zeroes every frame from
 `ntau_freezeout − 1` on, to mimic MUSIC's file format
-([convert.py:80-101](loc_libs/fast_data/convert.py#L80)). Left on, you would be diffing
+([convert.py:80-101](../../loc_libs/fast_data/convert.py#L80)). Left on, you would be diffing
 MUSIC's real late-time fields against exact zeros. Pass `zero_tail=False,
 stop_at_freezeout=False` and bound the comparison window explicitly instead — and stay below
 the documented τ ≈ 9 fm divergence, since MUSIC's own `ntau` is capped by its Cornelius
@@ -183,7 +183,7 @@ freeze-out break (`evolve.cpp:395`), which is an unrelated criterion.
 
 `config.py` documents it as *"written if absent, reused if present"*, but `save_events` is
 **never called from `driver.py`** — `make_initial_state` only ever reads
-([driver.py:44-52](loc_libs/fast_data/driver.py#L44)). Write the IC explicitly.
+([driver.py:44-52](../../loc_libs/fast_data/driver.py#L44)). Write the IC explicitly.
 
 ---
 

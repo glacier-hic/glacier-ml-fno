@@ -1,1 +1,1 @@
---8<-- "addition_drafts/CausalFNO4d/README_normalisation.md"
+--8<-- "docs/addition_drafts/CausalFNO4d/README_normalisation.md"

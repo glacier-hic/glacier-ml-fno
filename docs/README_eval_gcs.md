@@ -4,16 +4,16 @@ Three files make up the GCS-enabled evaluation stack:
 
 | File | Purpose |
 |---|---|
-| [`eval_model/eval_gcs_clean.py`](eval_model/eval_gcs_clean.py) | **Recommended notebook** — clean, 4-cell setup + UI/plot cells |
-| [`eval_model/eval_gcs_setup.py`](eval_model/eval_gcs_setup.py) | Plain-Python backend module; imported by `eval_gcs_clean.py` |
-| [`eval_model/eval_gcs.py`](eval_model/eval_gcs.py) | Full self-contained notebook (all setup logic inline) |
+| [`eval_model/eval_gcs_clean.py`](../eval_model/eval_gcs_clean.py) | **Recommended notebook** — clean, 4-cell setup + UI/plot cells |
+| [`eval_model/eval_gcs_setup.py`](../eval_model/eval_gcs_setup.py) | Plain-Python backend module; imported by `eval_gcs_clean.py` |
+| [`eval_model/eval_gcs.py`](../eval_model/eval_gcs.py) | Full self-contained notebook (all setup logic inline) |
 
 `eval_gcs_clean.py` delegates all heavy work (config, GCS auth, data loading, model
 loading, inference) to `eval_gcs_setup.run_all()` via a single setup cell, then
 exposes only the visualization UI.  `eval_gcs.py` is kept for reference and contains
 the identical logic inline.
 
-Both notebooks extend [`eval_model/eval.py`](eval_model/eval.py) with support for
+Both notebooks extend [`eval_model/eval.py`](../eval_model/eval.py) with support for
 loading models and data from **Google Cloud Storage** and keep the same three
 evaluation modes (`basic`, `cont`, `metric`).
 
@@ -106,7 +106,7 @@ The config is a YAML file.  Its path is resolved in this order:
 2. `eval_gcs_config.yaml` in the current working directory
 
 A fully-annotated template is provided at
-[`eval_model/eval_gcs_config.yaml`](eval_model/eval_gcs_config.yaml).
+[`eval_model/eval_gcs_config.yaml`](../eval_model/eval_gcs_config.yaml).
 The table below documents every key.
 
 ### GCS authentication
@@ -613,7 +613,7 @@ pip install -r requirements-gcs.txt
 - [README_eval.md](README_eval.md) — original per-script evaluation notebooks
 - [README_eval_metric.md](README_eval_metric.md) — full documentation of the metric suite
 - [README_train_gcs.md](README_train_gcs.md) — training with GCS data sources
-- [`eval_model/eval_gcs_config.yaml`](eval_model/eval_gcs_config.yaml) — annotated config template
-- [`eval_model/eval_gcs_clean.py`](eval_model/eval_gcs_clean.py) — clean marimo notebook (recommended)
-- [`eval_model/eval_gcs_setup.py`](eval_model/eval_gcs_setup.py) — plain-Python setup backend
-- [`eval_model/eval_gcs.py`](eval_model/eval_gcs.py) — self-contained marimo notebook (all logic inline)
+- [`eval_model/eval_gcs_config.yaml`](../eval_model/eval_gcs_config.yaml) — annotated config template
+- [`eval_model/eval_gcs_clean.py`](../eval_model/eval_gcs_clean.py) — clean marimo notebook (recommended)
+- [`eval_model/eval_gcs_setup.py`](../eval_model/eval_gcs_setup.py) — plain-Python setup backend
+- [`eval_model/eval_gcs.py`](../eval_model/eval_gcs.py) — self-contained marimo notebook (all logic inline)

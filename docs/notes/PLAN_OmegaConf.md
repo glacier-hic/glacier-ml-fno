@@ -13,18 +13,18 @@ OmegaConf only, scoped to the active `workflow_torch/` scripts.** Legacy
 **What's painful today** (verified in code):
 
 1. **Duplicated unpacking** — the same ~40-line `cfg.get(...)` block is repeated in
-   [train.py:104-144](workflow_torch/train.py#L104-L144),
-   [resume.py:123-144](workflow_torch/resume.py#L123-L144),
-   [evaluate.py:98-127](workflow_torch/evaluate.py#L98-L127). Defaults are restated in
+   [train.py:104-144](../../workflow_torch/train.py#L104-L144),
+   [resume.py:123-144](../../workflow_torch/resume.py#L123-L144),
+   [evaluate.py:98-127](../../workflow_torch/evaluate.py#L98-L127). Defaults are restated in
    every file; a typo'd YAML key is silently ignored.
 2. **35 lines of hand-written config logging** per script
-   ([train.py:201-238](workflow_torch/train.py#L201-L238)).
+   ([train.py:201-238](../../workflow_torch/train.py#L201-L238)).
 3. **Correctness footgun** — architecture/slice params must be kept in sync *by hand*
    between the training config and `config_resume.yaml`/`config_eval.yaml`.
    `resume.py` re-declares `n_modes`/`hidden_channels`/slices and they *must match the
    checkpoint or loading fails*; `evaluate.py` works around it by re-reading the training
    config via `eval_cfg['train_config']`. The checkpoint already stores a copy of the raw
-   YAML ([training_utils.py:158](loc_libs/training_utils.py#L158)) but nothing loads it back.
+   YAML ([training_utils.py:158](../../loc_libs/training_utils.py#L158)) but nothing loads it back.
 
 **Intended outcome:** define the config schema *once* (typed, with defaults), validate at
 load time, dump it in one call, and make resume/eval *load the checkpoint's own resolved
@@ -34,7 +34,7 @@ config and merge a small override* — removing the manual-sync footgun. No chan
 ## Approach
 
 ### 1. Add the dependency
-- [pyproject.toml](pyproject.toml#L10): add `"omegaconf>=2.3"` to `dependencies`.
+- [pyproject.toml](../../pyproject.toml#L10): add `"omegaconf>=2.3"` to `dependencies`.
 
 ### 2. New shared schema module: `workflow_torch/_config.py`
 Lives next to `_model.py` (scripts already add the script dir to `sys.path`). Defines
@@ -65,23 +65,23 @@ typo-catch. The schema must therefore cover **every** key the current YAMLs use;
 by running each script once (see Verification).
 
 ### 3. `workflow_torch/train.py`
-- Replace `yaml.safe_load` + the 40-line unpack block ([L55-56](workflow_torch/train.py#L55-L56),
-  [L104-144](workflow_torch/train.py#L104-L144)) with `cfg = load_config(args.config, TrainConfig)`.
+- Replace `yaml.safe_load` + the 40-line unpack block ([L55-56](../../workflow_torch/train.py#L55-L56),
+  [L104-144](../../workflow_torch/train.py#L104-L144)) with `cfg = load_config(args.config, TrainConfig)`.
   Keep the existing local variable names by reading from `cfg` (still typed/centralized).
-- Replace the 35-line manual log dump ([L201-238](workflow_torch/train.py#L201-L238)) with
+- Replace the 35-line manual log dump ([L201-238](../../workflow_torch/train.py#L201-L238)) with
   `log(OmegaConf.to_yaml(cfg))`, retaining only the few *derived* log lines (resolved
   source paths, inferred HDF5/ROOT type).
 - In the save step, write the **resolved** config instead of copying the raw file:
   `OmegaConf.save(cfg, Path(model_dir) / 'config.yaml')`. Adjust
-  `save_last_checkpoint` call ([train.py ~L351](workflow_torch/train.py#L351)) /
-  [training_utils.py:158](loc_libs/training_utils.py#L158) so the self-contained config is
+  `save_last_checkpoint` call ([train.py ~L351](../../workflow_torch/train.py#L351)) /
+  [training_utils.py:158](../../loc_libs/training_utils.py#L158) so the self-contained config is
   the resolved one (drop the `shutil.copy2`, or pass the already-saved path).
 
 ### 4. `workflow_torch/resume.py` — load checkpoint config, merge override
 Reorder so the saved config drives architecture/slices instead of restating them:
 1. Read the small resume YAML first only to locate the checkpoint
    (`resume_model_source`, `resume_model_dir`/`model_dir`, `checkpoint_type/epoch`).
-2. Resolve/download the checkpoint dir (existing logic, [resume.py:250-276](workflow_torch/resume.py#L250-L276)).
+2. Resolve/download the checkpoint dir (existing logic, [resume.py:250-276](../../workflow_torch/resume.py#L250-L276)).
 3. `base = OmegaConf.load(ckpt_dir / 'config.yaml')` (the resolved train config saved in §3).
 4. `cfg = OmegaConf.merge(OmegaConf.structured(ResumeConfig), base, OmegaConf.load(args.config))`.
 - Result: `config_resume.yaml` shrinks to just the resume knobs — no more hand-copied
@@ -92,7 +92,7 @@ Reorder so the saved config drives architecture/slices instead of restating them
   `train_cfg = OmegaConf.merge(OmegaConf.structured(TrainConfig), OmegaConf.load(train_config))`.
 - Default `train_config` to `{model_dir}/config.yaml` so eval auto-uses the checkpoint's
   own resolved config (explicit path still honored). Keep the two-config structure;
-  just swap loaders + add validation, replacing [evaluate.py:98-127](workflow_torch/evaluate.py#L98-L127).
+  just swap loaders + add validation, replacing [evaluate.py:98-127](../../workflow_torch/evaluate.py#L98-L127).
 
 ## Critical files
 - `pyproject.toml` — add `omegaconf` dep.

@@ -1,1 +1,1 @@
---8<-- "README_eval_metric.md"
+--8<-- "docs/README_eval_metric.md"

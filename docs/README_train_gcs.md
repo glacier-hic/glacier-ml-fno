@@ -7,7 +7,7 @@ local copy of the dataset on the training machine.
 > For parameters, data format, normalisation, model architecture, metrics,
 > checkpoints, and output files see [README_train.md](README_train.md).
 
-> **Setup and environment** — see the main [README.md](README.md) for
+> **Setup and environment** — see the main [README.md](../README.md) for
 > installation, environment activation, pre-flight checks, and GCS package
 > installation (`--gcs` flag).
 

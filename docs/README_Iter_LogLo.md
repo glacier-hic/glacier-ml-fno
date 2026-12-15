@@ -9,9 +9,9 @@ If you are here to ask *"can I train on pairs and then roll out with source
 terms?"* — §11 answers it directly, with the boundary between what works today
 and what is not written yet.
 
-Companion documents: [`README.md`](README.md) (all model families),
+Companion documents: [`README.md`](../README.md) (all model families),
 [`README_train.md`](README_train.md) (the full training-config table),
-[`workflow_torch/README.md`](workflow_torch/README.md) (the CLI).
+[`workflow_torch/README.md`](../workflow_torch/README.md) (the CLI).
 Design rationale lives in `PLAN_LogLo_CNO.md`, `PLAN_iterative_rollout.md` and
 `PLAN_next_steps.md`; corrections found while implementing them are in
 `PLAN_LogLo_CNO_deviations.md`.

@@ -13,8 +13,8 @@ ArraySource  →  FluidDataset  →  collate_fn  →  DataLoader
   lazy)                                to-tensor)        shared by torch & MLX)
 ```
 
-Implementation: [`loc_libs/data/`](loc_libs/data/). This is the realisation of
-[`DATA_PIPELINE_PLAN.md`](DATA_PIPELINE_PLAN.md).
+Implementation: [`loc_libs/data/`](../loc_libs/data). This is the realisation of
+[`DATA_PIPELINE_PLAN.md`](notes/DATA_PIPELINE_PLAN.md).
 
 ---
 
@@ -70,15 +70,15 @@ the MLX `Trainer` converts them to `mx.array`. **Everything else is identical**,
 including the worker prefetch.
 
 In the training scripts this is already wired: see
-[`train_generic/train_h5.py`](train_generic/train_h5.py) (HDF5) and
-[`train_generic/train.py`](train_generic/train.py) (ROOT). You configure it
+[`train_generic/train_h5.py`](../train_generic/train_h5.py) (HDF5) and
+[`train_generic/train.py`](../train_generic/train.py) (ROOT). You configure it
 entirely from YAML — see [Configuration](#configuration).
 
 ---
 
 ## The pieces
 
-### Sources — [`data/sources.py`](loc_libs/data/sources.py)
+### Sources — [`data/sources.py`](../loc_libs/data/sources.py)
 
 A *source* is anything exposing `.shape`, `.dtype`, `__len__`, and
 `__getitem__` (int → 5-D event `(F, nx, ny, neta, ntau)`; slice → 6-D batch).
@@ -106,14 +106,14 @@ src = ZarrSource('gs://bucket/data.zarr', key='arr', storage_options=...)
 `RootSource[a:b]` is byte-for-byte equal to the matching slice of the old eager
 `read_3d_data` array, including the pad-to-`choose_ntau`.
 
-### `FluidDataset` — [`data/dataset.py`](loc_libs/data/dataset.py)
+### `FluidDataset` — [`data/dataset.py`](../loc_libs/data/dataset.py)
 
 Index/slice view over a source. Returns a **raw, unnormalised, un-windowed**
 event with the spatial/eta/tau slices applied. Train/val splits are expressed as
 index ranges (`np.arange(n_train)` / `np.arange(n_train, n_total)`) — no array
 copies.
 
-### `make_collate` — [`data/collate.py`](loc_libs/data/collate.py)
+### `make_collate` — [`data/collate.py`](../loc_libs/data/collate.py)
 
 Runs **once per batch, inside the worker**: stack → normalise (one vectorised
 `Normalizer.transform`) → first-tau-repeat window → to-tensor. Because
@@ -127,7 +127,7 @@ y = batch[..., 1:T]                 # τ steps 1 … T-1
 
 where `T` is the number of τ steps after `tauslice`.
 
-### `build_dataloaders` — [`data/loader.py`](loc_libs/data/loader.py)
+### `build_dataloaders` — [`data/loader.py`](../loc_libs/data/loader.py)
 
 Ties it together (see [signature](#build_dataloaders-arguments)): optional
 downsample wrap + coarse-grid bind → train/val split → normalizer (chunked
@@ -265,7 +265,7 @@ way when needed.
 
 ## Tests
 
-[`tests/test_data_pipeline.py`](tests/test_data_pipeline.py) (`DATA_PIPELINE_PLAN.md`
+[`tests/test_data_pipeline.py`](../tests/test_data_pipeline.py) (`DATA_PIPELINE_PLAN.md`
 §15). Data-backed tests auto-skip when the sample `.root` / `.h5` files are
 absent.
 

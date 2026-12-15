@@ -5,7 +5,7 @@ data stored in ROOT files. The model learns to evolve the hydrodynamic fields
 (energy density, transverse velocities, longitudinal velocity) from an initial
 τ-slice forward in proper time.
 
-> **Setup and environment** — see the main [README.md](README.md) for installation
+> **Setup and environment** — see the main [README.md](../README.md) for installation
 > instructions, environment activation, pre-flight checks, and cloud storage setup.
 
 ---

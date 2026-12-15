@@ -836,7 +836,7 @@ Only then is the envelope's marginal contribution (D7) measurable.
 
    The draft already separates them at a method boundary:
    `CausalLogLoBlock._spatial_forward(x_bt, apply_activation)`
-   (`addition_drafts/CausalLogLo4d/causal_loglo_4d_v2.py:415`) computes all three
+   (`docs/addition_drafts/CausalLogLo4d/causal_loglo_4d_v2.py:415`) computes all three
    branches on a 5-D tensor; the block's `forward` folds T in before it and
    unfolds plus runs the causal `Conv1d` after. **A LOGLO-3D block is
    `_spatial_forward` applied directly to `(B, C, X, Y, Z)`** — dropping the

@@ -2,7 +2,7 @@
 
 Coarsen the spatial grid (and optionally skip τ steps) of the 3+1D FNO fluid
 data — either **once, into a new HDF5 file**, or **on the fly inside the
-DataLoader**. Single implementation in [`loc_libs/downsample.py`](loc_libs/downsample.py);
+DataLoader**. Single implementation in [`loc_libs/downsample.py`](../loc_libs/downsample.py);
 both paths call the same `downsample()` core so an offline file and an
 in-loader view produce bit-identical arrays.
 
@@ -142,7 +142,7 @@ data:   arr             (nevents, nFeatures, nx', ny', neta', ntau')
 
 ## Way 2 — downsample in the DataLoader (no new file)
 
-Wired into [`train_torch/train_torch_h5_sel.py`](train_torch/train_torch_h5_sel.py)
+Wired into [`train_torch/train_torch_h5_sel.py`](../train_torch/train_torch_h5_sel.py)
 exactly like the `xyslice` / `etaslice` / `tauslice` options, and **off by
 default**. Add a `downsample:` block to the config and it is applied to the lazy
 (or eager) `arr` *before* the slices — so the slices then act on the coarse grid:

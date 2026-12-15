@@ -4,11 +4,11 @@ Training pipeline for a 4-dimensional Fourier Neural Operator (FNO) applied to
 relativistic heavy-ion collision data (hydrodynamic initial conditions → final
 state observables). 
 
-The PyTorch FNO implementation in [neuraloperator-4d-2.0.0/](neuraloperator-4d-2.0.0/) is a
+The PyTorch FNO implementation in [neuraloperator-4d-2.0.0/](neuraloperator-4d-2.0.0) is a
 **minimal fork** of the upstream [neuraloperator](https://github.com/neuraloperator/neuraloperator)
 library by Kossaifi, Kovachki, Li, et al. and all credits goes to these authors [Credits and Attribution](#credits-and-attribution). 
 
-The MLX port (heavy usage of Claude Sonnet 4.6) is following the PyTorch implementation as closely as possible, some constraints still exist and not every model can be ported as this moment (see [PORTING_NOTES.md](PORTING_NOTES.md)). Since no real physics tests and direct comparison to the PyTorch version is performed yet, consider the MLX **experimental** and should without out further verification only used to develop infra structure and other aspects localy on a Mac and not physics!
+The MLX port (heavy usage of Claude Sonnet 4.6) is following the PyTorch implementation as closely as possible, some constraints still exist and not every model can be ported as this moment (see [PORTING_NOTES.md](docs/PORTING_NOTES.md)). Since no real physics tests and direct comparison to the PyTorch version is performed yet, consider the MLX **experimental** and should without out further verification only used to develop infra structure and other aspects localy on a Mac and not physics!
 
 Two parallel training stacks are provided:
 
@@ -416,7 +416,7 @@ installed manually).
 
 For GCS specifically, dedicated end-to-end training scripts are available in
 `train_gcs/` — they handle authentication and the choice between streaming
-and downloading automatically.  See [README_train_gcs.md](README_train_gcs.md).
+and downloading automatically.  See [README_train_gcs.md](docs/README_train_gcs.md).
 
 ---
 
@@ -442,7 +442,7 @@ train_ratio = 0.8
 
 ### PyTorch path (Linux / Lambda)
 
-See [README_train.md](README_train.md) for a full description of parameters,
+See [README_train.md](docs/README_train.md) for a full description of parameters,
 input format, output files, and the `loc_libs` helpers used.
 
 ```bash
@@ -500,7 +500,7 @@ python test_train_mlx_yaml_norm_gcs_download.py --config config_gcs_download.yam
 
 GCS packages must be installed first (`bash install.sh --gcs`), and a
 service-account JSON key file is required.  Full setup instructions and all
-new YAML keys are documented in **[README_train_gcs.md](README_train_gcs.md)**.
+new YAML keys are documented in **[README_train_gcs.md](docs/README_train_gcs.md)**.
 
 ---
 
@@ -517,8 +517,8 @@ marimo edit train/apply.py
 
 ### Evaluation
 
-Six marimo evaluation notebooks live in `train/`.  See [README_eval.md](README_eval.md)
-for the visual/contour notebooks and [README_eval_metric.md](README_eval_metric.md)
+Six marimo evaluation notebooks live in `train/`.  See [README_eval.md](docs/README_eval.md)
+for the visual/contour notebooks and [README_eval_metric.md](docs/README_eval_metric.md)
 for the full metric suite.
 
 | Script | Framework | Output |
@@ -537,7 +537,7 @@ marimo run eval_model_test_metric_mlx.py     # full metric suite — MLX
 ```
 
 Marimo is not installed by default; run `bash install_marimo.sh` after
-activating the FNO4d environment (see [README_eval.md](README_eval.md#installing-marimo-optional)).
+activating the FNO4d environment (see [README_eval.md](docs/README_eval.md#installing-marimo-optional)).
 
 ---
 
@@ -632,7 +632,7 @@ physics gate.
 ### Documentation
 
 Full mathematical definitions, physical motivation, code examples, and API
-reference: **[README_eval_metric.md](README_eval_metric.md)**
+reference: **[README_eval_metric.md](docs/README_eval_metric.md)**
 
 ---
 
@@ -698,7 +698,7 @@ the model architecture is read from the training YAML or from an exported JSON.
 > After that the resulting `.safetensors` file can be copied anywhere and used
 > with `fno_infer` without any Python dependency.
 
-**Source:** [neuralop_mlx_cpp/](neuralop_mlx_cpp/) — see [neuralop_mlx_cpp/README.md](neuralop_mlx_cpp/README.md) for full build and usage instructions.
+**Source:** [neuralop_mlx_cpp/](neuralop_mlx_cpp) — see [neuralop_mlx_cpp/README.md](neuralop_mlx_cpp/README.md) for full build and usage instructions.
 
 **Quick start:**
 
@@ -797,7 +797,7 @@ python -m pytest tests/ -v
 
 ### `neuraloperator` — PyTorch package
 
-The PyTorch FNO implementation in [neuraloperator-4d-2.0.0/](neuraloperator-4d-2.0.0/) is a
+The PyTorch FNO implementation in [neuraloperator-4d-2.0.0/](neuraloperator-4d-2.0.0) is a
 **minimal fork** of the upstream [neuraloperator](https://github.com/neuraloperator/neuraloperator)
 library by Kossaifi, Kovachki, Li, et al.  The specific modifications are documented in:
 
@@ -926,7 +926,7 @@ The MLX port is an independent reimplementation of the FNO and its training infr
 [Apple MLX](https://github.com/ml-explore/mlx), written to match the behaviour of the PyTorch
 stack on Apple Silicon.  It is not a mechanical translation of the upstream `neuraloperator`
 source.  Weight transfer from trained PyTorch checkpoints is supported via `load_from_torch`
-(see [README_mlx.md](README_mlx.md) and [PORTING_NOTES.md](PORTING_NOTES.md)).
+(see [README_mlx.md](docs/README_mlx.md) and [PORTING_NOTES.md](docs/PORTING_NOTES.md)).
 
 ---
 
@@ -1187,7 +1187,7 @@ as `FNOTauEta` (input concatenation + per-block bias refresh), giving the
 network explicit positional information along both axes.
 
 Full architecture details and parameter-mapping table from TFNO:
-see [`addition_drafts/CausalFNO4d/README_causal_4d.md`](addition_drafts/CausalFNO4d/README_causal_4d.md).
+see [`docs/addition_drafts/CausalFNO4d/README_causal_4d.md`](docs/addition_drafts/CausalFNO4d/README_causal_4d.md).
 
 ### Choosing parameters
 
@@ -1426,7 +1426,7 @@ Because τ never enters the spectral domain, one weight set runs at any `T`
 
 > For the LOGLO trunk specifically — every setting, all four training
 > setups, the Tier 1 / Tier 2 sampling tiers and the rollout paths in one
-> place — see [`README_Iter_LogLo.md`](README_Iter_LogLo.md).
+> place — see [`README_Iter_LogLo.md`](docs/README_Iter_LogLo.md).
 
 **Read this before configuring `windowing:` or interpreting an eval number.** The
 `windowing:` mode is a *data* decision — the model architecture, parameter count

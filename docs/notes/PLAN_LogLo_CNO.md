@@ -2,7 +2,7 @@
 
 Status: design recorded 2026-09-14, verified against `7302307`. Implementation
 not started.
-Depends on: `addition_drafts/CausalLogLo4d/{causal_loglo_4d_v2.py,
+Depends on: `docs/addition_drafts/CausalLogLo4d/{causal_loglo_4d_v2.py,
 loglo_fno_4d.py, cno3d_local_branch.py}` (drafts to port),
 `neuraloperator-4d-2.0.0/neuralop/` (target package),
 `workflow_torch/_model.py` (the single construction seam).
@@ -476,7 +476,7 @@ Then: `config.yaml:59` `model_type` enum plus a `loglo_tau_eta:` kwargs block;
 `train.py:24/136`, `resume.py:154`, `evaluate.py:104`; the `ValueError` at
 `_model.py:102-104`; docs at `README.md:1143` (follow its "Physical motivation"
 section pattern), `README_train.md:122-123`, `workflow_torch/README.md:80`; and
-`addition_drafts/README.md:9`, whose **EtaTauEmbedding** column reads ❌ for
+`docs/addition_drafts/README.md:9`, whose **EtaTauEmbedding** column reads ❌ for
 `CausalLogLo4d/` precisely because the draft has no τ/η embedding — adding both
 flips it to ✅.
 
