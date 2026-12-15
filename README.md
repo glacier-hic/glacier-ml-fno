@@ -32,7 +32,7 @@ Two training stacks:
 |---|---|---|---|
 | PyTorch | `neuralop` (minimal fork in `external/neuraloperator-4d-2.0.0/`) | CUDA, CPU | production |
 | MLX | `neuralop_mlx` (`python/neuralop_mlx/`) | Metal (Apple silicon) | experimental: inference checked against PyTorch, training to be validated |
-| C++ / Metal | `neuralop_mlx_cpp` | Metal | experimental, no physics tests yet |
+| C++ / Metal | `neuralop_mlx_cpp` | Metal (CPU on Linux) | experimental: the FNO matches PyTorch to 1e-7 (`tests/test_export_cpp.py`), no physics tests yet |
 
 The PyTorch FNO is a **minimal fork** of [neuraloperator](https://github.com/neuraloperator/neuraloperator)
 by Kossaifi, Kovachki, Li et al.; all credit for it goes to its authors
@@ -304,23 +304,20 @@ optimizer = AdamW(model.parameters(), lr=8e-3, weight_decay=1e-4)
 
 ### `neuralop_mlx_cpp` — C++ inference library (Apple Silicon)
 
-A self-contained C++ / Metal inference library that runs trained FNO models
-directly — no Python or MLX Python package required at inference time.
-Weights are loaded from the `.safetensors` file produced during training;
-the model architecture is read from the training YAML or from an exported JSON.
+A C++ / Metal inference library that runs trained FNO models without Python at inference
+time; it links MLX's C++ library (`libmlx`, from the MLX package it was built against; copy it
+along to run elsewhere). The weights are a `.safetensors` file: `workflow_mlx` writes one in
+the right layout, a PyTorch checkpoint is exported once. The architecture comes from the
+training YAML or the exported JSON.
 
-> **Weight conversion prerequisite:** The `.safetensors` file is produced by the
-> `cpp/neuralop_mlx_cpp/tools/export_weights.py` script, which requires the Python
-> `neuralop_mlx` package (and hence MLX) to load and re-save the PyTorch checkpoint.
-> This one-time conversion step is run on the same Mac used for training:
+> **Export a PyTorch checkpoint first** (`workflow_torch` writes `.pt` files). The script needs
+> the Python `neuralop_mlx` package (MLX), and builds a plain `FNO`:
 > ```bash
 > python cpp/neuralop_mlx_cpp/tools/export_weights.py \
->     workflow_torch/checkpoints/best_model.safetensors \
->     workflow_torch/checkpoints/config.yaml \
->     best_model_cpp.safetensors
+>     --pt workflow_torch/checkpoints/best_model_state_dict.pt \
+>     --train-config workflow_torch/config.yaml \
+>     --out best_model_cpp.safetensors --config-out best_model_cpp.json
 > ```
-> After that the resulting `.safetensors` file can be copied anywhere and used
-> with `fno_infer` without any Python dependency.
 
 **Source:** [cpp/neuralop_mlx_cpp/](cpp/neuralop_mlx_cpp) — see [cpp/neuralop_mlx_cpp/README.md](cpp/neuralop_mlx_cpp/README.md) for full build and usage instructions.
 
@@ -335,22 +332,28 @@ print(os.path.join(list(sp.submodule_search_locations)[0],'share','cmake','MLX')
 ") ..
 make -j$(sysctl -n hw.ncpu)
 
-# Run inference (Metal kernel, default)
-./fno_infer ../../../workflow_torch/checkpoints/best_model.safetensors \
-            ../../../workflow_torch/checkpoints/config.yaml \
-            5 64 64 32 64
+# Run inference (Metal kernel, default) on a seeded random input: batch 1, grid 64x64x32x64
+./fno_infer ../../../best_model_cpp.safetensors ../../../best_model_cpp.json 1 64 64 32 64
 
-# Force CPU matmul path (for benchmarking / no Metal toolchain)
-./fno_infer --cpu ../../../workflow_torch/checkpoints/best_model.safetensors \
-            ../../../workflow_torch/checkpoints/config.yaml \
-            5 64 64 32 64
+# The matmul contraction instead of the Metal kernel (still on the GPU, not the CPU)
+./fno_infer --cpu ../../../best_model_cpp.safetensors ../../../best_model_cpp.json 1 64 64 32 64
+
+# A fixed input (key "x" of a safetensors file), the input and output written out
+./fno_infer --input x.safetensors --output y.safetensors \
+            ../../../best_model_cpp.safetensors ../../../best_model_cpp.json
 ```
+
+On Linux the library builds and runs with the `mlx[cpu]` wheel (no Metal), which is how
+`tests/test_export_cpp.py` checks it: `NEURALOP_CPP_BIN=<build>/fno_infer python -m pytest
+tests/test_export_cpp.py`.
 
 **Key features:**
 - Reads weights from `.safetensors` exported by `tools/export_weights.py` (one-time Python step)
 - Accepts the training YAML as-is; unknown keys are silently ignored
-- Two spectral contraction back-ends: custom Metal kernel (default) or MLX matmul fallback (`--cpu`)
-- Runtime `--cpu` flag allows comparing both paths without recompiling
+- Two spectral contraction back-ends: custom Metal kernel (default) or reshape + batched matmul
+  (`--cpu`, which still runs on MLX's default device, the GPU on a Mac)
+- Runtime `--cpu` flag allows comparing both paths without recompiling; `--seed`, `--input`
+  and `--output` make runs comparable
 - CMake auto-detects Metal toolchain availability; falls back to matmul path if absent
 
 > **Note:** The custom Metal kernel and the MLX matmul path both execute on the Apple GPU.

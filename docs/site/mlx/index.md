@@ -10,7 +10,7 @@ a Mac; train production models and do physics with the PyTorch stack
 |---|---|---|---|
 | PyTorch | `neuralop` (the fork in `external/neuraloperator-4d-2.0.0/`) | CUDA, CPU | production |
 | MLX | `neuralop_mlx` (`python/neuralop_mlx/`) | Metal (Apple silicon) | experimental: inference checked against PyTorch, training to be validated |
-| C++ / Metal | `neuralop_mlx_cpp` (`cpp/neuralop_mlx_cpp/`) | Metal | experimental, no physics tests yet |
+| C++ / Metal | `neuralop_mlx_cpp` (`cpp/neuralop_mlx_cpp/`) | Metal (CPU on Linux) | experimental: matches PyTorch to 1e-7, no physics tests yet |
 
 ## Why a port
 

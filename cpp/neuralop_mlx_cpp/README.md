@@ -13,9 +13,12 @@ where the standard PyTorch/MPS backend has a broken complex FFT.
 - **Correct complex N-D FFT** via MLX (fixes the PyTorch/MPS bug)
 - **Custom Metal kernel** for the spectral contraction (default)
   — falls back to reshape + batched matmul when Metal is unavailable
-- **Direct weight loading** from PyTorch `.safetensors` or MLX `.safetensors`
-- **No Python runtime** required at inference time
-- Single-pass `cmake` + `make` build
+- **Weight loading** from MLX `.safetensors` (`export_weights.py`, `workflow_mlx`) or
+  PyTorch `.safetensors` (the latter not yet tested)
+- **No Python runtime** at inference time; `fno_infer` links `libmlx` from the MLX package
+  it was built against (copy `libmlx` along to run it elsewhere)
+- Single-pass `cmake` + `make` build; on Linux with the `mlx[cpu]` wheel too (no Metal)
+- **Checked against PyTorch:** `tests/test_export_cpp.py` (max difference ~1e-7)
 
 ---
 
@@ -44,7 +47,7 @@ where the standard PyTorch/MPS backend has a broken complex FFT.
 ### 2. Build
 
 ```bash
-cd /path/to/FNO4d
+cd /path/to/glacier-ml-fno
 
 cmake \
   -DMLX_DIR=$(python -c "import importlib.util, os; sp=importlib.util.find_spec('mlx'); print(os.path.join(list(sp.submodule_search_locations)[0],'share','cmake','MLX'))") \
@@ -77,8 +80,10 @@ python cpp/neuralop_mlx_cpp/tools/export_weights.py \
     --config-out model_config.json
 ```
 
-Or if you already have a PyTorch safetensors file, it can be loaded directly
-(the weight loader auto-detects the format).
+The script builds a plain `FNO` (`positional_embedding` "grid" or none; `fft_norm`
+"forward" only). `--safetensors FILE` converts a PyTorch safetensors file instead. A
+`workflow_mlx` checkpoint (`best_model.safetensors`) is already in the MLX layout and runs with
+its training YAML as it is.
 
 ### 4. Run inference
 
@@ -86,8 +91,25 @@ Or if you already have a PyTorch safetensors file, it can be loaded directly
 ./cpp/neuralop_mlx_cpp/build/fno_infer \
     weights.safetensors \
     model_config.json \
-    1 50 50 50 10     # batch=1, spatial=(50,50,50,10)
+    1 50 50 50 10     # batch=1, spatial=(50,50,50,10); a random input, --seed N (default 0)
 ```
+
+| flag | meaning |
+|---|---|
+| `--cpu`, `--matmul` | the reshape + batched-matmul contraction instead of the Metal kernel; it still runs on MLX's default device (the GPU on a Mac), not on the CPU |
+| `--seed N` | seed of the random input (default 0) |
+| `--input FILE` | the input from `FILE.safetensors` (key `x`, `(B, C, d0, …)`); batch and grid then come from the file |
+| `--output FILE` | write the input and the output (`x`, `y`) to `FILE.safetensors` |
+
+### 5. Check it against PyTorch
+
+```bash
+NEURALOP_CPP_BIN=cpp/neuralop_mlx_cpp/build/fno_infer python -m pytest -q tests/test_export_cpp.py
+```
+
+The test builds a small PyTorch FNO, exports it, and compares the PyTorch, MLX and C++ outputs
+(both contractions) on one input. On Linux, build against the `mlx[cpu]` wheel
+(`pip install "mlx[cpu]"`): the matmul path is built and the test runs the same way.
 
 ---
 
@@ -247,11 +269,12 @@ See the root `README.md` for the physics motivation and design rationale.
 | `src/ops.cpp` | Implementations of the above |
 | `src/weight_loader.h/.cpp` | `load_weights(FNOTauEta&, path)` overload |
 
-Add `fno_tau_eta.cpp` to your `CMakeLists.txt` source list alongside `fno.cpp`.
+`fno_tau_eta.cpp` is part of the library. It compiles, but has no test against the Python
+`FNOTauEta` yet.
 
 ### Inference example
 
-`tau_vals` and `eta_vals` are **not** stored in the checkpoint (only `_tau_max` / `_eta_max` are).  `NormFn3d` is stateless — the physical grid parameters (`tau_min`, `dtau`, `eta_min`, `deta`) are not persisted automatically and must be tracked in your training YAML or read from the data dict returned by `read_3d_data()`.  Unlike the Python backends, the C++ API has **no** empty-vector fallback — both vectors must always be provided.
+`tau_vals` and `eta_vals` are **not** stored in the checkpoint (only `_tau_max` / `_eta_max` are).  `NormFn3d` is stateless — the physical grid parameters (`tau_min`, `dtau`, `eta_min`, `deta`) are not persisted automatically and are recorded by `workflow_torch` in `embedding_grid.json` next to the checkpoint.  Unlike the Python backends, the C++ API has **no** empty-vector fallback — both vectors must always be provided.
 
 ```cpp
 #include "fno_tau_eta.h"

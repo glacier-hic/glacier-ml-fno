@@ -164,7 +164,7 @@ When `NEURALOP_USE_METAL=OFF` or Metal unavailable:
 ```
 # Step 1: Export PyTorch → MLX safetensors + config JSON
 conda activate fno_env_mlx
-python neuralop_mlx_cpp/tools/export_weights.py \
+python cpp/neuralop_mlx_cpp/tools/export_weights.py \
     --pt path/to/best_model.pt \
     --train-config path/to/config.yaml \
     --out weights.safetensors \
