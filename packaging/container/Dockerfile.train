@@ -1,0 +1,125 @@
+# Dockerfile.train -- the glacier-ml-fno training image: PyTorch (CUDA), glacierfno, the vendored
+# neuraloperator fork, pyglacier's Python parts, and the OSDF tools, ready to train on a cluster
+# or a cloud GPU instance (Lambda, ...) with workflow_torch.
+#
+# Layout: /opt/glacier-ml-fno (the repository at FNO_REF, installed editable: mount a clone of
+# your own over it to run other code), /opt/venv (Python 3.12, on the PATH), /opt/glacier-osdf
+# (glacier's js_osdf.py at the pinned glacier commit), /work (the working directory: mount your
+# runs there). Usage: README.md here; plan of the variants: docker-train.yml.
+#
+# The build context is this folder (packaging/container); the repository is cloned inside, at
+# FNO_REF (a branch, a tag or a commit; the CI passes a commit). One Dockerfile for all variants:
+#
+#   cu126 (default)  PyTorch's CUDA 12.6 wheels: sm_50-sm_90 (V100, A100, L40S, H100, GH200);
+#                    the host driver must be R560 or later (Docker's NVIDIA runtime checks it)
+#     docker build -t glacier-ml-fno:cu126 -f Dockerfile.train .
+#
+#   cu130            PyTorch's CUDA 13.0 wheels: + Blackwell (B200, GB200, RTX 50xx, GB10);
+#                    the host driver must be R580 or later
+#     docker build -t glacier-ml-fno:cu130 -f Dockerfile.train \
+#       --build-arg CUDA_VERSION=13.0.2 --build-arg TORCH_CUDA=cu130 .
+#
+# amd64 and arm64 alike (PyTorch publishes both). No GPU is needed to build. The CUDA libraries
+# come with the torch wheel; the nvidia/cuda base adds only the runtime's environment (the
+# NVIDIA container toolkit's variables and the driver check).
+
+ARG CUDA_VERSION=12.6.3
+ARG UBUNTU=ubuntu24.04
+FROM nvidia/cuda:${CUDA_VERSION}-base-${UBUNTU}
+
+ARG DEBIAN_FRONTEND=noninteractive
+ARG TARGETARCH
+ARG CUDA_VERSION
+# PyTorch: the version and its wheel index (cu126, cu130, ...)
+ARG TORCH_VERSION=2.11.0
+ARG TORCH_CUDA=cu126
+# The glacier-ml-fno repository and the ref to build (the CI resolves it to a commit)
+ARG FNO_REPO=https://github.com/glacier-hic/glacier-ml-fno.git
+ARG FNO_REF=main
+# Pelican's CLI (pelican object get/put), checked against the release's checksums
+ARG PELICAN_VERSION=7.26.2
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# The nvidia/cuda images configure NVIDIA's apt repository; nothing comes from it here.
+RUN rm -f /etc/apt/sources.list.d/cuda*.list \
+  && apt-get -o Acquire::Retries=5 update \
+  && apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+       python3 python3-venv git ca-certificates wget curl less nano \
+  && rm -rf /var/lib/apt/lists/*
+
+# ── Python 3.12 venv + PyTorch ─────────────────────────────────────────────────────
+# torch first, from PyTorch's index: the CUDA build is chosen here. The constraints file keeps
+# every later install from replacing it.
+RUN python3 -m venv /opt/venv \
+  && /opt/venv/bin/pip install --no-cache-dir -U pip setuptools wheel \
+  && /opt/venv/bin/pip install --no-cache-dir "torch==${TORCH_VERSION}" \
+       --index-url "https://download.pytorch.org/whl/${TORCH_CUDA}" \
+  && /opt/venv/bin/pip freeze | grep -i '^torch==' > /opt/venv/torch-constraint.txt \
+  && cat /opt/venv/torch-constraint.txt
+ENV PATH=/opt/venv/bin:$PATH \
+    PIP_CONSTRAINT=/opt/venv/torch-constraint.txt
+
+# ── Pelican CLI ────────────────────────────────────────────────────────────────────
+RUN PARCH=$([ "$TARGETARCH" = "arm64" ] && echo "arm64" || echo "x86_64") \
+  && url="https://github.com/PelicanPlatform/pelican/releases/download/v${PELICAN_VERSION}" \
+  && cd /tmp && wget -q "$url/pelican_Linux_${PARCH}.tar.gz" "$url/checksums.txt" \
+  && grep " pelican_Linux_${PARCH}.tar.gz\$" checksums.txt | sha256sum -c - \
+  && tar xzf "pelican_Linux_${PARCH}.tar.gz" \
+  && install -m 755 "pelican-${PELICAN_VERSION}/pelican" /usr/local/bin/pelican \
+  && rm -rf pelican_Linux_* checksums.txt "pelican-${PELICAN_VERSION}"
+
+# ── glacier-ml-fno, the fork, pyglacier, the OSDF tool ─────────────────────────────
+# pyglacier: glacier's python/ at the commit tools/install/install.sh pins (PYGLACIER_PIN), the
+# one that has pyglacier.evolution_layout; js_osdf.py and transfer_core.py from the same commit.
+RUN git clone -q "$FNO_REPO" /opt/glacier-ml-fno && cd /opt/glacier-ml-fno \
+  && git checkout -q "$FNO_REF" && git log --oneline -1 \
+  && PIN=$(sed -n 's/^PYGLACIER_PIN="\([0-9a-f]\{40\}\)"$/\1/p' tools/install/install.sh) \
+  && [ -n "$PIN" ] || { echo "no PYGLACIER_PIN in tools/install/install.sh" >&2; exit 1; } \
+  && echo "$PIN" > /opt/glacier-ml-fno/.pyglacier_pin \
+  && pip install --no-cache-dir "pyglacier @ git+https://github.com/glacier-hic/glacier@${PIN}#subdirectory=python" \
+  && pip install --no-cache-dir -e "/opt/glacier-ml-fno/python[osdf,gcs,test]" \
+       -e /opt/glacier-ml-fno/external/neuraloperator-4d-2.0.0 \
+       "google-crc32c>=1.5" \
+  && mkdir -p /opt/glacier-osdf \
+  && for f in js_osdf.py transfer_core.py README.md; do \
+       wget -q "https://raw.githubusercontent.com/glacier-hic/glacier/${PIN}/tools/remote_transfer/$f" \
+            -O "/opt/glacier-osdf/$f"; done \
+  && python -c "import torch, neuralop, glacierfno.data, glacierfno.remote, pyglacier.evolution_layout, pelicanfs, gcsfs; print('imports ok', torch.__version__, glacierfno.__version__)"
+
+# ── Commands and provenance ────────────────────────────────────────────────────────
+COPY bin/ /usr/local/bin/
+# js_osdf and js_osdf.py: glacier-osdf under the names GLACIER's docs use (js_osdf.py login, ...)
+RUN chmod 755 /usr/local/bin/glacier-* /usr/local/bin/fno-* \
+  && ln -s glacier-osdf /usr/local/bin/js_osdf \
+  && ln -s glacier-osdf /usr/local/bin/js_osdf.py \
+  && cd /opt/glacier-ml-fno \
+  && { echo "# glacier-ml-fno training image build $(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
+       echo "glacier-ml-fno $(git rev-parse HEAD) ($(git describe --tags --always 2>/dev/null))"; \
+       echo "pyglacier glacier@$(cat .pyglacier_pin)"; \
+       echo "torch $(python -c 'import torch; print(torch.__version__, "CUDA", torch.version.cuda, " ".join(torch.cuda.get_arch_list()))')"; \
+       echo "base nvidia/cuda:${CUDA_VERSION}, $(uname -m)"; \
+       echo "pelican $(pelican --version 2>&1 | head -1)"; \
+     } > /opt/glacier-ml-fno/BUILD_INFO.txt \
+  && pip freeze > /opt/glacier-ml-fno/pip-freeze.txt \
+  && cat /opt/glacier-ml-fno/BUILD_INFO.txt \
+  && rm -rf /opt/glacier-ml-fno/.git \
+  && mkdir -p /work && chmod 1777 /work
+
+# js_osdf.py runs in this venv (it would otherwise make its own in ~/.cache/js_osdf);
+# glacierfno.remote's uploads find it as glacier-osdf. HDF5 locking off: data on NFS/Lustre.
+ENV JS_OSDF_NO_ENV=1 \
+    GLACIER_OSDF_TOOL=/usr/local/bin/glacier-osdf \
+    HDF5_USE_FILE_LOCKING=FALSE \
+    MPLBACKEND=Agg \
+    PYTHONUNBUFFERED=1 \
+    GLACIER_FNO_HOME=/opt/glacier-ml-fno
+
+LABEL org.opencontainers.image.title="glacier-ml-fno" \
+      org.opencontainers.image.description="Training image of glacier-ml-fno: PyTorch, glacierfno, the neuraloperator fork, OSDF tools" \
+      org.opencontainers.image.source="https://github.com/glacier-hic/glacier-ml-fno" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later"
+
+WORKDIR /work
+ENTRYPOINT ["/usr/local/bin/glacier-fno-entry"]
+CMD ["bash"]

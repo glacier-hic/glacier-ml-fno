@@ -110,6 +110,20 @@ flushed first:
 
 From Python, the same: `glacierfno.remote.upload_dir("out/run01", "osdf:///fno4hic/runs/run01")`.
 
+**By hand**, as a backup or for files the workflow does not move, the same tool, with the same
+layout:
+
+```bash
+glacier-osdf download test/glacierfno/AuAu_0_10_hydro --to data       # /fno4hic reads without a login
+glacier-osdf login                                                    # once, to write
+glacier-osdf upload out --prefix runs/run01 --as logs                 # -> osdf:///fno4hic/runs/run01/logs/
+glacier-osdf upload checkpoints --prefix runs/run01                   # -> .../runs/run01/checkpoints/
+```
+
+`glacier-osdf` is a command in the [training image](../start/container.md) and in GLACIER's Mac
+wheel; elsewhere it is `tools/remote_transfer/js_osdf.py` of a glacier checkout. The image also
+has the Pelican CLI (`pelican object get/put`) as a last resort.
+
 ## Resuming from a remote checkpoint
 
 `resume.py` with `resume_model_source: remote` reads the checkpoint directory from an `osdf://` or

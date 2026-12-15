@@ -1,0 +1,9 @@
+#!/bin/bash
+# The image's entrypoint under docker run (apptainer exec does not use it, and keeps your home).
+# HOME is /work, the mounted working directory, so the OSDF login (~/.config/js_osdf), pip's and
+# torch's caches outlive the container. (With --user the image's own home would be lost: the
+# base image's user 'ubuntu' has uid 1000.) GLACIER_FNO_KEEP_HOME=1 leaves HOME alone.
+if [ -z "${GLACIER_FNO_KEEP_HOME:-}" ]; then
+    export HOME=/work
+fi
+exec "$@"

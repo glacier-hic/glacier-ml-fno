@@ -8,6 +8,17 @@ FNO4d (`0.1` to `0.7.6`, `v0.6.1`) and `fno4d-final`, its last state, stay for i
 The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Rev. C 113,
 014904 (2026), arXiv:2507.23598.
 
+## Unreleased
+
+### New
+
+- **The training image** `ghcr.io/glacier-hic/glacier-ml-fno:cu126` and `:cu130`, amd64 and
+  arm64 (`packaging/container/Dockerfile.train`, built and pushed by the manual workflow
+  `docker-train.yml`): PyTorch 2.11.0 with its CUDA wheels, glacierfno and the fork at a fixed
+  commit, pyglacier's Python parts, Google Cloud Storage, and the OSDF by hand as well as in the
+  workflow (`glacier-osdf`, glacier's `js_osdf.py`; the `pelican` CLI). Commands
+  `glacier-fno-init`, `glacier-fno-check`, `fno-train`, `fno-resume`, `fno-evaluate`.
+
 ## 0.1.0 (2026-12-15), tag `glacier-v0.1.0`
 
 The first release as glacier-ml-fno: FNO4d (`fno4d-final`) moved to glacier-hic, restructured as
