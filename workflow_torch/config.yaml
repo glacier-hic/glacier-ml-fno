@@ -69,6 +69,11 @@ overwrite_cache:   false     # fetch again even if the cached copy has the remot
 normalization:
   name: none              # none | etau75_3d | etau75_eta_3d |
                           # etau75_eta_shape_3d | cosh_etau75_3d
+  # vz_target: raw        # raw | minus_tanh_eta: train on vz - tanh(eta_s), the deviation
+                          #   from Bjorken flow. The Cartesian vz runs from -1 to +1 across
+                          #   the eta grid, a jump of 2 at the periodic eta wrap of the
+                          #   spectral layers; the difference has none. Inverted (and |vz|
+                          #   clipped to 1) wherever the normalizer is undone.
 norm_chunk_size: 64       # [data-driven] events per chunk when fitting the ref
 
 # --- downsampling (optional) -----------------------------------------------
@@ -196,6 +201,8 @@ n_modes: [32, 32, 16, 16] # [x, y, eta, tau] -- ONE key shared by every model_ty
 #  n_modes_spatial: [32, 32, 16]   # explicit override of the n_modes[:3] default
 
 # --- training --------------------------------------------------------------
+# seed: 1234              # seeds python, numpy, torch (init, shuffling) and the window
+                          #   sampler; absent/null = unseeded
 n_epochs: 1
 batch_size: 1
 checkpoint_freq: null     # periodic checkpoint every N epochs; null = off

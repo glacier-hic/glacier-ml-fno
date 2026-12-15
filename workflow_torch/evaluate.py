@@ -156,6 +156,12 @@ eval_batch_size  = int(eval_cfg.get('eval_batch_size', 8))
 metric_backend   = eval_cfg.get('metric_backend', 'numpy')
 odir             = Path(eval_cfg.get('odir', './out_eval'))
 save_figures     = eval_cfg.get('save_figures', True)
+# field-level diagnostics (glacierfno.field_diagnostics): vz bias odd/even in eta,
+# dS/deta and dE/deta per tau, transverse power, freeze-out cells -> odir/diag/
+diag_cfg         = eval_cfg.get('field_diagnostics') or {}
+do_diag          = bool(diag_cfg.get('enabled', False)) if isinstance(diag_cfg, dict) else bool(diag_cfg)
+if not isinstance(diag_cfg, dict):
+    diag_cfg = {}
 eval_overlap     = eval_cfg.get('eval_overlap', 'exclude')
 # rollout scoring (PLAN_iterative_rollout.md §8 D / §9) — off by default because
 # it costs ~T^2/2 per-slice passes on top of the one-pass evaluation.
@@ -426,6 +432,20 @@ if rollout_summary is not None:
 with open(metrics_path, 'w') as f:
     json.dump(_out, f, indent=2)
 print(f'\nsummary → {metrics_path}')
+
+if do_diag:
+    from glacierfno.field_diagnostics import field_diagnostics, save_field_diagnostics
+    _arr, _dsum = field_diagnostics(
+        model_out_phys, y_true_phys, eta_coords, tau_out_coords,
+        weight_threshold=float(diag_cfg.get('weight_threshold', active_threshold or 0.3)),
+        e_fo=float(diag_cfg.get('e_fo', 0.18)))
+    save_field_diagnostics(_arr, _dsum, odir / 'diag', title=str(model_dir),
+                           figures=save_figures)
+    print('\n=== Field diagnostics (prediction vs truth) ===')
+    for k, v in _dsum.items():
+        print(f'  {k:<24} {v}')
+    print(f'diagnostics → {odir / "diag"}')
+    del _arr
 
 # ---------------------------------------------------------------------------
 # figures (optional)

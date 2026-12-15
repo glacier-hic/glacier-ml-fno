@@ -68,6 +68,17 @@ import warnings
 warnings.filterwarnings('ignore', category=UserWarning, module='torch')
 warnings.filterwarnings('ignore', category=UserWarning, module='neuralop')
 
+# Reproducibility: `seed` seeds Python, numpy and torch (weight init, the shuffling
+# sampler) and the collate's window-start sampler.  null/absent = unseeded, as before.
+seed = cfg.get('seed')
+if seed is not None:
+    import random
+    import numpy as _np
+    seed = int(seed)
+    random.seed(seed)
+    _np.random.seed(seed)
+    torch.manual_seed(seed)          # also seeds every CUDA device
+
 sys.path.insert(0, str(Path(__file__).parent))      # for the local _model helper
 from glacierfno.memory_utils import calculate_model_memory, reset_peak_memory, log_peak_memory
 from glacierfno.training_utils import (RunLog, patch_trainer_logging, patch_trainer_checkpoint,
@@ -217,6 +228,7 @@ if _nw_note:
     log(_nw_note)
 log(f'eval_interval:    {eval_interval}')
 log(f'model_dir:        {model_dir}')
+log(f'seed:             {seed}')
 log(f'normalization:    {norm_cfg}')
 log(f'model_type:       {model_type}')
 log(f'windowing:        {windowing if windowing else "trajectory (default)"}')
@@ -278,7 +290,8 @@ train_loader, test_loaders, normalizer = build_dataloaders(
     backend='torch', batch_size=batch_size, test_batch_sizes=test_batch_sizes,
     num_workers=num_workers, prefetch_factor=prefetch_factor,
     downsample_cfg=downsample_cfg, locality_block=locality_block,
-    norm_chunk_size=norm_chunk_size, windowing=windowing, n_train=n_train, pin_memory=pin_memory)
+    norm_chunk_size=norm_chunk_size, windowing=windowing, n_train=n_train, pin_memory=pin_memory,
+    collate_seed=(seed or 0))
 
 # Presets resolve to one parameterized window; log what was actually built.
 win = train_loader.collate_fn.win

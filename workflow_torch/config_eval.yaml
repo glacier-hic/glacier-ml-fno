@@ -36,6 +36,10 @@ metric_backend: numpy           # numpy | torch (torch = GPU-accelerated FFT met
 # --- output ----------------------------------------------------------------
 odir: ./out_eval                # metrics_eval.json + dashboard.png + nrmse_heatmap.png
 save_figures: true
+# field_diagnostics:            # odir/diag/field_diagnostics.{json,npz,png}: vz bias odd/even
+#   enabled: true               #   in eta, dS/deta and dE/deta per tau, transverse power of e,
+#   weight_threshold: 0.3       #   cells above e_fo (glacierfno/field_diagnostics.py)
+#   e_fo: 0.18
 
 # --- rollout scoring (PLAN_iterative_rollout.md §8 D, gate §9) -------------
 # Growing-prefix autoregressive rollout vs one-pass teacher forcing on the same
