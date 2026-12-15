@@ -123,7 +123,7 @@ nevents_in        = cfg.get('nevents_in', -1)
 start_event       = cfg.get('start_event', 0)
 h5_key            = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' | 'both' (pair files)
 unique_bg         = cfg.get('unique_bg', None)   # [HDF5] drop reused backgrounds; None = on for arr_bg
-reader            = cfg.get('reader', 'legacy')   # legacy (MultiH5Array) | pyglacier (EvolutionArray)
+reader            = cfg.get('reader', 'pyglacier') # pyglacier (EvolutionArray) | legacy (MultiH5Array)
 ntau              = cfg.get('ntau', None)         # [pyglacier] tau length; None = the longest file's
 group_split       = cfg.get('group_split', True) # [HDF5] as train.py: no background on both sides
 duplicate_check   = cfg.get('duplicate_check', 'warn')   # as train.py: warn | error | off

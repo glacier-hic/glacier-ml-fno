@@ -136,7 +136,7 @@ nevents          = int(eval_cfg.get('nevents', -1))
 # the evolution the model was trained on, so the held-out split is the same events
 h5_key           = eval_cfg.get('h5_key', train_cfg.get('h5_key', 'arr'))
 unique_bg        = eval_cfg.get('unique_bg', train_cfg.get('unique_bg', None))
-reader           = eval_cfg.get('reader', train_cfg.get('reader', 'legacy'))
+reader           = eval_cfg.get('reader', train_cfg.get('reader', 'pyglacier'))
 ntau             = eval_cfg.get('ntau', train_cfg.get('ntau', None))
 group_split      = train_cfg.get('group_split', True)   # the training run's cut
 # Default 0.3 GeV/fm^3, not 0.  Events are zero-padded past their own freeze-out,

@@ -43,9 +43,9 @@ start_event:  0           # first global event index
                           #   warn | error (stop on a train/val leak) | off.
                           #   docs/README_data_overlap.md
 lazy: true                # true = read per batch (low RAM)
-reader: legacy            # legacy = MultiH5Array | pyglacier = EvolutionArray (pyglacier's
-                          #   evolution_layout): reads only the slices, fills each batch in
-                          #   place, takes files of different tau length (zero frames after)
+reader: pyglacier         # pyglacier = EvolutionArray (pyglacier's evolution_layout): reads
+                          #   only the slices, fills each batch in place, takes files of
+                          #   different tau length (zero frames after) | legacy = MultiH5Array
 # ntau: null              # [pyglacier] tau length of the array; null = the longest file's
 
 # --- remote data and outputs [remote] --------------------------------------

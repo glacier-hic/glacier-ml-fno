@@ -56,7 +56,7 @@ READERS = ('legacy', 'pyglacier')
 
 
 def build_source(paths, *, lazy=True, start_event=0, nevents=-1, verbose=False,
-                 h5_key='arr', unique_bg=None, reader='legacy', ntau=None):
+                 h5_key='arr', unique_bg=None, reader='pyglacier', ntau=None):
     """Build the :class:`ArraySource` for one or more HDF5 files.
 
     ``reader``: ``'legacy'`` (:class:`MultiH5Array`, via ``read_3d_data_hdf5``) or
