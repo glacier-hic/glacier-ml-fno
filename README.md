@@ -291,11 +291,11 @@ Weights are loaded from the `.safetensors` file produced during training;
 the model architecture is read from the training YAML or from an exported JSON.
 
 > **Weight conversion prerequisite:** The `.safetensors` file is produced by the
-> `neuralop_mlx_cpp/tools/export_weights.py` script, which requires the Python
+> `cpp/neuralop_mlx_cpp/tools/export_weights.py` script, which requires the Python
 > `neuralop_mlx` package (and hence MLX) to load and re-save the PyTorch checkpoint.
 > This one-time conversion step is run on the same Mac used for training:
 > ```bash
-> python neuralop_mlx_cpp/tools/export_weights.py \
+> python cpp/neuralop_mlx_cpp/tools/export_weights.py \
 >     workflow_torch/checkpoints/best_model.safetensors \
 >     workflow_torch/checkpoints/config.yaml \
 >     best_model_cpp.safetensors
@@ -303,12 +303,12 @@ the model architecture is read from the training YAML or from an exported JSON.
 > After that the resulting `.safetensors` file can be copied anywhere and used
 > with `fno_infer` without any Python dependency.
 
-**Source:** [neuralop_mlx_cpp/](neuralop_mlx_cpp) — see [neuralop_mlx_cpp/README.md](neuralop_mlx_cpp/README.md) for full build and usage instructions.
+**Source:** [cpp/neuralop_mlx_cpp/](cpp/neuralop_mlx_cpp) — see [cpp/neuralop_mlx_cpp/README.md](cpp/neuralop_mlx_cpp/README.md) for full build and usage instructions.
 
 **Quick start:**
 
 ```bash
-cd neuralop_mlx_cpp && mkdir -p build && cd build
+cd cpp/neuralop_mlx_cpp && mkdir -p build && cd build
 cmake -DMLX_DIR=$(python -c "
 import importlib.util, os
 sp = importlib.util.find_spec('mlx')
@@ -317,13 +317,13 @@ print(os.path.join(list(sp.submodule_search_locations)[0],'share','cmake','MLX')
 make -j$(sysctl -n hw.ncpu)
 
 # Run inference (Metal kernel, default)
-./fno_infer ../../workflow_torch/checkpoints/best_model.safetensors \
-            ../../workflow_torch/checkpoints/config.yaml \
+./fno_infer ../../../workflow_torch/checkpoints/best_model.safetensors \
+            ../../../workflow_torch/checkpoints/config.yaml \
             5 64 64 32 64
 
 # Force CPU matmul path (for benchmarking / no Metal toolchain)
-./fno_infer --cpu ../../workflow_torch/checkpoints/best_model.safetensors \
-            ../../workflow_torch/checkpoints/config.yaml \
+./fno_infer --cpu ../../../workflow_torch/checkpoints/best_model.safetensors \
+            ../../../workflow_torch/checkpoints/config.yaml \
             5 64 64 32 64
 ```
 
@@ -532,7 +532,8 @@ python/
   neuralop_mlx/             the MLX port
 external/
   neuraloperator-4d-2.0.0/  the vendored PyTorch fork (MIT; its own pyproject.toml)
-neuralop_mlx_cpp/           the C++/Metal inference library (experimental)
+cpp/
+  neuralop_mlx_cpp/         the C++/Metal inference library (experimental)
 workflow_torch/             train.py, resume.py, evaluate.py, their configs, check_overlap.py,
                             eta_profile_precheck.py
 workflow_mlx/               the MLX model factory and its plan
@@ -581,7 +582,7 @@ weights.
 |---------|--------|
 | PyTorch | `from neuralop.models import FNOTauEta` |
 | MLX | `from neuralop_mlx.models import FNOTauEta` |
-| C++ / MLX | `#include "fno_tau_eta.h"` (see `neuralop_mlx_cpp/README.md`) |
+| C++ / MLX | `#include "fno_tau_eta.h"` (see `cpp/neuralop_mlx_cpp/README.md`) |
 
 ### PyTorch — training
 
@@ -661,7 +662,7 @@ with torch.no_grad():
     pred = model(x, tau=tau, eta=eta)
 ```
 
-See `docs/README_mlx.md` for the MLX equivalent and `neuralop_mlx_cpp/README.md` for
+See `docs/README_mlx.md` for the MLX equivalent and `cpp/neuralop_mlx_cpp/README.md` for
 C++ inference.
 
 ---

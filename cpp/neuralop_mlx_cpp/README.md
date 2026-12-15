@@ -49,10 +49,10 @@ cd /path/to/FNO4d
 cmake \
   -DMLX_DIR=$(python -c "import importlib.util, os; sp=importlib.util.find_spec('mlx'); print(os.path.join(list(sp.submodule_search_locations)[0],'share','cmake','MLX'))") \
   -DCMAKE_BUILD_TYPE=Release \
-  -S neuralop_mlx_cpp \
-  -B neuralop_mlx_cpp/build
+  -S cpp/neuralop_mlx_cpp \
+  -B cpp/neuralop_mlx_cpp/build
 
-cmake --build neuralop_mlx_cpp/build --target fno_infer -j
+cmake --build cpp/neuralop_mlx_cpp/build --target fno_infer -j
 ```
 
 > **If the `python -c` snippet above fails** (e.g. `mlx.__file__` is `None`),
@@ -63,14 +63,14 @@ cmake --build neuralop_mlx_cpp/build --target fno_infer -j
 > Adjust the conda env name / Python version to match your installation.
 
 The first configure step will auto-download `nlohmann/json.hpp` into
-`neuralop_mlx_cpp/third_party/`.
+`cpp/neuralop_mlx_cpp/third_party/`.
 
 ### 3. Export weights
 
 Convert a PyTorch checkpoint to the MLX safetensors format:
 
 ```bash
-python neuralop_mlx_cpp/tools/export_weights.py \
+python cpp/neuralop_mlx_cpp/tools/export_weights.py \
     --pt path/to/best_model.pt \
     --train-config path/to/config.yaml \
     --out weights.safetensors \
@@ -83,7 +83,7 @@ Or if you already have a PyTorch safetensors file, it can be loaded directly
 ### 4. Run inference
 
 ```bash
-./neuralop_mlx_cpp/build/fno_infer \
+./cpp/neuralop_mlx_cpp/build/fno_infer \
     weights.safetensors \
     model_config.json \
     1 50 50 50 10     # batch=1, spatial=(50,50,50,10)
@@ -217,7 +217,7 @@ instead of reading it from device memory once per output channel.
 
 ## Related Python Library
 
-The Python implementation lives in `neuralop_mlx/` in the same repository.
+The Python implementation lives in `python/neuralop_mlx/` in the same repository.
 The `tools/export_weights.py` script uses the Python library to load PyTorch
 weights and convert them to the MLX format readable by this C++ library.
 

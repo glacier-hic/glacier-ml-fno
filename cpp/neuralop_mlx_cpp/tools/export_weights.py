@@ -34,9 +34,12 @@ import json
 import sys
 from pathlib import Path
 
-# Allow running from repo root or from tools/ directory
-_repo_root = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(_repo_root))
+# neuralop_mlx comes from the installed python/ package (pip install -e "python[mlx]");
+# from a plain checkout, fall back to <repo>/python (this file is cpp/neuralop_mlx_cpp/tools/).
+try:
+    import neuralop_mlx  # noqa: F401
+except ImportError:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "python"))
 
 import mlx.core as mx
 import mlx.utils
