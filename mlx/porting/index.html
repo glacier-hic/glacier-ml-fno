@@ -1,0 +1,6064 @@
+<!DOCTYPE html><html lang="en" class="no-js"><head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Fourier neural operators for GLACIER's 3+1D hydrodynamic evolutions: the models and why they were extended, normalization, lazy data from the OSDF, training and evaluation in PyTorch and MLX.">
+      
+      
+        <meta name="author" content="Joern Putschke and the GLACIER contributors">
+      
+      
+        <link rel="canonical" href="https://glacier-hic.github.io/glacier-ml-fno/mlx/porting/">
+      
+      
+        <link rel="prev" href="../cpp/">
+      
+      
+        <link rel="next" href="../../api/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Porting status - GLACIER FNO</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
+    
+      <link rel="stylesheet" href="../../assets/extra.css">
+    
+      <link rel="stylesheet" href="../../assets/api.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <link href="../../assets/stylesheets/glightbox.min.css" rel="stylesheet"><script src="../../assets/javascripts/glightbox.min.js"></script><style id="glightbox-style">
+            html.glightbox-open { overflow: initial; height: 100%; }
+            .gslide-title { margin-top: 0px; user-select: text; }
+            .gslide-desc { color: #666; user-select: text; }
+            .gslide-image img { background: white; }
+            .gscrollbar-fixer { padding-right: 15px; }
+            .gdesc-inner { font-size: 0.75rem; }
+            body[data-md-color-scheme="slate"] .gdesc-inner { background: var(--md-default-bg-color); }
+            body[data-md-color-scheme="slate"] .gslide-title { color: var(--md-default-fg-color); }
+            body[data-md-color-scheme="slate"] .gslide-desc { color: var(--md-default-fg-color); }
+        </style></head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#porting-status" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="GLACIER FNO" class="md-header__button md-logo" aria-label="GLACIER FNO" data-md-component="logo">
+      <img class="glacier-mark glacier-mark--light" src="../../assets/logo/glacier-mark.svg" alt="GLACIER">
+<img class="glacier-mark glacier-mark--dark" src="../../assets/logo/glacier-mark-dark.svg" alt="GLACIER">
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"></path></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            GLACIER FNO
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Porting status
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom" aria-label="Switch to dark mode" type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden="">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"></path></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom" aria-label="Switch to light mode" type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden="">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"></path></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"></path></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required="">
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"></path></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"></path></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"></path></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix="">
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/glacier-hic/glacier-ml-fno" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"></path></svg>
+  </div>
+  <div class="md-source__repository">
+    glacier-hic/glacier-ml-fno
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../about/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  About
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../start/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Get started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../models/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Models
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../norm/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Normalization
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../train/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Train and evaluate
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../data/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Data pipeline
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  MLX and C++
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../api/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Python API
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation">
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="GLACIER FNO" class="md-nav__button md-logo" aria-label="GLACIER FNO" data-md-component="logo">
+      <img class="glacier-mark glacier-mark--light" src="../../assets/logo/glacier-mark.svg" alt="GLACIER">
+<img class="glacier-mark glacier-mark--dark" src="../../assets/logo/glacier-mark-dark.svg" alt="GLACIER">
+    </a>
+    GLACIER FNO
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/glacier-hic/glacier-ml-fno" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"></path></svg>
+  </div>
+  <div class="md-source__repository">
+    glacier-hic/glacier-ml-fno
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix="">
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../about/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    About
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    About
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../about/why/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Why a neural-operator surrogate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../about/glacier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How it fits with GLACIER
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../about/credits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Credits and citing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../start/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get started
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../start/install/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Install
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../start/quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick start: train on the test production
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../start/data/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../models/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Models
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Models
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../models/fno4d/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The 4D FNO and what the fork changes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../models/tau-eta/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    τ/η positional embedding: FNOTauEta
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../models/causal/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Causal FNO: CausalFNO4D
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../models/loglo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LOGLO trunk: LogLoTauEta
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../models/trajectory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trajectory or autoregressive
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../models/choosing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choosing a model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../norm/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Normalization
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Normalization
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../norm/etau75/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The etau75 family
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../norm/data-driven/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data-driven references
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../norm/losses/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Losses
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../train/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Train and evaluate
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Train and evaluate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../train/training/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Training: workflow_torch
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../train/windowing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Windowing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../train/evaluation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation and metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../train/overlap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Train, test and overlap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../train/memory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Memory on unified-memory GPUs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../data/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data pipeline
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Data pipeline
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../data/reader/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The reader: EvolutionArray
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../data/remote/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Remote data: OSDF and GCS
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../data/tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Downsampling, repadding, rechunking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8" checked="">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MLX and C++
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_8" id="__nav_8_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    MLX and C++
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../training/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MLX training (test)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cpp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C++ inference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Porting status
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Porting status
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix="">
+      
+        <li class="md-nav__item">
+  <a href="#ported-and-tested" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ported and tested
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#not-ported" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Not ported
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#known-gaps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Known gaps
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#traps-found-during-the-port" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Traps found during the port
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-mlx-workflow-to-come" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The MLX workflow to come
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-neuralop_mlx-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The neuralop_mlx API
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The neuralop_mlx API">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#weight-transfer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Weight transfer
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.weight_transfer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;weight_transfer
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;weight_transfer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.weight_transfer.load_from_torch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;load_from_torch
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.weight_transfer.load_causal_fno4d_from_torch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;load_causal_fno4d_from_torch
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.weight_transfer.load_loglo_from_torch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;load_loglo_from_torch
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#models" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Models
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.fno" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;fno
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;fno">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.fno.FNO" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;FNO
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.fno_tau_eta" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;fno_tau_eta
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;fno_tau_eta">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.fno_tau_eta.FNOTauEta" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;FNOTauEta
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.causal_fno_4d" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;causal_fno_4d
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;causal_fno_4d">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.causal_fno_4d.CausalFNO4D" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;CausalFNO4D
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.causal_fno_4d.CausalFNO4DTauEta" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;CausalFNO4DTauEta
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.causal_fno_4d.make_tau_tensor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;make_tau_tensor
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.causal_fno_4d.make_eta_tensor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;make_eta_tensor
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.causal_fno_4d.verify_causality" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;verify_causality
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.loglo_tau_eta" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;loglo_tau_eta
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;loglo_tau_eta">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.loglo_tau_eta.LogLoTauEta" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;LogLoTauEta
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.loglo_tau_eta.eta_band_limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;eta_band_limit
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#training" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Training
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.trainer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;trainer
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;trainer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.trainer.Trainer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;Trainer
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;Trainer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.trainer.Trainer.train" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;train
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;losses
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;losses">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.LpLoss" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;LpLoss
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;LpLoss">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.LpLoss.abs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;abs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.LpLoss.rel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;rel
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.H1Loss" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;H1Loss
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;H1Loss">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.H1Loss.abs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;abs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.H1Loss.rel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;rel
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.CombinedTemporalLoss" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;CombinedTemporalLoss
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;CombinedTemporalLoss">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.CombinedTemporalLoss.forward_dict" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;forward_dict
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.CombinedTemporalLoss.as_eval_dict" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;as_eval_dict
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.adamw" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;adamw
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;adamw">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.adamw.AdamW" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;AdamW
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../api/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python API
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_9" id="__nav_9_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Python API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/data/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    glacierfno.data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/norm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Normalization and losses
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/eval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/remote/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    glacierfno.remote
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_10">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../reference/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_10" id="__nav_10_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_10">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Config keys
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/layout/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Repository layout
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/ai-assistants/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI assistants
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/history/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From FNO4d to glacier-ml-fno
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc">
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix="">
+      
+        <li class="md-nav__item">
+  <a href="#ported-and-tested" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Ported and tested
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#not-ported" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Not ported
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#known-gaps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Known gaps
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#traps-found-during-the-port" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Traps found during the port
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-mlx-workflow-to-come" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The MLX workflow to come
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-neuralop_mlx-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The neuralop_mlx API
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The neuralop_mlx API">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#weight-transfer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Weight transfer
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.weight_transfer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;weight_transfer
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;weight_transfer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.weight_transfer.load_from_torch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;load_from_torch
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.weight_transfer.load_causal_fno4d_from_torch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;load_causal_fno4d_from_torch
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.weight_transfer.load_loglo_from_torch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;load_loglo_from_torch
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#models" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Models
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.fno" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;fno
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;fno">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.fno.FNO" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;FNO
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.fno_tau_eta" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;fno_tau_eta
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;fno_tau_eta">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.fno_tau_eta.FNOTauEta" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;FNOTauEta
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.causal_fno_4d" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;causal_fno_4d
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;causal_fno_4d">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.causal_fno_4d.CausalFNO4D" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;CausalFNO4D
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.causal_fno_4d.CausalFNO4DTauEta" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;CausalFNO4DTauEta
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.causal_fno_4d.make_tau_tensor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;make_tau_tensor
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.causal_fno_4d.make_eta_tensor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;make_eta_tensor
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.causal_fno_4d.verify_causality" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;verify_causality
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.loglo_tau_eta" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;loglo_tau_eta
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;loglo_tau_eta">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.loglo_tau_eta.LogLoTauEta" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;LogLoTauEta
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.models.loglo_tau_eta.eta_band_limit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;eta_band_limit
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#training" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Training
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.trainer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;trainer
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;trainer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.trainer.Trainer" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;Trainer
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;Trainer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.trainer.Trainer.train" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;train
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;losses
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;losses">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.LpLoss" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;LpLoss
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;LpLoss">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.LpLoss.abs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;abs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.LpLoss.rel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;rel
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.H1Loss" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;H1Loss
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;H1Loss">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.H1Loss.abs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;abs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.H1Loss.rel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;rel
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.CombinedTemporalLoss" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;CombinedTemporalLoss
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;CombinedTemporalLoss">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.CombinedTemporalLoss.forward_dict" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;forward_dict
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.losses.CombinedTemporalLoss.as_eval_dict" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;as_eval_dict
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.adamw" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-module"></code>&nbsp;adamw
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="&nbsp;adamw">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#neuralop_mlx.training.adamw.AdamW" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;AdamW
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/glacier-hic/glacier-ml-fno/edit/main/docs/site/mlx/porting.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"></path></svg>
+    </a>
+  
+  
+
+
+<h1 id="porting-status">Porting status<a class="headerlink" href="#porting-status" title="Permanent link">¶</a></h1>
+<p>What of the PyTorch stack runs in MLX, how closely it agrees, what is missing, and what the
+full MLX workflow still needs. The developer's reference is
+<a href="https://github.com/glacier-hic/glacier-ml-fno/blob/main/docs/PORTING_NOTES.md"><code>docs/PORTING_NOTES.md</code></a>,
+the user's guide to the package
+<a href="https://github.com/glacier-hic/glacier-ml-fno/blob/main/docs/README_mlx.md"><code>docs/README_mlx.md</code></a>,
+and the workflow plan
+<a href="https://github.com/glacier-hic/glacier-ml-fno/blob/main/workflow_mlx/PLAN_train_mlx.md"><code>workflow_mlx/PLAN_train_mlx.md</code></a>.</p>
+<h2 id="ported-and-tested">Ported and tested<a class="headerlink" href="#ported-and-tested" title="Permanent link">¶</a></h2>
+<table>
+<thead>
+<tr>
+<th>component</th>
+<th>MLX file (<code>python/neuralop_mlx/</code>)</th>
+<th>PyTorch source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FNO</code> (dense weights, N-dimensional)</td>
+<td><code>models/fno.py</code></td>
+<td><code>models/fno.py</code></td>
+</tr>
+<tr>
+<td><code>SpectralConvND</code>, <code>FNOBlocks</code>, <code>ChannelMLP</code></td>
+<td><code>layers/spectral_convolution.py</code>, <code>layers/fno_block.py</code>, <code>layers/channel_mlp.py</code></td>
+<td><code>layers/</code></td>
+</tr>
+<tr>
+<td><code>GridEmbeddingND</code>, skip connections (<code>LinearSkip</code>, <code>SoftGatingSkip</code>, <code>IdentitySkip</code>)</td>
+<td><code>layers/embeddings.py</code>, <code>layers/skip_connections.py</code></td>
+<td><code>layers/</code></td>
+</tr>
+<tr>
+<td><code>FNOTauEta</code>, <code>TauBias</code>, <code>EtaBias</code></td>
+<td><code>models/fno_tau_eta.py</code>, <code>layers/embeddings.py</code></td>
+<td><code>models/fno_tau_eta.py</code></td>
+</tr>
+<tr>
+<td><code>CausalFNO4D</code>, <code>CausalFNO4DTauEta</code>, <code>CausalTemporalConv1d</code></td>
+<td><code>models/causal_fno_4d.py</code>, <code>layers/causal_temporal.py</code></td>
+<td><code>models/causal_fno_4d.py</code></td>
+</tr>
+<tr>
+<td><code>LogLoTauEta</code>, <code>LogLoBlock</code>, <code>HFPExtractor3D</code></td>
+<td><code>models/loglo_tau_eta.py</code>, <code>layers/loglo_block.py</code></td>
+<td><code>models/loglo_tau_eta.py</code></td>
+</tr>
+<tr>
+<td><code>Trainer</code>, <code>AdamW</code>, <code>LpLoss</code>, <code>H1Loss</code></td>
+<td><code>training/</code></td>
+<td><code>training/</code>, <code>losses/</code></td>
+</tr>
+<tr>
+<td><code>CombinedTemporalLoss</code></td>
+<td><code>training/losses.py</code></td>
+<td><code>glacierfno/LossFn.py</code></td>
+</tr>
+<tr>
+<td><code>load_from_torch</code>, <code>load_causal_fno4d_from_torch</code>, <code>load_loglo_from_torch</code></td>
+<td><code>weight_transfer.py</code></td>
+<td>new</td>
+</tr>
+<tr>
+<td><code>build_model</code> (the model factory)</td>
+<td><code>workflow_mlx/_model.py</code></td>
+<td><code>workflow_torch/_model.py</code></td>
+</tr>
+</tbody>
+</table>
+<p>How closely they agree, from the tests:</p>
+<table>
+<thead>
+<tr>
+<th>check</th>
+<th>test file</th>
+<th>result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>the three 4D models vs PyTorch, from dense and from Tucker weights</td>
+<td><code>test_compare_causal_loglo_torch_mlx.py</code></td>
+<td>relative difference &lt; 1e-5 (measured ~5e-7)</td>
+</tr>
+<tr>
+<td>Tucker (TFNO) weights into the dense MLX FNO, 2D/3D/4D</td>
+<td><code>test_weight_transfer.py</code></td>
+<td>max difference &lt; 1e-3</td>
+</tr>
+<tr>
+<td><code>CausalFNO4D(TauEta)</code>: causality, prefix truncation, T-independence</td>
+<td><code>test_causal_fno_4d_mlx.py</code></td>
+<td>34 passed</td>
+</tr>
+<tr>
+<td><code>LogLoTauEta</code>: Markovian in τ, η band, patch modes, gradient checkpointing</td>
+<td><code>test_loglo_tau_eta_mlx.py</code></td>
+<td>39 passed</td>
+</tr>
+<tr>
+<td>every <code>model_type</code> builds and runs; <code>tau_grid_origin</code> equals the torch factory's</td>
+<td><code>test_workflow_model_mlx.py</code></td>
+<td>32 passed</td>
+</tr>
+<tr>
+<td>one training step updates every parameter; the checkpoint holds every parameter</td>
+<td><code>test_training_mlx.py</code></td>
+<td>passed</td>
+</tr>
+<tr>
+<td>a mismatched architecture raises instead of transferring partially</td>
+<td><code>test_weight_transfer.py</code></td>
+<td>passed</td>
+</tr>
+</tbody>
+</table>
+<p>All MLX test modules together: 219 passed (<a href="../#install-and-test">MLX and C++</a>).
+Training on real data has run to completion with a decreasing loss; <strong>no physics validation
+has been done</strong>: the output has not been compared with reference hydro or checked for
+conservation.</p>
+<h2 id="not-ported">Not ported<a class="headerlink" href="#not-ported" title="Permanent link">¶</a></h2>
+<table>
+<thead>
+<tr>
+<th>model or feature</th>
+<th>why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>training a factorized model (TFNO: Tucker, CP, TT)</td>
+<td>needs <code>tltorch</code>'s <code>FactorizedTensor</code>, which has no MLX equivalent. A <em>trained</em> Tucker checkpoint loads exactly: the loaders densify the factors</td>
+</tr>
+<tr>
+<td><code>UNO</code>, <code>output_scaling_factor</code></td>
+<td>need <code>resample</code>; no longer blocked (<code>mlx.nn.Upsample</code> matches trilinear interpolation to 2.4e-7), not done</td>
+</tr>
+<tr>
+<td><code>RNO</code></td>
+<td>needs <code>RNOBlock</code>; MLX has <code>nn.LSTM</code> and <code>nn.GRU</code></td>
+</tr>
+<tr>
+<td><code>SFNO</code>, <code>SphericalConv</code>, DISCO layers (<code>LocalNO</code>)</td>
+<td>need <code>torch_harmonics</code>, which has no MLX port</td>
+</tr>
+<tr>
+<td><code>FNOGNO</code>, <code>GINO</code>, <code>CODANO</code>, <code>GNOBlock</code></td>
+<td>need scatter operations, which MLX lacks</td>
+</tr>
+<tr>
+<td>normalization layers (<code>AdaIN</code>, <code>InstanceNorm</code>), <code>preactivation</code> blocks, <code>domain_padding</code></td>
+<td>not done; no blocker</td>
+</tr>
+<tr>
+<td><code>H1Loss</code> for d &gt; 4</td>
+<td>the MLX <code>H1Loss</code> stops at d = 4</td>
+</tr>
+</tbody>
+</table>
+<h2 id="known-gaps">Known gaps<a class="headerlink" href="#known-gaps" title="Permanent link">¶</a></h2>
+<ul>
+<li><strong>Dense weights only.</strong> All MLX spectral layers are dense: <code>factorization="tucker"</code> raises
+  instead of being ignored. At the production setting (<code>hidden_channels=16</code>,
+  <code>n_modes_spatial=(32, 32, 16)</code>, <code>patch_size=(16, 16, 8)</code>, <code>n_layers=7</code>) a dense <code>LogLoTauEta</code>
+  has about 17.5 times the parameters of a <code>rank=0.05</code> PyTorch one (~150 MB of weights,
+  ~300 MB of AdamW state). Scale <code>hidden_channels</code> or <code>n_modes_spatial</code> down for MLX training.
+  A fresh MLX 4D model is therefore not comparable with a fresh PyTorch one; compare from
+  transferred weights.</li>
+<li><strong>The LR schedule is per epoch.</strong> <code>Trainer.train(scheduler=...)</code> takes a callable
+  <code>lr(epoch)</code>, such as <code>neuralop_mlx.training.cosine_annealing(lr, T_max)</code> (PyTorch's
+  <code>CosineAnnealingLR</code>), or an object with <code>.step()</code>. An MLX schedule set as the optimizer's
+  learning rate (<code>mlx.optimizers.cosine_decay</code>) counts batches instead
+  (<a href="../training/#the-learning-rate">MLX training</a>).</li>
+<li><strong>No float16.</strong> <code>Trainer(mixed_precision=True)</code> does nothing: MLX's float16 has no complex
+  type, so the spectral contraction stays float32.</li>
+<li><strong>No wandb, no distributed training.</strong> Both flags print a warning and are ignored.</li>
+<li><strong><code>H1Loss</code> boundaries.</strong> Periodic finite differences (<code>mx.roll</code>) by default; the
+  non-periodic case uses a replicated boundary that differs slightly from PyTorch's.</li>
+<li><strong>An MLX bug worked around.</strong> In MLX 0.31.2, <code>array.at[...].add</code> with two or more
+  multi-element slices writes to the wrong places; <code>SpectralConvND</code> uses <code>mx.pad</code> instead.</li>
+<li><strong>A changed projection width.</strong> The MLX <code>FNO</code> sized its projection MLP as
+  <code>out_channels * projection_channel_ratio</code>; it is now
+  <code>hidden_channels * projection_channel_ratio</code>, as in PyTorch. Transfers were never affected.
+  An MLX-native checkpoint trained before the fix needs
+  <code>projection_channels=round(out_channels * projection_channel_ratio)</code>.</li>
+</ul>
+<h2 id="traps-found-during-the-port">Traps found during the port<a class="headerlink" href="#traps-found-during-the-port" title="Permanent link">¶</a></h2>
+<p>Each of these produced wrong results without an error. The fixes are in the code and most
+are guarded by a test; they matter for anyone porting a new model.</p>
+<table>
+<thead>
+<tr>
+<th>trap</th>
+<th>what happened</th>
+<th>what the port does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>complex weights in AdamW</td>
+<td>MLX's AdamW computes <code>g * g</code>, which for a complex gradient is not |g|²: NaN at the first step</td>
+<td>every complex weight is stored as two float32 arrays, <code>weight_r</code> and <code>weight_i</code></td>
+</tr>
+<tr>
+<td>lazy evaluation</td>
+<td>MLX evaluates on demand; a branch on an unevaluated array goes wrong silently</td>
+<td><code>mx.eval(...)</code> before reading a value</td>
+</tr>
+<tr>
+<td><code>mx.checkpoint</code></td>
+<td>differentiates only with respect to its inputs: the parameters got zero gradients and identical loss</td>
+<td><code>mlx.nn.utils.checkpoint</code>; guarded by <code>test_checkpointed_gradients_match</code></td>
+</tr>
+<tr>
+<td>underscore attributes</td>
+<td><code>parameters()</code> skips attributes named <code>_...</code>: a submodule stored as <code>self._fno</code> was neither trained nor saved</td>
+<td>never an underscore for a submodule; a test compares checkpoint and parameter counts</td>
+</tr>
+<tr>
+<td>fresh initialization</td>
+<td>the MLX <code>SpectralConvND</code> started 48 times smaller than torch's</td>
+<td><code>init_std="torch"</code>, the default of the three 4D models</td>
+</tr>
+<tr>
+<td><code>mx.std</code></td>
+<td><code>ddof=0</code> by default, torch's <code>std</code> <code>ddof=1</code></td>
+<td><code>mx.std(..., ddof=1)</code> where torch code is ported</td>
+</tr>
+<tr>
+<td>permissive weight transfer</td>
+<td>assigning a differently shaped array rebuilds an MLX <code>nn.Linear</code> instead of failing</td>
+<td>the 4D loaders assert shapes and list unused keys; verify architectures by constructed shapes</td>
+</tr>
+<tr>
+<td>activation order in <code>FNOBlocks</code></td>
+<td>both skips must take the block's original input, and the last layer has no nonlinearity; otherwise outputs differ by 0.1–0.4</td>
+<td>as PyTorch's <code>forward_with_postactivation</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="the-mlx-workflow-to-come">The MLX workflow to come<a class="headerlink" href="#the-mlx-workflow-to-come" title="Permanent link">¶</a></h2>
+<p><code>workflow_mlx/train.py</code> today is a plain-FNO, trajectory-only test
+(<a href="../training/">MLX training (test)</a>). The full workflow mirrors <code>workflow_torch</code>. Most of
+the shared code is already backend-aware: <code>build_dataloaders(backend="mlx")</code>, the collate in
+all four windowing modes, the normalizers, downsampling, <code>run_inference(backend="mlx")</code>, the
+metrics of <code>model_eval</code>, the run log, the checkpoint helpers (<code>save_last_checkpoint</code> writes
+safetensors for MLX) and the memory reports. The one shared module that is PyTorch only is
+<code>glacierfno/rollout.py</code>.</p>
+<table>
+<thead>
+<tr>
+<th>phase</th>
+<th>deliverable</th>
+<th>gate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>the <code>_model</code> import collision (both workflow folders have a <code>_model.py</code>; whichever is first on <code>sys.path</code> wins); a <code>backend: mlx</code> key</td>
+<td><code>test_workflow_model_mlx.py</code> green; both factories importable in one process</td>
+</tr>
+<tr>
+<td>1</td>
+<td>the learning-rate schedule</td>
+<td>loss decreases over ≥ 3 epochs with a decaying LR</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>workflow_mlx/train.py</code> for every model type and windowing mode</td>
+<td>one epoch in each of the four windowing modes; <code>embedding_grid.json</code> equal to the torch run's</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>workflow_mlx/resume.py</code></td>
+<td>the loss continues from the recorded value</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>rollout.py</code> backend-aware</td>
+<td>MLX and torch rollouts from transferred weights agree to ~1e-5 relative; <code>rollout_gap</code> reproduces</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>workflow_mlx/evaluate.py</code>, including evaluation of a PyTorch-trained checkpoint on MLX</td>
+<td>metrics match the torch run within the tolerances of <code>README_eval_metric.md</code></td>
+</tr>
+</tbody>
+</table>
+<p>Phase 4 carries the real correctness risk: a rollout compounds a per-step difference, so it is
+to be tested as a whole trajectory, not as one step.</p>
+<h2 id="the-neuralop_mlx-api">The neuralop_mlx API<a class="headerlink" href="#the-neuralop_mlx-api" title="Permanent link">¶</a></h2>
+<p><code>import neuralop_mlx</code> exports the models (<code>FNO</code>, <code>FNOTauEta</code>, <code>CausalFNO4D</code>,
+<code>CausalFNO4DTauEta</code>, <code>LogLoTauEta</code>), their helpers (<code>make_tau_tensor</code>, <code>make_eta_tensor</code>,
+<code>verify_causality</code>, <code>eta_band_limit</code>), <code>Trainer</code>, <code>AdamW</code>, <code>LpLoss</code>, <code>H1Loss</code>,
+<code>CombinedTemporalLoss</code> and the three weight loaders.</p>
+<div class="language-python highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">mlx.core</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">mx</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">neuralop_mlx</span><span class="w"> </span><span class="kn">import</span> <span class="n">FNO</span><span class="p">,</span> <span class="n">LogLoTauEta</span><span class="p">,</span> <span class="n">load_from_torch</span><span class="p">,</span> <span class="n">load_loglo_from_torch</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">model</span> <span class="o">=</span> <span class="n">FNO</span><span class="p">(</span><span class="n">n_modes</span><span class="o">=</span><span class="p">[</span><span class="mi">32</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">16</span><span class="p">],</span> <span class="n">in_channels</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">out_channels</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>            <span class="n">hidden_channels</span><span class="o">=</span><span class="mi">16</span><span class="p">,</span> <span class="n">projection_channel_ratio</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">load_from_torch</span><span class="p">(</span><span class="s2">"best_model_state_dict.pt"</span><span class="p">,</span> <span class="n">model</span><span class="p">)</span>   <span class="c1"># a checkpoint path or a live torch module</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="n">out</span> <span class="o">=</span> <span class="n">model</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>                                        <span class="c1"># x: mx.array (B, 4, X, Y, Z, T)</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">mx</span><span class="o">.</span><span class="n">eval</span><span class="p">(</span><span class="n">out</span><span class="p">)</span>                                          <span class="c1"># MLX is lazy</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">loglo</span> <span class="o">=</span> <span class="n">LogLoTauEta</span><span class="p">(</span><span class="n">in_channels</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">out_channels</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">hidden_channels</span><span class="o">=</span><span class="mi">16</span><span class="p">,</span>
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>                    <span class="n">n_modes_spatial</span><span class="o">=</span><span class="p">(</span><span class="mi">32</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="mi">16</span><span class="p">),</span> <span class="n">patch_size</span><span class="o">=</span><span class="p">(</span><span class="mi">16</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">8</span><span class="p">),</span>
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>                    <span class="n">tau_min</span><span class="o">=</span><span class="mf">0.58</span><span class="p">,</span> <span class="n">dtau</span><span class="o">=</span><span class="mf">0.1</span><span class="p">,</span> <span class="n">eta_min</span><span class="o">=-</span><span class="mf">5.0</span><span class="p">,</span> <span class="n">deta</span><span class="o">=</span><span class="mf">0.3125</span><span class="p">)</span>
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="n">load_loglo_from_torch</span><span class="p">(</span><span class="s2">"best_model_state_dict.pt"</span><span class="p">,</span> <span class="n">loglo</span><span class="p">)</span>   <span class="c1"># Tucker densified on the way in</span>
+</code></pre></div>
+<h3 id="weight-transfer">Weight transfer<a class="headerlink" href="#weight-transfer" title="Permanent link">¶</a></h3>
+
+
+<div class="doc doc-object doc-module">
+
+
+
+<h3 id="neuralop_mlx.weight_transfer" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-module"></code>            <code>neuralop_mlx.weight_transfer</code>
+
+
+<a href="#neuralop_mlx.weight_transfer" class="headerlink" title="Permanent link">¶</a></h3>
+
+    <div class="doc doc-contents first">
+
+        <p>Load weights from a trained PyTorch FNO into an MLX FNO.</p>
+
+
+<details class="typical-usage" open="">
+  <summary>Typical usage</summary>
+  <p>From a live PyTorch model object::</p>
+<div class="language-text highlight"><pre><span></span><code>from neuralop_mlx.weight_transfer import load_from_torch
+mlx_model = load_from_torch(pt_model, mlx_model)
+</code></pre></div>
+<p>From a saved checkpoint (.pt / .pth)::</p>
+<div class="language-text highlight"><pre><span></span><code>mlx_model = load_from_torch("best_model.pt", mlx_model)
+</code></pre></div>
+<p>The function returns the same mlx_model with weights updated in place and
+calls mx.eval() so the arrays are immediately materialised.</p>
+</details>
+
+<details class="architecture-constraints" open="">
+  <summary>Architecture constraints</summary>
+  <p>Both models must have been constructed with the same hyperparameters:
+  n_modes, in_channels, out_channels, hidden_channels, n_layers,
+  lifting_channel_ratio, projection_channel_ratio, use_channel_mlp.</p>
+</details>
+
+<details class="weight-layout-differences-handled-automatically" open="">
+  <summary>Weight layout differences handled automatically</summary>
+  <table>
+<thead>
+<tr>
+<th>PyTorch</th>
+<th>MLX</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>convs[i].weight.tensor  (complex64)</td>
+<td>convs[i].weight_r + weight_i (float)</td>
+</tr>
+<tr>
+<td>convs[i].bias  shape (C,1,..,1)</td>
+<td>convs[i].bias  shape (1,C,1,..,1)</td>
+</tr>
+<tr>
+<td>fno_skips[i].conv.weight  (out,in,1)</td>
+<td>fno_skips[i].linear.weight (out,in)</td>
+</tr>
+<tr>
+<td>channel_mlp[i].fcs[j].weight (out,in,1)</td>
+<td>channel_mlps[i].fcs[j].weight (out,in)</td>
+</tr>
+<tr>
+<td>channel_mlp_skips[i].weight (1,C,1,..)</td>
+<td>mlp_skips[i].alpha  (C,)</td>
+</tr>
+<tr>
+<td>lifting/projection fcs[j].weight (o,i,1)</td>
+<td>same but (o,i) — Conv1d→Linear</td>
+</tr>
+</tbody>
+</table>
+</details>
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="neuralop_mlx.weight_transfer.load_from_torch" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <code class="highlight language-python"><span class="n">load_from_torch</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">mlx_model</span><span class="p">,</span> <span class="n">map_location</span><span class="o">=</span><span class="s1">'cpu'</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.weight_transfer.load_from_torch" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Transfer weights from a PyTorch FNO to an MLX FNO.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>source</code></b>
+              (<code><span title="str">str</span> | Path | <span title="dict">dict</span> | Module</code>)
+          –
+          <div class="doc-md-description">
+            <p>A path to a checkpoint (<code>torch.save(model.state_dict(), path)</code> or a dict with
+<code>model_state_dict</code>), such a dict itself, or a live PyTorch model object.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>mlx_model</code></b>
+              (<code>FNO</code>)
+          –
+          <div class="doc-md-description">
+            <p>The target MLX model (already constructed with matching architecture).</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>map_location</code></b>
+              (<code><span title="str">str</span></code>, default:
+                  <code>'cpu'</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Passed to <code>torch.load</code> when loading from a file. Default "cpu".</p>
+          </div>
+        </li>
+    </ul>
+
+
+<p><span class="doc-section-title">Returns:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+<b><code>mlx_model</code></b> (              <code>FNO</code>
+)          –
+          <div class="doc-md-description">
+            <p>Same object, weights updated in place.</p>
+          </div>
+        </li>
+    </ul>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="neuralop_mlx.weight_transfer.load_causal_fno4d_from_torch" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <code class="highlight language-python"><span class="n">load_causal_fno4d_from_torch</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">mlx_model</span><span class="p">,</span> <span class="n">map_location</span><span class="o">=</span><span class="s1">'cpu'</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.weight_transfer.load_causal_fno4d_from_torch" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Transfer a torch <code>CausalFNO4D</code> or <code>CausalFNO4DTauEta</code> into its MLX twin.</p>
+<p>Tucker-factorized spectral weights are densified on the way in (the MLX
+<code>SpectralConvND</code> is dense-only), which is exact — the reconstructed tensor
+is the same operator.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>source</code></b>
+              (<code><span title="str">str</span> | Path | Module</code>)
+          –
+          <div class="doc-md-description">
+            <p>Checkpoint path or a live torch model.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>mlx_model</code></b>
+              (<code><a class="autorefs autorefs-internal" title="              CausalFNO4D(in_channels: int, out_channels: int, hidden_channels: int, n_modes_spatial, n_layers: int = 7, t_kernel_size: int = 2, dilation_schedule: str = 'double', factorization=None, rank: float = 1.0, init_std='torch') (neuralop_mlx.models.CausalFNO4D)" href="#neuralop_mlx.models.causal_fno_4d.CausalFNO4D">CausalFNO4D</a> | <a class="autorefs autorefs-internal" title="              CausalFNO4DTauEta(in_channels: int, out_channels: int, hidden_channels: int, n_modes_spatial, n_layers: int = 7, t_kernel_size: int = 2, dilation_schedule: str = 'double', factorization=None, rank: float = 1.0, tau_max: float = 12.4, eta_max: float = 4.0, tau_min: float = None, dtau: float = None, eta_min: float = None, deta: float = None, init_std='torch') (neuralop_mlx.models.CausalFNO4DTauEta)" href="#neuralop_mlx.models.causal_fno_4d.CausalFNO4DTauEta">CausalFNO4DTauEta</a></code>)
+          –
+          <div class="doc-md-description">
+            <p>Target, already constructed with matching hyperparameters.</p>
+          </div>
+        </li>
+    </ul>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="neuralop_mlx.weight_transfer.load_loglo_from_torch" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <code class="highlight language-python"><span class="n">load_loglo_from_torch</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">mlx_model</span><span class="p">,</span> <span class="n">map_location</span><span class="o">=</span><span class="s1">'cpu'</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.weight_transfer.load_loglo_from_torch" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Transfer a torch <code>LogLoTauEta</code> into its MLX twin.</p>
+<p>Tucker-factorized spectral weights (the torch default, <code>rank=0.05</code>) are
+densified on the way in, which is exact — the reconstructed tensor is the
+same operator.  The MLX <code>SpectralConvND</code> has no factorized path.</p>
+<p>The one mapping worth reading twice: torch's branch MLPs are
+<code>nn.Sequential(Pointwise, GELU, Pointwise)</code>, so their Linears live at
+<code>net.0</code> and <code>net.**2**</code> — index 1 is the GELU.  The MLX side names them
+<code>fc1</code>/<code>fc2</code> precisely so this cannot be misread as 0/1.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>source</code></b>
+              (<code><span title="str">str</span> | Path | Module</code>)
+          –
+          <div class="doc-md-description">
+            <p>Checkpoint path or a live torch model.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>mlx_model</code></b>
+              (<code>LogLoTauEta</code>)
+          –
+          <div class="doc-md-description">
+            <p>Target, already constructed with matching hyperparameters.</p>
+          </div>
+        </li>
+    </ul>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div><h3 id="models">Models<a class="headerlink" href="#models" title="Permanent link">¶</a></h3>
+
+
+<div class="doc doc-object doc-module">
+
+
+
+<h3 id="neuralop_mlx.models.fno" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-module"></code>            <code>neuralop_mlx.models.fno</code>
+
+
+<a href="#neuralop_mlx.models.fno" class="headerlink" title="Permanent link">¶</a></h3>
+
+    <div class="doc doc-contents first">
+
+        <p>MLX FNO model — mirrors neuralop/models/fno.py (FNO class).</p>
+<p>Supports arbitrary spatial dimensionality (1D–4D+) via n_modes tuple length.
+Dense weights only (no Tucker/CP/TT factorization).</p>
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h4 id="neuralop_mlx.models.fno.FNO" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>              <code class="highlight language-python"><span class="n">FNO</span><span class="p">(</span><span class="n">n_modes</span><span class="p">,</span> <span class="n">in_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">out_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">hidden_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">n_layers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">4</span><span class="p">,</span> <span class="n">lifting_channel_ratio</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span> <span class="n">projection_channel_ratio</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span> <span class="n">projection_channels</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">positional_embedding</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'grid'</span><span class="p">,</span> <span class="n">non_linearity</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fno_skip</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'linear'</span><span class="p">,</span> <span class="n">channel_mlp_skip</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'soft-gating'</span><span class="p">,</span> <span class="n">use_channel_mlp</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">channel_mlp_expansion</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span><span class="p">,</span> <span class="n">channel_mlp_dropout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.models.fno.FNO" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="mlx.nn.Module">Module</span></code></p>
+
+
+
+        <p>Fourier Neural Operator (N-dimensional, real-data path).</p>
+<p>Architecture:
+    GridEmbeddingND → Lifting MLP → n_layers × FNOBlock → Projection MLP</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>n_modes</code></b>
+              (<code>tuple/list of int</code>)
+          –
+          <div class="doc-md-description">
+            <p>Fourier modes per spatial dimension. len(n_modes) determines n_dim.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>in_channels</code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>out_channels</code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>hidden_channels</code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Width of the FNO layers.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>n_layers</code></b>
+              (<code><span title="int">int</span></code>, default:
+                  <code>4</code>
+)
+          –
+          <div class="doc-md-description">
+            
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>lifting_channel_ratio</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>2</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Lifting MLP hidden width = hidden_channels * lifting_channel_ratio.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>projection_channel_ratio</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>2</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Projection MLP hidden width = hidden_channels * projection_channel_ratio,
+matching the PyTorch FNO. (Before this was fixed, the MLX port used
+out_channels * ratio, giving a much narrower head whenever
+out_channels &lt; hidden_channels.)</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>projection_channels</code></b>
+              (<code><span title="int">int</span></code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Explicit projection MLP hidden width; overrides the ratio. Pass
+round(out_channels * projection_channel_ratio) to reproduce a model built
+by a pre-fix version of this file.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>positional_embedding</code></b>
+              (<code><span title="str">str</span> or None</code>, default:
+                  <code>'grid'</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>"grid" to append coordinate grids, None to skip.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>non_linearity</code></b>
+              (<code><span title="callable">callable</span></code>, default:
+                  <code>nn.gelu</code>
+)
+          –
+          <div class="doc-md-description">
+            
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>fno_skip</code></b>
+              (<code><span title="str">str</span></code>, default:
+                  <code>"linear"</code>
+)
+          –
+          <div class="doc-md-description">
+            
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>channel_mlp_skip</code></b>
+              (<code><span title="str">str</span></code>, default:
+                  <code>"soft-gating"</code>
+)
+          –
+          <div class="doc-md-description">
+            
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>use_channel_mlp</code></b>
+              (<code><span title="bool">bool</span></code>, default:
+                  <code>True</code>
+)
+          –
+          <div class="doc-md-description">
+            
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>channel_mlp_expansion</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>0.5</code>
+)
+          –
+          <div class="doc-md-description">
+            
+          </div>
+        </li>
+    </ul>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-module">
+
+
+
+<h3 id="neuralop_mlx.models.fno_tau_eta" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-module"></code>            <code>neuralop_mlx.models.fno_tau_eta</code>
+
+
+<a href="#neuralop_mlx.models.fno_tau_eta" class="headerlink" title="Permanent link">¶</a></h3>
+
+    <div class="doc doc-contents first">
+
+        <p>FNOTauEta (MLX) — FNO extended with sinusoidal τ/η positional embeddings.</p>
+<p>Mirrors external/neuraloperator-4d-2.0.0/neuralop/models/fno_tau_eta.py in the MLX
+backend. See that file for full design notes.</p>
+<p>Tensor layout: (B, C, X, Y, Z, T)
+  Z — spacetime rapidity η_s  (axis 4)
+  T — proper time τ           (axis 5)</p>
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h4 id="neuralop_mlx.models.fno_tau_eta.FNOTauEta" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>              <code class="highlight language-python"><span class="n">FNOTauEta</span><span class="p">(</span><span class="n">in_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">out_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">hidden_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">n_modes</span><span class="p">,</span> <span class="n">n_layers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">6</span><span class="p">,</span> <span class="n">tau_max</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">12.4</span><span class="p">,</span> <span class="n">eta_max</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">4.0</span><span class="p">,</span> <span class="n">tau_min</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">dtau</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">eta_min</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">deta</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">fno_kwargs</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.models.fno_tau_eta.FNOTauEta" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="mlx.nn.Module">Module</span></code></p>
+
+
+
+        <p>FNO with sinusoidal τ/η positional embeddings for Milne-coordinate hydro.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>in_channels</code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Physical input channels (e.g. 4 for ed, vx, vy, vz).</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>out_channels</code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Physical output channels.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>hidden_channels</code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>FNO hidden width.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>n_modes</code></b>
+              (<code>tuple/list of 4 ints</code>)
+          –
+          <div class="doc-md-description">
+            <p>Fourier mode cutoffs (mx, my, m_eta, m_tau).</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>n_layers</code></b>
+              (<code><span title="int">int</span></code>, default:
+                  <code>6</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Number of FNO layers.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>tau_max</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>12.4</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Reference proper time [fm/c].</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>eta_max</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>4.0</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>|η| range.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>tau_min</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Physical τ grid origin and spacing (NormFn3d metadata). When set, a τ
+grid is built from them via make_tau_tensor() whenever the model is
+called without an explicit tau.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>dtau</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Physical τ grid origin and spacing (NormFn3d metadata). When set, a τ
+grid is built from them via make_tau_tensor() whenever the model is
+called without an explicit tau.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>eta_min</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Physical η grid origin and spacing. Used the same way for eta.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>deta</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Physical η grid origin and spacing. Used the same way for eta.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>**fno_kwargs</code></b>
+          –
+          <div class="doc-md-description">
+            <p>Forwarded to the underlying FNO.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<details class="note" open="">
+  <summary>Notes</summary>
+  <p>tau_max and eta_max are stored as plain attributes.  The MLX trainer's
+checkpoint() method saves them as rank-0 tensors (keys "_tau_max" /
+"_eta_max") alongside the model weights so they are available at load time.
+The grid params (tau_min, dtau, eta_min, deta) are persisted via the
+embedding_grid.json sidecar written by the training script.</p>
+</details>
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-module">
+
+
+
+<h3 id="neuralop_mlx.models.causal_fno_4d" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-module"></code>            <code>neuralop_mlx.models.causal_fno_4d</code>
+
+
+<a href="#neuralop_mlx.models.causal_fno_4d" class="headerlink" title="Permanent link">¶</a></h3>
+
+    <div class="doc doc-contents first">
+
+        <p>causal_fno_4d (MLX) — 4D FNO with a structurally causal time axis.</p>
+<p>MLX transcription of <code>external/neuraloperator-4d-2.0.0/neuralop/models/causal_fno_4d.py</code>.
+See that file for the full design notes; the physics argument in one paragraph:</p>
+<p>The standard FNO applies a single FFT-based spectral convolution jointly over all
+four axes (X, Y, Z, T).  That assumes periodicity and a two-sided receptive field
+along T, neither of which fits an initial-value problem like viscous relativistic
+hydrodynamics.  This module replaces the joint 4D spectral convolution with a 3D
+spectral convolution over (X, Y, Z) applied at each τ independently, plus an
+explicit dilated causal Conv1d along T at each spatial point.  With K=2 and a
+doubling dilation schedule, L layers give a causal receptive field of 2^L τ-steps.</p>
+<p>Tensor layout throughout: <code>(B, C, X, Y, Z, T)</code>.</p>
+<p>Two classes are provided:</p>
+<p>CausalFNO4D        — base model (no coordinate embeddings).
+  CausalFNO4DTauEta  — adds sinusoidal τ/η positional embeddings using the same
+                       two-part injection as FNOTauEta: 4 sinusoidal input
+                       channels + per-block TauBias/EtaBias.</p>
+
+
+<details class="porting-notes" open="">
+  <summary>Porting notes</summary>
+  <ul>
+<li><code>SpectralConv</code> becomes <code>neuralop_mlx.layers.spectral_convolution.SpectralConvND</code>,
+  which is <strong>dense only</strong>.  Tucker-factorized torch checkpoints are densified at
+  load time by <code>weight_transfer._get_complex_weight</code>; a freshly constructed MLX
+  model therefore has more parameters than its <code>rank=0.05</code> torch counterpart.</li>
+<li>The torch <code>nn.Conv3d(kernel_size=1)</code> spatial skip becomes an <code>nn.Linear</code>
+  applied pointwise.  It is the same map, avoids two 5D transposes per block, and
+  sidesteps the batch-shape kernel-selection instability recorded in
+  <code>PLAN_LogLo_CNO_deviations.md</code> D2.</li>
+<li>Submodules are <strong>never</strong> stored under a leading-underscore attribute name:
+  <code>mlx.nn.Module.parameters()</code> silently omits those, which would leave the trunk
+  untrainable and absent from checkpoints.</li>
+</ul>
+</details>
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h4 id="neuralop_mlx.models.causal_fno_4d.CausalFNO4D" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>              <code class="highlight language-python"><span class="n">CausalFNO4D</span><span class="p">(</span><span class="n">in_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">out_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">hidden_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">n_modes_spatial</span><span class="p">,</span> <span class="n">n_layers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">7</span><span class="p">,</span> <span class="n">t_kernel_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span> <span class="n">dilation_schedule</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'double'</span><span class="p">,</span> <span class="n">factorization</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">rank</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span><span class="p">,</span> <span class="n">init_std</span><span class="o">=</span><span class="s1">'torch'</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.models.causal_fno_4d.CausalFNO4D" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="mlx.nn.Module">Module</span></code></p>
+
+
+
+        <p>4D Fourier Neural Operator with a structurally causal time axis.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>in_channels</code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Channel widths of the model input / output.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>out_channels</code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Channel widths of the model input / output.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>hidden_channels</code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Width of the latent representation between lift and projection.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>n_modes_spatial</code></b>
+              (<code>tuple of int, length 3</code>)
+          –
+          <div class="doc-md-description">
+            <p>Spectral modes along (X, Y, Z) in every block.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>n_layers</code></b>
+              (<code><span title="int">int</span></code>, default:
+                  <code>7</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Number of CausalTimeFNOBlocks.  With K=2 and <code>dilation_schedule="double"</code>
+the temporal receptive field is <code>2**n_layers</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>t_kernel_size</code></b>
+              (<code><span title="int">int</span></code>, default:
+                  <code>2</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Kernel size of the causal temporal convolution in every block (K).</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>dilation_schedule</code></b>
+              (<code><span title="str">str</span></code>, default:
+                  <code>'double'</code>
+)
+          –
+          <div class="doc-md-description">
+            <p><code>"double"</code>   — dilations 1, 2, 4, …, 2^(n_layers-1).  RF = 2^n_layers.
+<code>"constant"</code> — all dilations = 1.  RF = n_layers·(K-1) + 1.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<details class="note" open="">
+  <summary>Notes</summary>
+  <p><code>factorization</code> and <code>rank</code> are accepted for signature compatibility with
+the torch model and with YAML configs written for it, but the MLX
+<code>SpectralConvND</code> is dense-only, so anything other than <code>None</code>/<code>"dense"</code>
+raises rather than silently ignoring the request.</p>
+</details>
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h4 id="neuralop_mlx.models.causal_fno_4d.CausalFNO4DTauEta" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>              <code class="highlight language-python"><span class="n">CausalFNO4DTauEta</span><span class="p">(</span><span class="n">in_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">out_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">hidden_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">n_modes_spatial</span><span class="p">,</span> <span class="n">n_layers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">7</span><span class="p">,</span> <span class="n">t_kernel_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span> <span class="n">dilation_schedule</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'double'</span><span class="p">,</span> <span class="n">factorization</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">rank</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span><span class="p">,</span> <span class="n">tau_max</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">12.4</span><span class="p">,</span> <span class="n">eta_max</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">4.0</span><span class="p">,</span> <span class="n">tau_min</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">dtau</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">eta_min</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">deta</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">init_std</span><span class="o">=</span><span class="s1">'torch'</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.models.causal_fno_4d.CausalFNO4DTauEta" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="mlx.nn.Module">Module</span></code></p>
+
+
+
+        <p>CausalFNO4D extended with sinusoidal τ/η positional embeddings.</p>
+<p>Follows the same two-part injection pattern as FNOTauEta:</p>
+<ol>
+<li>INPUT CONCATENATION: 4 sinusoidal channels (2 τ + 2 η) are appended to
+     the physical input before the lifting MLP.</li>
+<li>PER-BLOCK ADDITIVE BIAS: a small <code>Linear(2→C)</code> refreshes the positional
+     signal after every block, preventing it from decaying with depth.</li>
+</ol>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>in_channels</code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Physical channel widths (τ/η channels are added internally).</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>out_channels</code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Physical channel widths (τ/η channels are added internally).</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>hidden_channels</code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>FNO hidden width.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>n_modes_spatial</code></b>
+              (<code>tuple of int, length 3</code>)
+          –
+          <div class="doc-md-description">
+            <p>Spectral modes along (X, Y, Z).</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>n_layers</code></b>
+              (<code><span title="int">int</span></code>, default:
+                  <code>7</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>See <code>CausalFNO4D</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>t_kernel_size</code></b>
+              (<code><span title="int">int</span></code>, default:
+                  <code>7</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>See <code>CausalFNO4D</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>dilation_schedule</code></b>
+              (<code><span title="int">int</span></code>, default:
+                  <code>7</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>See <code>CausalFNO4D</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>tau_max</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>12.4</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Sinusoidal embedding normalisation scales.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>eta_max</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>12.4</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Sinusoidal embedding normalisation scales.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>tau_min</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Physical grid metadata.  When set, <code>__call__</code> builds the coordinate
+vectors from them if none are passed; without either it raises rather
+than inventing a grid.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>dtau</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Physical grid metadata.  When set, <code>__call__</code> builds the coordinate
+vectors from them if none are passed; without either it raises rather
+than inventing a grid.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>eta_min</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Physical grid metadata.  When set, <code>__call__</code> builds the coordinate
+vectors from them if none are passed; without either it raises rather
+than inventing a grid.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>deta</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Physical grid metadata.  When set, <code>__call__</code> builds the coordinate
+vectors from them if none are passed; without either it raises rather
+than inventing a grid.</p>
+          </div>
+        </li>
+    </ul>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="neuralop_mlx.models.causal_fno_4d.make_tau_tensor" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <code class="highlight language-python"><span class="n">make_tau_tensor</span><span class="p">(</span><span class="n">tau_min</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">dtau</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">n_tau</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">mx</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">mx</span><span class="o">.</span><span class="n">array</span></code>
+
+<a href="#neuralop_mlx.models.causal_fno_4d.make_tau_tensor" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Physical τ values <code>(n_tau,)</code> matching NormFn3d grid metadata.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="neuralop_mlx.models.causal_fno_4d.make_eta_tensor" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <code class="highlight language-python"><span class="n">make_eta_tensor</span><span class="p">(</span><span class="n">eta_min</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">deta</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">n_eta</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">mx</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">mx</span><span class="o">.</span><span class="n">array</span></code>
+
+<a href="#neuralop_mlx.models.causal_fno_4d.make_eta_tensor" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Physical η values <code>(n_eta,)</code> matching NormFn3d grid metadata.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="neuralop_mlx.models.causal_fno_4d.verify_causality" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <code class="highlight language-python"><span class="n">verify_causality</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">shape</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">32</span><span class="p">),</span> <span class="n">perturbation_step</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">tol</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-06</span><span class="p">,</span> <span class="n">verbose</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span></code>
+
+<a href="#neuralop_mlx.models.causal_fno_4d.verify_causality" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Confirm that the model's output at τ is unaffected by input changes at τ' &gt; τ.</p>
+<p>Because causality is enforced by left-only padding in Conv1d, the violation
+should be at machine precision, not merely small.  This is the empirical
+guard against an <code>mx.pad</code> width list written in the wrong order, which
+would produce an anti-causal model that still trains happily.</p>
+
+
+<p><span class="doc-section-title">Returns:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+<b><code>bool</code></b> (              <code>True if causal, False otherwise.</code>
+)          –
+          <div class="doc-md-description">
+            
+          </div>
+        </li>
+    </ul>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-module">
+
+
+
+<h3 id="neuralop_mlx.models.loglo_tau_eta" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-module"></code>            <code>neuralop_mlx.models.loglo_tau_eta</code>
+
+
+<a href="#neuralop_mlx.models.loglo_tau_eta" class="headerlink" title="Permanent link">¶</a></h3>
+
+    <div class="doc doc-contents first">
+
+        <p>LOGLO-FNO with τ/η coordinate conditioning (MLX) — a <strong>spatial</strong> 3+1D operator.</p>
+<p>MLX transcription of <code>external/neuraloperator-4d-2.0.0/neuralop/models/loglo_tau_eta.py</code>.
+See that file for the full argument; the short version:</p>
+<p>I/O stays <code>(B, C, X, Y, Z, T)</code> for collate/loss compatibility, but <strong>T is purely
+a batch axis</strong> — folded in at lifting, never mixed, unfolded at projection.  A
+joint 4D <code>rfftn</code> assumes periodicity on τ, which is not periodic, and makes one
+set of spectral weights compromise between the early- and late-τ regimes.</p>
+<p><code>causal=False</code> (the default) has <strong>no temporal stage at all</strong>: position k of the
+output depends only on position k of the input.  That is the right default for
+iterative rollout, and it is leak-proof under autoregressive windowing by
+construction.  A <em>non-causal</em> temporal conv is the one configuration that leaks,
+so it is never offered.  <code>causal=True</code> restores the dilated left-padded Conv1d
+of <code>CausalFNO4D</code>.</p>
+
+
+<details class="one-trap-this-file-inherits,-and-keeps-handled" open="">
+  <summary>One trap this file inherits, and keeps handled</summary>
+  <p><code>SpectralConvND.n_modes</code> is the <em>total</em> mode count centred on DC and the
+constructor halves the last axis itself, so <code>n_modes_local</code> defaults to
+<code>patch_size</code> — passing <code>patch_size // 2</code> halves twice and leaves the local
+branch band-limited to roughly what the global branch already covers.</p>
+</details>
+
+<details class="mlx-specific-departures-from-the-torch-file" open="">
+  <summary>MLX-specific departures from the torch file</summary>
+  <ul>
+<li><code>use_checkpoint</code> maps to <code>mlx.nn.utils.checkpoint</code>, <strong>not</strong> <code>mx.checkpoint</code>:
+  the latter differentiates only w.r.t. its callable's inputs, so with a module's
+  parameters closure-captured it returns an unchanged loss and exactly zero
+  parameter gradients.</li>
+<li>The HFP noise uses <code>mx.std(..., ddof=1)</code>; MLX defaults to <code>ddof=0</code> where
+  torch's <code>Tensor.std</code> defaults to <code>ddof=1</code>.</li>
+<li>Spectral weights are dense (<code>SpectralConvND</code> has no factorized path).  Tucker
+  torch checkpoints still load — <code>weight_transfer</code> densifies them, which is
+  exact — but a fresh MLX model carries more parameters than a <code>rank=0.05</code>
+  torch one.</li>
+</ul>
+</details>
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h4 id="neuralop_mlx.models.loglo_tau_eta.LogLoTauEta" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>              <code class="highlight language-python"><span class="n">LogLoTauEta</span><span class="p">(</span><span class="n">in_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">out_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">hidden_channels</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">n_modes_spatial</span><span class="p">,</span> <span class="n">patch_size</span><span class="o">=</span><span class="p">(</span><span class="mi">16</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="mi">8</span><span class="p">),</span> <span class="n">local_branch</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'spectral'</span><span class="p">,</span> <span class="n">n_modes_local</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">n_layers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">7</span><span class="p">,</span> <span class="n">factorization</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">rank</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span><span class="p">,</span> <span class="n">tau_max</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">12.4</span><span class="p">,</span> <span class="n">eta_max</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">4.0</span><span class="p">,</span> <span class="n">tau_min</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">dtau</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">eta_min</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">deta</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">causal</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">t_kernel_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span> <span class="n">dilation_schedule</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'double'</span><span class="p">,</span> <span class="n">use_delta_tau</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">use_local_branch</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">use_hfp_branch</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">branch_sum</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'mean'</span><span class="p">,</span> <span class="n">hfp_pool</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">4</span><span class="p">,</span> <span class="n">hfp_noise_alpha</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.025</span><span class="p">,</span> <span class="n">use_checkpoint</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">cno_cfg</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">init_std</span><span class="o">=</span><span class="s1">'torch'</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.models.loglo_tau_eta.LogLoTauEta" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="mlx.nn.Module">Module</span></code></p>
+
+
+
+        <p>LOGLO-FNO over (X, Y, Z) with sinusoidal τ/η conditioning.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>in_channels</code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Physical channel widths.  Coordinate channels are added internally.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>out_channels</code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Physical channel widths.  Coordinate channels are added internally.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>hidden_channels</code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Latent width C.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>n_modes_spatial</code></b>
+              (<code>tuple of int, length 3</code>)
+          –
+          <div class="doc-md-description">
+            <p>Global-branch modes over (X, Y, Z).  The third entry is <em>stored</em> halved by
+the rfft but resolves the same <code>|k_eta| &lt;= n // 2</code> a 4D FNO does for the
+same entry — see <code>eta_band_limit</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>patch_size</code></b>
+              (<code>tuple of int, length 3</code>, default:
+                  <code>(16, 16, 8)</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Local-branch patch (Px, Py, Pz).  Must divide the grid exactly.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>local_branch</code></b>
+              (<code>(spectral, cno)</code>, default:
+                  <code>'spectral'</code>
+)
+          –
+          <div class="doc-md-description">
+            <p><code>'cno'</code> is reserved for the alias-free local convolution spike and is
+not implemented; it raises rather than silently falling back.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>n_modes_local</code></b>
+              (<code>tuple of int or None</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Modes kept per patch.  <code>None</code> (default) means <code>patch_size</code>, i.e. every
+mode in the patch — LOGLO's defining property.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>n_layers</code></b>
+              (<code><span title="int">int</span></code>, default:
+                  <code>7</code>
+)
+          –
+          <div class="doc-md-description">
+            <p><strong>Spatial depth only.</strong>  With <code>causal=False</code> there is no temporal
+receptive field.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>tau_max</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>12.4</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Sinusoidal embedding scales.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>eta_max</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>12.4</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Sinusoidal embedding scales.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>tau_min</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Physical grid metadata.  When set, <code>__call__</code> builds the coordinate
+vectors from them if none are passed; without either, it raises rather
+than inventing a grid.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>dtau</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Physical grid metadata.  When set, <code>__call__</code> builds the coordinate
+vectors from them if none are passed; without either, it raises rather
+than inventing a grid.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>eta_min</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Physical grid metadata.  When set, <code>__call__</code> builds the coordinate
+vectors from them if none are passed; without either, it raises rather
+than inventing a grid.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>deta</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Physical grid metadata.  When set, <code>__call__</code> builds the coordinate
+vectors from them if none are passed; without either, it raises rather
+than inventing a grid.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>causal</code></b>
+              (<code><span title="bool">bool</span></code>, default:
+                  <code>False</code>
+)
+          –
+          <div class="doc-md-description">
+            <p><code>False</code> (default) — no temporal stage at all, T is a pure batch axis.
+<code>True</code> — a dilated left-padded Conv1d per block.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>t_kernel_size</code></b>
+              (<code>(<span title="int">int</span>, <span title="str">str</span>)</code>, default:
+                  <code>2</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Temporal conv parameters; used only when <code>causal=True</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>dilation_schedule</code></b>
+              (<code>(<span title="int">int</span>, <span title="str">str</span>)</code>, default:
+                  <code>2</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Temporal conv parameters; used only when <code>causal=True</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>use_local_branch</code></b>
+              (<code><span title="bool">bool</span></code>, default:
+                  <code>True</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>The two branches LOGLO adds on top of the global spectral convolution.
+Both default True.  Turning both off leaves a pure 3D spatial operator
+with τ/η conditioning — what <code>PLAN_LogLo_CNO.md</code> §5a calls "branches
+off", and what lets all four cells of that 2x2 run inside one class.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>use_hfp_branch</code></b>
+              (<code><span title="bool">bool</span></code>, default:
+                  <code>True</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>The two branches LOGLO adds on top of the global spectral convolution.
+Both default True.  Turning both off leaves a pure 3D spatial operator
+with τ/η conditioning — what <code>PLAN_LogLo_CNO.md</code> §5a calls "branches
+off", and what lets all four cells of that 2x2 run inside one class.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>branch_sum</code></b>
+              (<code>(mean, <span title="sum">sum</span>)</code>, default:
+                  <code>'mean'</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>How the branches combine before entering the residual stream.  <code>'mean'</code>
+(default) averages them; <code>'sum'</code> is the paper's Eq. 2 and this port's
+original behaviour.  The sum is a defect at depth: the caller adds the
+result to a residual stream, so an unnormalised sum makes the increment
+scale with the branch count and compound over <code>n_layers</code>.  Measured at
+<code>n_layers=7</code>: output std at init 28.7 with the global branch alone
+against 657 with all three.  The three-branch cells then start ~100x
+worse in loss and cannot be compared with the others at a shared learning
+rate.  <code>'mean'</code> is exactly the identity when only the global branch is
+active.  See <code>PLAN_LogLo_CNO_deviations.md</code> D5.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>use_delta_tau</code></b>
+              (<code><span title="bool">bool</span></code>, default:
+                  <code>False</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Add 2 channels embedding the local Δτ.  A <strong>constructor</strong> kwarg, not a
+forward one: it changes the lift width and therefore the state dict.
+Inert on a uniform τ grid, where Δτ is a constant the lift absorbs.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>hfp_pool</code></b>
+              (<code><span title="int">int</span></code>, default:
+                  <code>4</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>AvgPool3d kernel/stride for the high-frequency extractor.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>hfp_noise_alpha</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>0.025</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>HF-adaptive input noise during training (Appendix E).  0 disables it.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>use_checkpoint</code></b>
+              (<code><span title="bool">bool</span></code>, default:
+                  <code>False</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Gradient-checkpoint each block, trading recompute for activation memory.</p>
+          </div>
+        </li>
+    </ul>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="neuralop_mlx.models.loglo_tau_eta.eta_band_limit" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <code class="highlight language-python"><span class="n">eta_band_limit</span><span class="p">(</span><span class="n">n_modes</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.models.loglo_tau_eta.eta_band_limit" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Highest <code>|k|</code> a <code>SpectralConvND</code> retains on an axis asked for <code>n</code> modes.</p>
+<p>The same on every axis, whether or not the rfft lands on it: a full-FFT axis
+keeps <code>n</code> signed coefficients spanning <code>-n/2 .. n/2-1</code>, and the rfft axis
+keeps <code>n//2+1</code> non-negative ones spanning <code>0 .. n/2</code>.  Both are
+<code>|k| &lt;= n // 2</code>.</p>
+<p>Use it to check that a 3D spatial config resolves the same η wavelengths as a
+4D one, instead of comparing stored coefficient counts, which differ by the
+redundant half and say nothing about resolution.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div><h3 id="training">Training<a class="headerlink" href="#training" title="Permanent link">¶</a></h3>
+
+
+<div class="doc doc-object doc-module">
+
+
+
+<h3 id="neuralop_mlx.training.trainer" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-module"></code>            <code>neuralop_mlx.training.trainer</code>
+
+
+<a href="#neuralop_mlx.training.trainer" class="headerlink" title="Permanent link">¶</a></h3>
+
+    <div class="doc doc-contents first">
+
+        <p>Minimal MLX Trainer — mirrors the public interface of neuralop Trainer.</p>
+<p>Key differences from PyTorch version:
+- Uses mlx.nn.value_and_grad for gradient computation (no .backward())
+- mx.eval() must be called to materialise lazy computations
+- Checkpoint via mx.save_safetensors / mx.load
+- No DDP or wandb (minimal scope)
+- Mixed precision: model runs in float32; SpectralConv weight contraction
+  can be optionally cast to float16 (handled in SpectralConvND if requested)</p>
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h4 id="neuralop_mlx.training.trainer.Trainer" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>              <code class="highlight language-python"><span class="n">Trainer</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">model</span><span class="p">,</span> <span class="n">n_epochs</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">device</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'gpu'</span><span class="p">,</span> <span class="n">eval_interval</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span> <span class="n">verbose</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">mixed_precision</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">wandb_log</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">use_distributed</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">log_fn</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.training.trainer.Trainer" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h5 id="neuralop_mlx.training.trainer.Trainer.train" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <code class="highlight language-python"><span class="n">train</span><span class="p">(</span><span class="n">train_loader</span><span class="p">,</span> <span class="n">test_loaders</span><span class="p">:</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">optimizer</span><span class="p">,</span> <span class="n">scheduler</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">regularizer</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">training_loss</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">eval_losses</span><span class="p">:</span> <span class="n">Dict</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">save_dir</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Path</span><span class="p">]</span> <span class="o">=</span> <span class="s1">'./ckpt'</span><span class="p">,</span> <span class="n">save_best</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">min_save_epoch</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span> <span class="n">start_epoch</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.training.trainer.Trainer.train" class="headerlink" title="Permanent link">¶</a></h5>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Train for <code>n_epochs</code> epochs.</p>
+<p><code>scheduler</code>: the learning-rate schedule, stepped once per epoch as in PyTorch.
+Either a callable <code>epoch -&gt; lr</code> (e.g. <code>neuralop_mlx.training.cosine_annealing</code>),
+evaluated at the start of every epoch and written into <code>optimizer.learning_rate</code>,
+or an object with <code>.step()</code>, called after every epoch. <code>None</code> keeps the
+optimizer's rate. <code>start_epoch</code>: the epoch the schedule starts from (a resumed
+run continues it).</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-module">
+
+
+
+<h3 id="neuralop_mlx.training.losses" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-module"></code>            <code>neuralop_mlx.training.losses</code>
+
+
+<a href="#neuralop_mlx.training.losses" class="headerlink" title="Permanent link">¶</a></h3>
+
+    <div class="doc doc-contents first">
+
+        <p>LpLoss, H1Loss, CombinedTemporalLoss — MLX loss functions for FNO training.</p>
+<p>LpLoss / H1Loss are ports of neuralop/losses/data_losses.py (d=1..4).
+CombinedTemporalLoss is an MLX port of glacierfno/LossFn.py for 3+1D tensors.</p>
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h4 id="neuralop_mlx.training.losses.LpLoss" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>              <code class="highlight language-python"><span class="n">LpLoss</span><span class="p">(</span><span class="n">d</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span> <span class="n">p</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">2</span><span class="p">,</span> <span class="n">reduction</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'sum'</span><span class="p">,</span> <span class="n">eps</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-08</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.training.losses.LpLoss" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+
+
+        <p>Relative Lp norm loss.</p>
+<p>Matches neuralop LpLoss with reduction="sum".</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>d</code></b>
+              (<code><span title="int">int</span></code>, default:
+                  <code>1</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Number of spatial dimensions to include in the norm (last d dims).</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>p</code></b>
+              (<code><span title="int">int</span> or <span title="float">float</span></code>, default:
+                  <code>2</code>
+)
+          –
+          <div class="doc-md-description">
+            
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>reduction</code></b>
+              (<code>(<span title="str">str</span>, <span title="sum">sum</span> or mean)</code>, default:
+                  <code>'sum'</code>
+)
+          –
+          <div class="doc-md-description">
+            
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>eps</code></b>
+              (<code>float, small constant to avoid division by zero</code>, default:
+                  <code>1e-08</code>
+)
+          –
+          <div class="doc-md-description">
+            
+          </div>
+        </li>
+    </ul>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h5 id="neuralop_mlx.training.losses.LpLoss.abs" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <code class="highlight language-python"><span class="nb">abs</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.training.losses.LpLoss.abs" class="headerlink" title="Permanent link">¶</a></h5>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Absolute Lp norm.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h5 id="neuralop_mlx.training.losses.LpLoss.rel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <code class="highlight language-python"><span class="n">rel</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.training.losses.LpLoss.rel" class="headerlink" title="Permanent link">¶</a></h5>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Relative Lp norm: ||x-y||_p / (||y||_p + eps).</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h4 id="neuralop_mlx.training.losses.H1Loss" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>              <code class="highlight language-python"><span class="n">H1Loss</span><span class="p">(</span><span class="n">d</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span> <span class="n">reduction</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'sum'</span><span class="p">,</span> <span class="n">eps</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-08</span><span class="p">,</span> <span class="n">periodic_in_x</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">periodic_in_y</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">periodic_in_z</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">periodic_in_t</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.training.losses.H1Loss" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+
+
+        <p>Relative H1 Sobolev norm loss (function + all first-order derivatives).</p>
+<p>Matches neuralop H1Loss. Supports d=1,2,3,4.</p>
+<p>Derivatives are computed via finite differences (periodic by default).</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h5 id="neuralop_mlx.training.losses.H1Loss.abs" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <code class="highlight language-python"><span class="nb">abs</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.training.losses.H1Loss.abs" class="headerlink" title="Permanent link">¶</a></h5>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Absolute H1 norm.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h5 id="neuralop_mlx.training.losses.H1Loss.rel" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <code class="highlight language-python"><span class="n">rel</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.training.losses.H1Loss.rel" class="headerlink" title="Permanent link">¶</a></h5>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Relative H1 norm: ||x-y||_H1 / (||y||_H1 + eps).</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h4 id="neuralop_mlx.training.losses.CombinedTemporalLoss" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>              <code class="highlight language-python"><span class="n">CombinedTemporalLoss</span><span class="p">(</span><span class="n">alpha</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span><span class="p">,</span> <span class="n">beta</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span><span class="p">,</span> <span class="n">preset</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'h1'</span><span class="p">,</span> <span class="n">mode</span><span class="p">:</span> <span class="n">Mode</span> <span class="o">=</span> <span class="s1">'relative'</span><span class="p">,</span> <span class="n">l2_mode</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mode</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">grad_mode</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mode</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">tau_weights</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">mx</span><span class="o">.</span><span class="n">array</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">eps</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-08</span><span class="p">,</span> <span class="n">reduction</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'mean'</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.training.losses.CombinedTemporalLoss" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+
+
+        <p>Combined temporally-weighted L² + spatial-gradient loss for 3+1D FNO.</p>
+<p>MLX port of glacierfno/LossFn.CombinedTemporalLoss. Tensor layout: (B, C, X, Y, Z, T).</p>
+
+
+<details class="loss" open="">
+  <summary>Loss</summary>
+  <div class="language-text highlight"><pre><span></span><code>L = α · L_value  +  β · L_grad
+</code></pre></div>
+<p>where each component is computed per τ-slice and weighted-summed over T:</p>
+<div class="language-text highlight"><pre><span></span><code>Relative:   L_value(t) = Σ |û_t - u_t|²  /  Σ |u_t|²
+Absolute:   L_value(t) = mean |û_t - u_t|²
+
+Relative:   L_grad(t)  = Σ |∇(û_t-u_t)|²  /  Σ |∇u_t|²
+Absolute:   L_grad(t)  = mean |∇(û_t-u_t)|²
+</code></pre></div>
+</details>
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>alpha</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>1.0</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Weights on the L² and gradient components respectively.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>beta</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>1.0</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Weights on the L² and gradient components respectively.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>preset</code></b>
+              (<code><span title="str">str</span></code>, default:
+                  <code>'h1'</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Named (α, β) pair — 'l2', 'h1', 'grad_focus', 'smooth', 'boundary', 'custom'.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>mode</code></b>
+              (<code>(relative, absolute)</code>, default:
+                  <code>'relative'</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Applied to both components; overridden per-component by l2_mode/grad_mode.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>l2_mode</code></b>
+              (<code>(relative, absolute)</code>, default:
+                  <code>'relative'</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Per-component mode overrides.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>grad_mode</code></b>
+              (<code>(relative, absolute)</code>, default:
+                  <code>'relative'</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Per-component mode overrides.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>tau_weights</code></b>
+              (<code>mx.array of shape (T,)</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>L1-normalised temporal quadrature weights. Uniform 1/T by default.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>eps</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>1e-08</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Denominator stabiliser for relative mode.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>reduction</code></b>
+              (<code>(mean, <span title="sum">sum</span>)</code>, default:
+                  <code>'mean'</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Aggregation over the batch dimension.</p>
+          </div>
+        </li>
+    </ul>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h5 id="neuralop_mlx.training.losses.CombinedTemporalLoss.forward_dict" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <code class="highlight language-python"><span class="n">forward_dict</span><span class="p">(</span><span class="n">pred</span><span class="p">:</span> <span class="n">mx</span><span class="o">.</span><span class="n">array</span><span class="p">,</span> <span class="n">target</span><span class="p">:</span> <span class="n">mx</span><span class="o">.</span><span class="n">array</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">mx</span><span class="o">.</span><span class="n">array</span><span class="p">]</span></code>
+
+<a href="#neuralop_mlx.training.losses.CombinedTemporalLoss.forward_dict" class="headerlink" title="Permanent link">¶</a></h5>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Full forward pass returning all loss components.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>pred</code></b>
+              (<code>(<span title="mlx.core.array">array</span>, shape(B, C, X, Y, Z, T))</code>)
+          –
+          <div class="doc-md-description">
+            
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>target</code></b>
+              (<code>(<span title="mlx.core.array">array</span>, shape(B, C, X, Y, Z, T))</code>)
+          –
+          <div class="doc-md-description">
+            
+          </div>
+        </li>
+    </ul>
+
+
+<p><span class="doc-section-title">Returns:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+              <code>dict with keys 'total', 'l2', 'grad', 'h1'</code>
+          –
+          <div class="doc-md-description">
+            
+          </div>
+        </li>
+    </ul>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h5 id="neuralop_mlx.training.losses.CombinedTemporalLoss.as_eval_dict" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <code class="highlight language-python"><span class="n">as_eval_dict</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span></code>
+
+<a href="#neuralop_mlx.training.losses.CombinedTemporalLoss.as_eval_dict" class="headerlink" title="Permanent link">¶</a></h5>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Per-component callables for logging 'l2', 'grad', 'h1' per epoch.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-module">
+
+
+
+<h3 id="neuralop_mlx.training.adamw" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-module"></code>            <code>neuralop_mlx.training.adamw</code>
+
+
+<a href="#neuralop_mlx.training.adamw" class="headerlink" title="Permanent link">¶</a></h3>
+
+    <div class="doc doc-contents first">
+
+        <p>Thin wrapper around mlx.optimizers.AdamW with a PyTorch-compatible interface.</p>
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="neuralop_mlx.training.adamw.AdamW" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <code class="highlight language-python"><span class="n">AdamW</span><span class="p">(</span><span class="n">params</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">lr</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.001</span><span class="p">,</span> <span class="n">weight_decay</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.01</span><span class="p">,</span> <span class="n">betas</span><span class="o">=</span><span class="p">(</span><span class="mf">0.9</span><span class="p">,</span> <span class="mf">0.999</span><span class="p">),</span> <span class="n">eps</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1e-08</span><span class="p">)</span></code>
+
+<a href="#neuralop_mlx.training.adamw.AdamW" class="headerlink" title="Permanent link">¶</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Create an MLX AdamW optimizer.</p>
+<p>The <code>params</code> argument is accepted for API compatibility with the PyTorch version
+but is ignored (MLX optimizers receive parameters at update time).</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden="">
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"></path></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer">
+        
+          
+          <a href="../cpp/" class="md-footer__link md-footer__link--prev" aria-label="Previous: C++ inference">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"></path></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                C++ inference
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../../api/" class="md-footer__link md-footer__link--next" aria-label="Next: Python API">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Python API
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"></path></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      glacier-ml-fno is distributed under the GNU General Public License v3.0 (GPLv3 or later); the vendored neuraloperator fork keeps its MIT license.
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/glacier-hic/glacier-ml-fno" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"></path></svg>
+    </a>
+  
+    
+    
+    
+    
+    <a href="https://glacier-hic.github.io/glacier/" target="_blank" rel="noopener" title="GLACIER, which writes the training data" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m20.79 13.95-2.33.62-2-1.13v-2.88l2-1.13 2.33.62.52-1.93-1.77-.47.46-1.77-1.93-.52-.62 2.33-2 1.13L13 7.38V5.12l1.71-1.71L13.29 2 12 3.29 10.71 2 9.29 3.41 11 5.12v2.26L8.5 8.82l-2-1.13-.58-2.33L4 5.88l.47 1.77-1.77.47.52 1.93 2.33-.62 2 1.13v2.89l-2 1.13-2.33-.62-.52 1.93 1.77.47L4 18.12l1.93.52.62-2.33 2-1.13L11 16.62v2.26l-1.71 1.71L10.71 22 12 20.71 13.29 22l1.41-1.41-1.7-1.71v-2.26l2.5-1.45 2 1.13.62 2.33 1.88-.51-.47-1.77 1.77-.47zM9.5 10.56 12 9.11l2.5 1.45v2.88L12 14.89l-2.5-1.45z"></path></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../assets/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+        <script src="../../assets/diagram-zoom.js"></script>
+      
+        <script src="../../assets/api-signatures.js"></script>
+      
+    
+  
+<script id="init-glightbox">const lightbox = GLightbox({"touchNavigation": true, "loop": false, "zoomable": true, "draggable": true, "openEffect": "zoom", "closeEffect": "zoom", "slideEffect": "slide"});
+document$.subscribe(()=>{ lightbox.reload(); });
+</script></body></html>

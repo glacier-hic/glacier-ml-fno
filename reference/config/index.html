@@ -1,0 +1,3858 @@
+<!DOCTYPE html><html lang="en" class="no-js"><head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Fourier neural operators for GLACIER's 3+1D hydrodynamic evolutions: the models and why they were extended, normalization, lazy data from the OSDF, training and evaluation in PyTorch and MLX.">
+      
+      
+        <meta name="author" content="Joern Putschke and the GLACIER contributors">
+      
+      
+        <link rel="canonical" href="https://glacier-hic.github.io/glacier-ml-fno/reference/config/">
+      
+      
+        <link rel="prev" href="../">
+      
+      
+        <link rel="next" href="../layout/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/favicon.svg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>Config keys - GLACIER FNO</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
+    
+      <link rel="stylesheet" href="../../assets/extra.css">
+    
+      <link rel="stylesheet" href="../../assets/api.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  <link href="../../assets/stylesheets/glightbox.min.css" rel="stylesheet"><script src="../../assets/javascripts/glightbox.min.js"></script><style id="glightbox-style">
+            html.glightbox-open { overflow: initial; height: 100%; }
+            .gslide-title { margin-top: 0px; user-select: text; }
+            .gslide-desc { color: #666; user-select: text; }
+            .gslide-image img { background: white; }
+            .gscrollbar-fixer { padding-right: 15px; }
+            .gdesc-inner { font-size: 0.75rem; }
+            body[data-md-color-scheme="slate"] .gdesc-inner { background: var(--md-default-bg-color); }
+            body[data-md-color-scheme="slate"] .gslide-title { color: var(--md-default-fg-color); }
+            body[data-md-color-scheme="slate"] .gslide-desc { color: var(--md-default-fg-color); }
+        </style></head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#config-keys" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="GLACIER FNO" class="md-header__button md-logo" aria-label="GLACIER FNO" data-md-component="logo">
+      <img class="glacier-mark glacier-mark--light" src="../../assets/logo/glacier-mark.svg" alt="GLACIER">
+<img class="glacier-mark glacier-mark--dark" src="../../assets/logo/glacier-mark-dark.svg" alt="GLACIER">
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"></path></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            GLACIER FNO
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Config keys
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom" aria-label="Switch to dark mode" type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden="">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"></path></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom" aria-label="Switch to light mode" type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden="">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"></path></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"></path></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required="">
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"></path></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"></path></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"></path></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix="">
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/glacier-hic/glacier-ml-fno" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"></path></svg>
+  </div>
+  <div class="md-source__repository">
+    glacier-hic/glacier-ml-fno
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../about/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  About
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../start/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Get started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../models/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Models
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../norm/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Normalization
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../train/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Train and evaluate
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../data/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Data pipeline
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../mlx/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  MLX and C++
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../api/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Python API
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation">
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="GLACIER FNO" class="md-nav__button md-logo" aria-label="GLACIER FNO" data-md-component="logo">
+      <img class="glacier-mark glacier-mark--light" src="../../assets/logo/glacier-mark.svg" alt="GLACIER">
+<img class="glacier-mark glacier-mark--dark" src="../../assets/logo/glacier-mark-dark.svg" alt="GLACIER">
+    </a>
+    GLACIER FNO
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/glacier-hic/glacier-ml-fno" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"></path></svg>
+  </div>
+  <div class="md-source__repository">
+    glacier-hic/glacier-ml-fno
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix="">
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../about/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    About
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    About
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../about/why/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Why a neural-operator surrogate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../about/glacier/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    How it fits with GLACIER
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../about/credits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Credits and citing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../start/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get started
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../start/install/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Install
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../start/quickstart/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quick start: train on the test production
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../start/data/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../models/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Models
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Models
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../models/fno4d/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The 4D FNO and what the fork changes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../models/tau-eta/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    τ/η positional embedding: FNOTauEta
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../models/causal/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Causal FNO: CausalFNO4D
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../models/loglo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LOGLO trunk: LogLoTauEta
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../models/trajectory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Trajectory or autoregressive
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../models/choosing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choosing a model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../norm/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Normalization
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5" id="__nav_5_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Normalization
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../norm/etau75/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The etau75 family
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../norm/data-driven/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data-driven references
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../norm/losses/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Losses
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../train/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Train and evaluate
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_6" id="__nav_6_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Train and evaluate
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../train/training/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Training: workflow_torch
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../train/windowing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Windowing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../train/evaluation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation and metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../train/overlap/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Train, test and overlap
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../train/memory/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Memory on unified-memory GPUs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../data/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data pipeline
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_7" id="__nav_7_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Data pipeline
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../data/reader/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The reader: EvolutionArray
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../data/remote/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Remote data: OSDF and GCS
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../data/tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Downsampling, repadding, rechunking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_8">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../mlx/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MLX and C++
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_8" id="__nav_8_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    MLX and C++
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mlx/training/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MLX training (test)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mlx/cpp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    C++ inference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mlx/porting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Porting status
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_9">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../api/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Python API
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_9" id="__nav_9_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_9_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_9">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Python API
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/data/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    glacierfno.data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/norm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Normalization and losses
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/eval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Evaluation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/remote/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    glacierfno.remote
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_10" checked="">
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_10" id="__nav_10_label" tabindex="">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_10_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_10">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix="">
+            
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Config keys
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Config keys
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix="">
+      
+        <li class="md-nav__item">
+  <a href="#workflow_torchconfigyaml" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        workflow_torch/config.yaml
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="workflow_torch/config.yaml">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#remote-data-and-outputs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Remote data and outputs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#output" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Output
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#input-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Input data
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#normalization" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Normalization
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#downsampling" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Downsampling
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#slices-and-split" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Slices and split
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#windowing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Windowing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Model
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#training" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Training
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loader" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Loader
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#workflow_torchconfig_resumeyaml" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        workflow_torch/config_resume.yaml
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#workflow_torchconfig_evalyaml" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        workflow_torch/config_eval.yaml
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#workflow_mlxconfigyaml" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        workflow_mlx/config.yaml
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../layout/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Repository layout
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ai-assistants/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI assistants
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../history/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From FNO4d to glacier-ml-fno
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc">
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix="">
+      
+        <li class="md-nav__item">
+  <a href="#workflow_torchconfigyaml" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        workflow_torch/config.yaml
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="workflow_torch/config.yaml">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#remote-data-and-outputs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Remote data and outputs
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#output" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Output
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#input-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Input data
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#normalization" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Normalization
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#downsampling" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Downsampling
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#slices-and-split" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Slices and split
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#windowing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Windowing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Model
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#training" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Training
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#loader" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Loader
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#workflow_torchconfig_resumeyaml" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        workflow_torch/config_resume.yaml
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#workflow_torchconfig_evalyaml" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        workflow_torch/config_eval.yaml
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#workflow_mlxconfigyaml" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        workflow_mlx/config.yaml
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/glacier-hic/glacier-ml-fno/edit/main/docs/site/reference/config.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"></path></svg>
+    </a>
+  
+  
+
+
+<h1 id="config-keys">Config keys<a class="headerlink" href="#config-keys" title="Permanent link">¶</a></h1>
+<p>Every key of the four YAML configs: <code>workflow_torch/config.yaml</code> (<code>train.py</code>),
+<code>config_resume.yaml</code> (<code>resume.py</code>), <code>config_eval.yaml</code> (<code>evaluate.py</code>) and
+<code>workflow_mlx/config.yaml</code> (the MLX training test). The configs in the repository are
+templates with comments; the guides are <a href="../../train/training/">Training: workflow_torch</a>,
+<a href="../../train/windowing/">Windowing</a>, <a href="../../train/evaluation/">Evaluation and metrics</a> and
+<a href="../../mlx/training/">MLX training (test)</a>.</p>
+<p>Each table has two default columns. <strong>In the config</strong> is what the file in the repository
+sets (<em>commented</em> when the line is there but commented out, empty when the key is not in the
+file). <strong>If missing</strong> is what the script uses when the key is absent; <em>required</em> means the
+script stops without it. The two differ in places, for instance <code>data_source</code> (<code>osdf</code> in the
+configs, <code>local</code> if missing) and <code>test_batch_sizes</code> (<code>[2]</code> and <code>[10]</code>).</p>
+<h2 id="workflow_torchconfigyaml">workflow_torch/config.yaml<a class="headerlink" href="#workflow_torchconfigyaml" title="Permanent link">¶</a></h2>
+<p>Read by <code>train.py</code>. <code>resume.py</code> reads the same keys (<a href="#workflow_torchconfig_resumeyaml">below</a>).</p>
+<h3 id="remote-data-and-outputs">Remote data and outputs<a class="headerlink" href="#remote-data-and-outputs" title="Permanent link">¶</a></h3>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>in the config</th>
+<th>if missing</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>data_source</code></td>
+<td><code>osdf</code></td>
+<td><code>local</code></td>
+<td>where the input files are: <code>local</code>, <code>osdf</code>, <code>gcs</code> (<code>gcs_download</code> is read as <code>gcs</code> + <code>download</code>)</td>
+</tr>
+<tr>
+<td><code>remote_mode</code></td>
+<td><code>download</code></td>
+<td><code>download</code></td>
+<td><code>download</code>: copy each file once into <code>cache_dir</code>, then read from disk; <code>stream</code>: read byte ranges over HTTP, no copy</td>
+</tr>
+<tr>
+<td><code>cache_dir</code></td>
+<td><code>../data/cache</code></td>
+<td><code>./data</code> (or the former key <code>local_data_dir</code>)</td>
+<td>downloads land in <code>cache_dir/osdf/...</code> or <code>cache_dir/gs/...</code>, mirroring the remote path</td>
+</tr>
+<tr>
+<td><code>overwrite_cache</code></td>
+<td><code>false</code></td>
+<td><code>false</code></td>
+<td>fetch again although a copy with the remote size is there</td>
+</tr>
+<tr>
+<td><code>gcs_key_file</code></td>
+<td><em>commented</em></td>
+<td>none</td>
+<td>GCS service-account key</td>
+</tr>
+<tr>
+<td><code>gcs_show_progress</code></td>
+<td><em>commented</em></td>
+<td>none</td>
+<td>progress display of GCS uploads</td>
+</tr>
+<tr>
+<td><code>output_prefix</code></td>
+<td><em>commented</em></td>
+<td>none (or the former key <code>gcs_output_prefix</code>)</td>
+<td>after the run, upload <code>odir</code> to <code>&lt;prefix&gt;/logs</code> and <code>model_dir</code> to <code>&lt;prefix&gt;/checkpoints</code>: <code>osdf:///&lt;namespace&gt;/...</code> (through GLACIER's <code>js_osdf.py</code>, after its <code>login</code>) or <code>gs://...</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="output">Output<a class="headerlink" href="#output" title="Permanent link">¶</a></h3>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>in the config</th>
+<th>if missing</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>odir</code></td>
+<td><code>./out</code></td>
+<td><em>required</em></td>
+<td>log (<code>training.log</code>), metrics, training curves</td>
+</tr>
+<tr>
+<td><code>model_dir</code></td>
+<td><code>./checkpoints</code></td>
+<td><code>odir</code></td>
+<td><code>best_model_state_dict.pt</code>, <code>last_model.pt</code>, <code>normalizer.npz</code>, <code>data_manifest.json</code>, <code>embedding_grid.json</code>, <code>checkpoint_N/</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="input-data">Input data<a class="headerlink" href="#input-data" title="Permanent link">¶</a></h3>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>in the config</th>
+<th>if missing</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>input_dir</code></td>
+<td><code>osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro</code></td>
+<td><code>.</code></td>
+<td>prefix of each input file: a directory or a remote URI</td>
+</tr>
+<tr>
+<td><code>input_files</code></td>
+<td>the two files of the test production</td>
+<td><em>required</em></td>
+<td>files read as one data set, in this order; a full URI is taken as it is</td>
+</tr>
+<tr>
+<td><code>nevents_in</code></td>
+<td><code>-1</code></td>
+<td><code>-1</code></td>
+<td>events to use across all files; <code>-1</code> = all</td>
+</tr>
+<tr>
+<td><code>start_event</code></td>
+<td><code>0</code></td>
+<td><code>0</code></td>
+<td>first global event index</td>
+</tr>
+<tr>
+<td><code>h5_key</code></td>
+<td><em>commented</em> (<code>arr</code>)</td>
+<td><code>arr</code></td>
+<td>evolution of a pair file: <code>arr</code> (jet leg), <code>arr_bg</code> (background leg), <code>both</code> (the two legs as separate rows, interleaved per event)</td>
+</tr>
+<tr>
+<td><code>unique_bg</code></td>
+<td><em>commented</em> (<code>null</code>)</td>
+<td><code>null</code></td>
+<td>drop events that reuse an earlier background; <code>null</code> = on for <code>arr_bg</code>, off for <code>arr</code>; or per key, <code>{arr_bg: true, arr: true}</code></td>
+</tr>
+<tr>
+<td><code>group_split</code></td>
+<td><em>commented</em> (<code>true</code>)</td>
+<td><code>true</code></td>
+<td>move the train/validation cut so no background is on both sides</td>
+</tr>
+<tr>
+<td><code>duplicate_check</code></td>
+<td><em>commented</em> (<code>warn</code>)</td>
+<td><code>warn</code></td>
+<td>fingerprint every train and validation event and write <code>data_manifest.json</code>: <code>warn</code>, <code>error</code> (stop on a train/validation leak) or <code>off</code></td>
+</tr>
+<tr>
+<td><code>lazy</code></td>
+<td><code>true</code></td>
+<td><code>true</code></td>
+<td><code>true</code>: read per batch; <code>false</code>: load all events into memory</td>
+</tr>
+<tr>
+<td><code>reader</code></td>
+<td><code>pyglacier</code></td>
+<td><code>pyglacier</code></td>
+<td><code>EvolutionArray</code>, the only reader; <code>legacy</code> raises (retired, in the tag <code>fno4d-final</code>)</td>
+</tr>
+<tr>
+<td><code>ntau</code></td>
+<td><em>commented</em> (<code>null</code>)</td>
+<td><code>null</code></td>
+<td>τ length of the array; <code>null</code> = the longest file's; frames past a file's end read as 0</td>
+</tr>
+</tbody>
+</table>
+<h3 id="normalization">Normalization<a class="headerlink" href="#normalization" title="Permanent link">¶</a></h3>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>in the config</th>
+<th>if missing</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>normalization.name</code></td>
+<td><code>none</code></td>
+<td><code>none</code></td>
+<td><code>none</code>, <code>etau75_3d</code>, <code>etau75_eta_3d</code>, <code>etau75_eta_shape_3d</code>, <code>cosh_etau75_3d</code> (<a href="../../norm/">Normalization</a>)</td>
+</tr>
+<tr>
+<td><code>normalization.alpha</code></td>
+<td></td>
+<td><code>1.0</code></td>
+<td>exponent of cosh(η), read by <code>cosh_etau75_3d</code> only</td>
+</tr>
+<tr>
+<td><code>norm_chunk_size</code></td>
+<td><code>64</code></td>
+<td><code>64</code></td>
+<td>events per chunk when the data-driven reference is fitted</td>
+</tr>
+</tbody>
+</table>
+<h3 id="downsampling">Downsampling<a class="headerlink" href="#downsampling" title="Permanent link">¶</a></h3>
+<p>The whole <code>downsample:</code> block is commented out in the config; without it the grid is not
+changed. It is applied before the slices (<a href="../../data/tools/">Downsampling, repadding, rechunking</a>).</p>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>if missing</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>downsample.spatial_factor</code></td>
+<td><code>1</code></td>
+<td>one integer factor for nx, ny, neta</td>
+</tr>
+<tr>
+<td><code>downsample.spatial_factors</code></td>
+<td>none</td>
+<td><code>[fx, fy, feta]</code>, overrides <code>spatial_factor</code></td>
+</tr>
+<tr>
+<td><code>downsample.spatial_target</code></td>
+<td>none</td>
+<td>trilinear resampling to this shape instead (<code>0</code> or <code>null</code> keeps an axis); overrides the factors</td>
+</tr>
+<tr>
+<td><code>downsample.tau_stride</code></td>
+<td><code>1</code></td>
+<td>τ stride (1 = off; may be fractional with <code>tau_interp: linear</code>)</td>
+</tr>
+<tr>
+<td><code>downsample.tau_interp</code></td>
+<td><code>skip</code></td>
+<td><code>skip</code> (keep every k-th frame) or <code>linear</code> (X-SCAPE's linear interpolation)</td>
+</tr>
+<tr>
+<td><code>downsample.reduce</code></td>
+<td><code>mean</code></td>
+<td><code>mean</code> (block average) or <code>subsample</code></td>
+</tr>
+<tr>
+<td><code>downsample.boundary</code></td>
+<td><code>crop</code></td>
+<td>an axis not divisible by the factor: <code>crop</code> or <code>pad</code></td>
+</tr>
+<tr>
+<td><code>downsample.pad_mode</code></td>
+<td><code>edge</code></td>
+<td>with <code>boundary: pad</code>: a <code>numpy.pad</code> mode (<code>edge</code>, <code>reflect</code>, <code>zero</code>, ...)</td>
+</tr>
+<tr>
+<td><code>downsample.side</code></td>
+<td><code>end</code></td>
+<td>where cropped or padded cells go: <code>end</code> or <code>both</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="slices-and-split">Slices and split<a class="headerlink" href="#slices-and-split" title="Permanent link">¶</a></h3>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>in the config</th>
+<th>if missing</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>train_ratio</code></td>
+<td><code>0.8</code></td>
+<td><code>0.8</code></td>
+<td>fraction of events for training (moved by <code>group_split</code>)</td>
+</tr>
+<tr>
+<td><code>xyslice</code></td>
+<td><code>[null, null]</code></td>
+<td>full axis</td>
+<td><code>[start, stop]</code> on x and y; <code>[null, -1]</code> drops the last bin of an odd MUSIC-style grid (FNO4d's 65 × 65 × 33 files)</td>
+</tr>
+<tr>
+<td><code>etaslice</code></td>
+<td><code>[null, null]</code></td>
+<td>full axis</td>
+<td><code>[start, stop]</code> on η</td>
+</tr>
+<tr>
+<td><code>tauslice</code></td>
+<td><code>[null, null]</code></td>
+<td>full axis</td>
+<td><code>[start, stop]</code> on τ</td>
+</tr>
+</tbody>
+</table>
+<h3 id="windowing">Windowing<a class="headerlink" href="#windowing" title="Permanent link">¶</a></h3>
+<p>The <code>windowing:</code> block is commented out in the config; without it the mode is <code>trajectory</code>.
+The combination with <code>model_type</code> is checked before any data is read
+(<a href="../../train/windowing/">Windowing</a>).</p>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>if missing</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>windowing.mode</code></td>
+<td><code>trajectory</code></td>
+<td><code>trajectory</code> (x = u₀ repeated T−1 times), <code>autoregressive</code> (x = steps 0..T−2), <code>window</code> (W steps from a start s), <code>pair</code> (a window of 1 with a sampled start)</td>
+</tr>
+<tr>
+<td><code>windowing.window</code></td>
+<td><code>null</code></td>
+<td>W, for <code>mode: window</code> only (1 ≤ W ≤ T−1)</td>
+</tr>
+<tr>
+<td><code>windowing.start</code></td>
+<td><code>zero</code></td>
+<td><code>zero</code> or <code>random</code> (Tier 1: one start per batch)</td>
+</tr>
+<tr>
+<td><code>windowing.loss_positions</code></td>
+<td><code>all</code></td>
+<td><code>all</code> (every position is a training signal) or <code>last</code> (the last only; exempt from the leakage check)</td>
+</tr>
+<tr>
+<td><code>windowing.per_sample_start</code></td>
+<td><code>false</code></td>
+<td><code>true</code> (Tier 2): every sample its own start, the data set becomes (event, start); no <code>start</code> key needed; refused for <code>trajectory</code> and <code>autoregressive</code></td>
+</tr>
+<tr>
+<td><code>windowing.skip_freezeout</code></td>
+<td><code>true</code></td>
+<td>with <code>per_sample_start</code>: drop windows whose target is freeze-out padding</td>
+</tr>
+</tbody>
+</table>
+<p>A mode other than <code>trajectory</code> with <code>loss_positions: all</code> needs a τ-safe <code>model_type</code>
+(<code>causal_fno4d</code>, <code>causal_fno4d_tau_eta</code>, <code>loglo_tau_eta</code>): plain <code>fno</code> mixes τ and would read
+the target from its input. A causal model at a window of 1 (<code>pair</code>) is refused too.</p>
+<h3 id="model">Model<a class="headerlink" href="#model" title="Permanent link">¶</a></h3>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>in the config</th>
+<th>if missing</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>model_type</code></td>
+<td><code>fno</code></td>
+<td><code>fno</code></td>
+<td><code>fno</code>, <code>causal_fno4d</code>, <code>causal_fno4d_tau_eta</code>, <code>loglo_tau_eta</code> (<a href="../../models/">Models</a>)</td>
+</tr>
+<tr>
+<td><code>hidden_channels</code></td>
+<td><code>16</code></td>
+<td><em>required</em></td>
+<td>width of the FNO layers</td>
+</tr>
+<tr>
+<td><code>n_modes</code></td>
+<td><code>[32, 32, 16, 16]</code></td>
+<td><em>required</em></td>
+<td>Fourier modes <code>[x, y, eta, tau]</code>, one key for every model type; <code>fno</code> uses all four, the causal and LOGLO models the first three</td>
+</tr>
+<tr>
+<td><code>causal_fno4d</code></td>
+<td><em>commented</em></td>
+<td><code>{}</code></td>
+<td>keyword arguments of <code>CausalFNO4D</code> / <code>CausalFNO4DTauEta</code>, below</td>
+</tr>
+<tr>
+<td><code>loglo_tau_eta</code></td>
+<td><em>commented</em></td>
+<td><code>{}</code></td>
+<td>keyword arguments of <code>LogLoTauEta</code>, below</td>
+</tr>
+</tbody>
+</table>
+<p><code>causal_fno4d:</code> (the config's commented example sets <code>n_layers: 7</code>, <code>tau_max: 12.4</code>,
+<code>eta_max: 5.0</code>); the defaults are the constructor's, except <code>eta_max</code>:</p>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>if missing</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>n_layers</code></td>
+<td><code>7</code></td>
+<td>depth; with kernel 2 and doubling dilation the temporal receptive field is 2^<code>n_layers</code> steps</td>
+</tr>
+<tr>
+<td><code>t_kernel_size</code></td>
+<td><code>2</code></td>
+<td>kernel of the causal τ convolution</td>
+</tr>
+<tr>
+<td><code>dilation_schedule</code></td>
+<td><code>double</code></td>
+<td><code>double</code> or <code>constant</code></td>
+</tr>
+<tr>
+<td><code>factorization</code></td>
+<td><code>tucker</code></td>
+<td>factorization of the spectral weights</td>
+</tr>
+<tr>
+<td><code>rank</code></td>
+<td><code>0.05</code></td>
+<td>factorization rank</td>
+</tr>
+<tr>
+<td><code>tau_max</code>, <code>eta_max</code></td>
+<td><code>12.4</code>, the grid</td>
+<td>scales of the sinusoidal τ/η embedding; <code>causal_fno4d_tau_eta</code> only. A missing <code>eta_max</code> is the value in <code>embedding_grid.json</code> (resume, evaluation), else the η grid's outer edge; a missing <code>tau_max</code> the recorded value, else 12.4. A warning if a span reaches 2 × the scale</td>
+</tr>
+</tbody>
+</table>
+<p><code>loglo_tau_eta:</code> (the config's commented example sets <code>patch_size</code>, <code>n_layers</code>, <code>causal</code>,
+<code>tau_max</code>, <code>eta_max</code>, <code>hfp_noise_alpha</code>, <code>use_checkpoint</code>, <code>n_modes_spatial</code>); the defaults
+are the constructor's, except <code>eta_max</code>:</p>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>if missing</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>n_modes_spatial</code></td>
+<td>the first three of <code>n_modes</code></td>
+<td>global spectral modes (x, y, η)</td>
+</tr>
+<tr>
+<td><code>patch_size</code></td>
+<td><code>[16, 16, 8]</code></td>
+<td>patch of the local branch; must divide the grid after downsampling</td>
+</tr>
+<tr>
+<td><code>n_modes_local</code></td>
+<td><code>patch_size</code></td>
+<td>modes kept per patch (an ablation override)</td>
+</tr>
+<tr>
+<td><code>n_layers</code></td>
+<td><code>7</code></td>
+<td>depth</td>
+</tr>
+<tr>
+<td><code>causal</code></td>
+<td><code>false</code></td>
+<td><code>true</code> adds the dilated causal τ convolution; refused at a window of 1</td>
+</tr>
+<tr>
+<td><code>t_kernel_size</code>, <code>dilation_schedule</code></td>
+<td><code>2</code>, <code>double</code></td>
+<td>of that convolution</td>
+</tr>
+<tr>
+<td><code>tau_max</code>, <code>eta_max</code></td>
+<td><code>12.4</code>, the grid</td>
+<td>embedding scales, as for <code>causal_fno4d</code></td>
+</tr>
+<tr>
+<td><code>hfp_noise_alpha</code></td>
+<td><code>0.025</code></td>
+<td>high-frequency-adaptive input noise during training; 0 = off</td>
+</tr>
+<tr>
+<td><code>hfp_pool</code></td>
+<td><code>4</code></td>
+<td>pooling kernel and stride of the high-frequency extractor</td>
+</tr>
+<tr>
+<td><code>use_local_branch</code>, <code>use_hfp_branch</code></td>
+<td><code>true</code>, <code>true</code></td>
+<td>switch the two LOGLO branches (the 2 × 2 of the LOGLO plan)</td>
+</tr>
+<tr>
+<td><code>branch_sum</code></td>
+<td><code>mean</code></td>
+<td>how the three branches combine: <code>mean</code> or <code>sum</code> (the paper's; grows with the branch count at depth)</td>
+</tr>
+<tr>
+<td><code>local_branch</code></td>
+<td><code>spectral</code></td>
+<td><code>spectral</code>; <code>cno</code> is reserved and raises</td>
+</tr>
+<tr>
+<td><code>use_delta_tau</code></td>
+<td><code>false</code></td>
+<td>two extra input channels embedding the local Δτ (changes the state dict)</td>
+</tr>
+<tr>
+<td><code>factorization</code>, <code>rank</code></td>
+<td><code>tucker</code>, <code>0.05</code></td>
+<td>of the spectral weights</td>
+</tr>
+<tr>
+<td><code>use_checkpoint</code></td>
+<td><code>false</code></td>
+<td>gradient checkpointing of each block</td>
+</tr>
+<tr>
+<td><code>cno_cfg</code></td>
+<td><code>null</code></td>
+<td>reserved for <code>local_branch: cno</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="training">Training<a class="headerlink" href="#training" title="Permanent link">¶</a></h3>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>in the config</th>
+<th>if missing</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>n_epochs</code></td>
+<td><code>1</code></td>
+<td><em>required</em></td>
+<td>epochs</td>
+</tr>
+<tr>
+<td><code>batch_size</code></td>
+<td><code>1</code></td>
+<td><em>required</em></td>
+<td>training batch size</td>
+</tr>
+<tr>
+<td><code>test_batch_sizes</code></td>
+<td><code>[2]</code></td>
+<td><code>[10]</code></td>
+<td>validation batch size(s)</td>
+</tr>
+<tr>
+<td><code>eval_interval</code></td>
+<td><code>2</code></td>
+<td><code>2</code></td>
+<td>validate every N epochs</td>
+</tr>
+<tr>
+<td><code>checkpoint_freq</code></td>
+<td><code>null</code></td>
+<td><code>null</code></td>
+<td>write <code>checkpoint_N/</code> every N epochs; <code>null</code> = off</td>
+</tr>
+<tr>
+<td><code>min_save_epoch</code></td>
+<td><code>null</code></td>
+<td><code>null</code> (0)</td>
+<td>no best-model save before this epoch</td>
+</tr>
+<tr>
+<td><code>save_last</code></td>
+<td><code>true</code></td>
+<td><code>true</code></td>
+<td>write <code>last_model.pt</code>, needed to resume</td>
+</tr>
+<tr>
+<td><code>lr</code></td>
+<td><code>8.0e-3</code></td>
+<td><em>required</em></td>
+<td>AdamW learning rate (cosine annealing, <code>T_max=30</code>)</td>
+</tr>
+<tr>
+<td><code>weight_decay</code></td>
+<td><code>1.0e-4</code></td>
+<td><code>1e-4</code></td>
+<td>AdamW weight decay</td>
+</tr>
+<tr>
+<td><code>log_directly</code></td>
+<td><code>true</code></td>
+<td><code>true</code></td>
+<td>write <code>odir/training.log</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="loader">Loader<a class="headerlink" href="#loader" title="Permanent link">¶</a></h3>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>in the config</th>
+<th>if missing</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>loader.num_workers</code></td>
+<td><code>4</code></td>
+<td><code>0</code> (or a top-level <code>num_workers</code>)</td>
+<td>DataLoader workers; 0 = read in the main process. A streamed remote source on macOS runs with 0</td>
+</tr>
+<tr>
+<td><code>loader.prefetch_factor</code></td>
+<td><code>2</code></td>
+<td><code>2</code></td>
+<td>batches each worker reads ahead</td>
+</tr>
+<tr>
+<td><code>loader.pin_memory</code></td>
+<td><em>commented</em> (<code>null</code>)</td>
+<td><code>null</code></td>
+<td><code>null</code> = on only for a discrete CUDA GPU (off on the GB10 and on MPS)</td>
+</tr>
+<tr>
+<td><code>loader.locality_block</code></td>
+<td><em>commented</em> (<code>256</code>)</td>
+<td><code>null</code></td>
+<td><code>BlockBatchSampler</code> block size for sequential reads; with <code>per_sample_start</code> it defaults to the number of starts</td>
+</tr>
+</tbody>
+</table>
+<h2 id="workflow_torchconfig_resumeyaml">workflow_torch/config_resume.yaml<a class="headerlink" href="#workflow_torchconfig_resumeyaml" title="Permanent link">¶</a></h2>
+<p>Read by <code>resume.py</code>. The data, model, optimizer and loader keys are those of <code>train.py</code>, with
+the same defaults if missing, and must match the original run; <code>n_epochs</code> is not read. The
+config in the repository repeats the training config's values. The normalizer is loaded from
+the checkpoint directory; <code>normalization</code> is used only when the checkpoint has no
+<code>normalizer.npz</code>. The log is appended to.</p>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>in the config</th>
+<th>if missing</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>total_epochs</code></td>
+<td><code>5</code></td>
+<td><em>required</em></td>
+<td>the final epoch; the run trains the epochs left after the checkpoint's</td>
+</tr>
+<tr>
+<td><code>resume_model_source</code></td>
+<td><code>local</code></td>
+<td><code>local</code></td>
+<td><code>local</code>, or <code>remote</code> when <code>resume_model_dir</code> is an <code>osdf://</code> or <code>gs://</code> URI (<code>gcs_download</code> is read as <code>remote</code>)</td>
+</tr>
+<tr>
+<td><code>resume_model_dir</code></td>
+<td><code>./checkpoints</code></td>
+<td><code>model_dir</code></td>
+<td>the directory of the checkpoint</td>
+</tr>
+<tr>
+<td><code>checkpoint_type</code></td>
+<td><code>last</code></td>
+<td><code>last</code></td>
+<td><code>last</code> (<code>last_model.pt</code>) or <code>periodic</code> (<code>checkpoint_N/</code>)</td>
+</tr>
+<tr>
+<td><code>checkpoint_epoch</code></td>
+<td><em>commented</em></td>
+<td>none</td>
+<td>N of <code>checkpoint_N/</code>; required for <code>periodic</code></td>
+</tr>
+<tr>
+<td><code>local_model_cache</code></td>
+<td><em>commented</em></td>
+<td><code>./cache/checkpoints</code></td>
+<td>where a remote checkpoint is downloaded</td>
+</tr>
+</tbody>
+</table>
+<h2 id="workflow_torchconfig_evalyaml">workflow_torch/config_eval.yaml<a class="headerlink" href="#workflow_torchconfig_evalyaml" title="Permanent link">¶</a></h2>
+<p>Read by <code>evaluate.py</code>. The architecture and the data preparation come from the training
+config named by <code>train_config</code> (<code>hidden_channels</code>, <code>n_modes</code>, <code>model_type</code>, <code>causal_fno4d</code>,
+<code>loglo_tau_eta</code>, <code>windowing</code>, <code>train_ratio</code>, the slices, <code>downsample</code>, <code>group_split</code>, and
+<code>input_dir</code>/<code>input_files</code> when the training files are scored), so they always match the
+model. The normalizer is <code>normalizer.npz</code> from the model directory; without it the script
+stops.</p>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>in the config</th>
+<th>if missing</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>train_config</code></td>
+<td><code>./config.yaml</code></td>
+<td><em>required</em></td>
+<td>the training config of the run</td>
+</tr>
+<tr>
+<td><code>model_dir</code></td>
+<td><code>./checkpoints</code></td>
+<td>the training config's <code>model_dir</code>, else its <code>odir</code></td>
+<td>the checkpoint directory</td>
+</tr>
+<tr>
+<td><code>checkpoint_type</code></td>
+<td><code>best</code></td>
+<td><code>best</code></td>
+<td><code>best</code> (<code>best_model_state_dict.pt</code>), <code>last</code> (<code>last_model.pt</code>), <code>checkpoint_N</code></td>
+</tr>
+<tr>
+<td><code>checkpoint_epoch</code></td>
+<td><em>commented</em></td>
+<td><code>10</code></td>
+<td>N for <code>checkpoint_N</code></td>
+</tr>
+<tr>
+<td><code>data_source</code></td>
+<td><em>commented</em></td>
+<td>the training run's when its files are scored, else <code>local</code></td>
+<td><code>local</code>, <code>osdf</code>, <code>gcs</code></td>
+</tr>
+<tr>
+<td><code>remote_mode</code></td>
+<td></td>
+<td>the training run's when its files are scored, else <code>download</code></td>
+<td><code>download</code> or <code>stream</code></td>
+</tr>
+<tr>
+<td><code>use_train_split</code></td>
+<td><code>true</code></td>
+<td><code>true</code></td>
+<td><code>true</code>: score the held-out validation split of the training files</td>
+</tr>
+<tr>
+<td><code>eval_input_files</code></td>
+<td><em>commented</em></td>
+<td>none</td>
+<td>separate files to score instead</td>
+</tr>
+<tr>
+<td><code>eval_input_dir</code></td>
+<td><em>commented</em></td>
+<td><code>.</code></td>
+<td>their directory or remote URI</td>
+</tr>
+<tr>
+<td><code>nevents</code></td>
+<td><code>-1</code></td>
+<td><code>-1</code></td>
+<td>cap on events read; <code>-1</code> = all</td>
+</tr>
+<tr>
+<td><code>eval_overlap</code></td>
+<td><code>exclude</code></td>
+<td><code>exclude</code></td>
+<td>events the model was trained on (by the run's <code>data_manifest.json</code>): <code>exclude</code>, <code>report</code>, <code>error</code>, <code>off</code> (<a href="../../train/overlap/">Train, test and overlap</a>)</td>
+</tr>
+<tr>
+<td><code>h5_key</code>, <code>unique_bg</code>, <code>reader</code>, <code>ntau</code></td>
+<td></td>
+<td>the training config's</td>
+<td>as for training</td>
+</tr>
+<tr>
+<td><code>cache_dir</code></td>
+<td><em>commented</em></td>
+<td>the training run's (when its files are scored), else <code>./cache/eval_data</code></td>
+<td>remote downloads</td>
+</tr>
+<tr>
+<td><code>overwrite_cache</code></td>
+<td></td>
+<td><code>false</code></td>
+<td>fetch again</td>
+</tr>
+<tr>
+<td><code>gcs_key_file</code></td>
+<td><em>commented</em></td>
+<td>the training run's (when its files are scored)</td>
+<td>GCS key</td>
+</tr>
+<tr>
+<td><code>active_threshold</code></td>
+<td><code>0.3</code></td>
+<td><code>0.3</code></td>
+<td>energy-density mask in GeV/fm³ for the relative metrics; <code>0</code> = off</td>
+</tr>
+<tr>
+<td><code>eval_batch_size</code></td>
+<td><code>8</code></td>
+<td><code>8</code></td>
+<td>inference batch size</td>
+</tr>
+<tr>
+<td><code>metric_backend</code></td>
+<td><code>numpy</code></td>
+<td><code>numpy</code></td>
+<td><code>numpy</code> or <code>torch</code> (FFT metrics on the GPU)</td>
+</tr>
+<tr>
+<td><code>odir</code></td>
+<td><code>./out_eval</code></td>
+<td><code>./out_eval</code></td>
+<td><code>metrics_eval.json</code>, <code>dashboard.png</code>, <code>nrmse_heatmap.png</code></td>
+</tr>
+<tr>
+<td><code>save_figures</code></td>
+<td><code>true</code></td>
+<td><code>true</code></td>
+<td>write the figures</td>
+</tr>
+<tr>
+<td><code>rollout.enabled</code></td>
+<td><em>commented</em></td>
+<td><code>false</code></td>
+<td>score a growing-prefix rollout against teacher forcing; needs a τ-safe <code>model_type</code>; costs ~T²/2 slice passes</td>
+</tr>
+<tr>
+<td><code>rollout.n_events</code></td>
+<td><em>commented</em> (<code>4</code>)</td>
+<td><code>4</code></td>
+<td>events to roll</td>
+</tr>
+<tr>
+<td><code>rollout.n_steps</code></td>
+<td><em>commented</em> (<code>null</code>)</td>
+<td><code>null</code></td>
+<td>steps; <code>null</code> = the whole trajectory</td>
+</tr>
+<tr>
+<td><code>rollout.batch_size</code></td>
+<td><em>commented</em> (<code>1</code>)</td>
+<td><code>1</code></td>
+<td>rollout batch size</td>
+</tr>
+</tbody>
+</table>
+<h2 id="workflow_mlxconfigyaml">workflow_mlx/config.yaml<a class="headerlink" href="#workflow_mlxconfigyaml" title="Permanent link">¶</a></h2>
+<p>Read by <code>workflow_mlx/train.py</code>, the plain MLX training test. The data, remote and output keys
+mean what they mean for <code>workflow_torch</code>; the table lists what the file sets and what the MLX
+script uses if a key is missing.</p>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>in the config</th>
+<th>if missing</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>data_source</code></td>
+<td><code>osdf</code></td>
+<td><code>local</code></td>
+<td>as above</td>
+</tr>
+<tr>
+<td><code>remote_mode</code></td>
+<td><code>download</code></td>
+<td><code>download</code></td>
+<td>as above</td>
+</tr>
+<tr>
+<td><code>input_dir</code></td>
+<td><code>osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro</code></td>
+<td><code>.</code></td>
+<td>as above</td>
+</tr>
+<tr>
+<td><code>input_files</code></td>
+<td>the two files of the test production</td>
+<td><em>required</em></td>
+<td>as above</td>
+</tr>
+<tr>
+<td><code>cache_dir</code></td>
+<td><code>../data/cache</code></td>
+<td><code>./data</code></td>
+<td>as above</td>
+</tr>
+<tr>
+<td><code>overwrite_cache</code>, <code>gcs_key_file</code>, <code>output_prefix</code></td>
+<td></td>
+<td><code>false</code>, none, none</td>
+<td>as above</td>
+</tr>
+<tr>
+<td><code>reader</code></td>
+<td><code>pyglacier</code></td>
+<td><code>pyglacier</code></td>
+<td>as above</td>
+</tr>
+<tr>
+<td><code>h5_key</code></td>
+<td><em>commented</em> (<code>arr</code>)</td>
+<td><code>arr</code></td>
+<td>as above</td>
+</tr>
+<tr>
+<td><code>unique_bg</code>, <code>ntau</code>, <code>start_event</code>, <code>group_split</code>, <code>duplicate_check</code></td>
+<td></td>
+<td><code>null</code>, <code>null</code>, <code>0</code>, <code>true</code>, <code>warn</code></td>
+<td>as above</td>
+</tr>
+<tr>
+<td><code>nevents_in</code></td>
+<td><code>-1</code></td>
+<td><code>-1</code></td>
+<td>as above</td>
+</tr>
+<tr>
+<td><code>odir</code></td>
+<td><code>./out</code></td>
+<td><em>required</em></td>
+<td><code>training_mlx.log</code>, <code>metrics_mlx.json</code>, <code>training_curves_mlx.svg</code></td>
+</tr>
+<tr>
+<td><code>model_dir</code></td>
+<td><code>./checkpoints</code></td>
+<td><code>odir</code></td>
+<td><code>best_model.safetensors</code>, <code>last_model.safetensors</code>, <code>normalizer.npz</code>, <code>data_manifest.json</code></td>
+</tr>
+<tr>
+<td><code>model_type</code></td>
+<td><code>fno</code></td>
+<td><code>fno</code></td>
+<td><code>fno</code> only; anything else is refused</td>
+</tr>
+<tr>
+<td><code>windowing</code></td>
+<td></td>
+<td>trajectory</td>
+<td><code>trajectory</code> only; anything else is refused</td>
+</tr>
+<tr>
+<td><code>n_modes</code></td>
+<td><code>[8, 8, 8, 8]</code></td>
+<td><em>required</em></td>
+<td>Fourier modes</td>
+</tr>
+<tr>
+<td><code>hidden_channels</code></td>
+<td><code>16</code></td>
+<td><em>required</em></td>
+<td>width</td>
+</tr>
+<tr>
+<td><code>xyslice</code></td>
+<td><code>[16, 48]</code></td>
+<td>full axis</td>
+<td>crop to 32 × 32</td>
+</tr>
+<tr>
+<td><code>etaslice</code></td>
+<td><code>[8, 24]</code></td>
+<td>full axis</td>
+<td>crop to 16</td>
+</tr>
+<tr>
+<td><code>tauslice</code></td>
+<td><code>[0, 40]</code></td>
+<td>full axis</td>
+<td>the first 40 frames</td>
+</tr>
+<tr>
+<td><code>normalization.name</code></td>
+<td><code>etau75_3d</code></td>
+<td><code>none</code></td>
+<td>as above</td>
+</tr>
+<tr>
+<td><code>norm_chunk_size</code>, <code>downsample</code></td>
+<td></td>
+<td><code>64</code>, none</td>
+<td>as above</td>
+</tr>
+<tr>
+<td><code>n_epochs</code></td>
+<td><code>3</code></td>
+<td><em>required</em></td>
+<td>epochs</td>
+</tr>
+<tr>
+<td><code>batch_size</code></td>
+<td><code>2</code></td>
+<td><em>required</em></td>
+<td>training batch size</td>
+</tr>
+<tr>
+<td><code>test_batch_sizes</code></td>
+<td><code>[2]</code></td>
+<td><code>[10]</code></td>
+<td>validation batch size(s)</td>
+</tr>
+<tr>
+<td><code>train_ratio</code></td>
+<td><code>0.8</code></td>
+<td><code>0.8</code></td>
+<td>training fraction</td>
+</tr>
+<tr>
+<td><code>lr</code></td>
+<td><code>0.001</code></td>
+<td><em>required</em></td>
+<td>AdamW learning rate at epoch 0; cosine annealing per epoch with <code>T_max</code> 30, as in <code>workflow_torch</code></td>
+</tr>
+<tr>
+<td><code>weight_decay</code></td>
+<td><code>0.0001</code></td>
+<td><code>1e-4</code></td>
+<td>AdamW weight decay</td>
+</tr>
+<tr>
+<td><code>eval_interval</code></td>
+<td><code>1</code></td>
+<td><code>2</code></td>
+<td>validate every N epochs</td>
+</tr>
+<tr>
+<td><code>checkpoint_freq</code>, <code>min_save_epoch</code></td>
+<td></td>
+<td>none, none</td>
+<td>as above</td>
+</tr>
+<tr>
+<td><code>save_last</code></td>
+<td><code>true</code></td>
+<td><code>true</code></td>
+<td>write the last model, optimizer state and <code>last_state.json</code></td>
+</tr>
+<tr>
+<td><code>log_directly</code></td>
+<td></td>
+<td><code>true</code></td>
+<td>write the log file</td>
+</tr>
+<tr>
+<td><code>seed</code></td>
+<td><code>0</code></td>
+<td><code>null</code></td>
+<td>seeds MLX (model init), torch (shuffle) and numpy; <code>null</code> = a different run each time</td>
+</tr>
+<tr>
+<td><code>loader.num_workers</code></td>
+<td><code>2</code></td>
+<td><code>0</code></td>
+<td>DataLoader workers (no top-level fallback)</td>
+</tr>
+<tr>
+<td><code>loader.prefetch_factor</code></td>
+<td><code>1</code></td>
+<td><code>2</code></td>
+<td>batches each worker reads ahead</td>
+</tr>
+<tr>
+<td><code>loader.locality_block</code></td>
+<td></td>
+<td><code>null</code></td>
+<td>as above</td>
+</tr>
+</tbody>
+</table>
+<p><code>lazy</code> and <code>loader.pin_memory</code> are not read by the MLX script: the source is always lazy and
+the batches stay on the host.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden="">
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"></path></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer">
+        
+          
+          <a href="../" class="md-footer__link md-footer__link--prev" aria-label="Previous: Reference">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"></path></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Reference
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../layout/" class="md-footer__link md-footer__link--next" aria-label="Next: Repository layout">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Repository layout
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"></path></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      glacier-ml-fno is distributed under the GNU General Public License v3.0 (GPLv3 or later); the vendored neuraloperator fork keeps its MIT license.
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/glacier-hic/glacier-ml-fno" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"></path></svg>
+    </a>
+  
+    
+    
+    
+    
+    <a href="https://glacier-hic.github.io/glacier/" target="_blank" rel="noopener" title="GLACIER, which writes the training data" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m20.79 13.95-2.33.62-2-1.13v-2.88l2-1.13 2.33.62.52-1.93-1.77-.47.46-1.77-1.93-.52-.62 2.33-2 1.13L13 7.38V5.12l1.71-1.71L13.29 2 12 3.29 10.71 2 9.29 3.41 11 5.12v2.26L8.5 8.82l-2-1.13-.58-2.33L4 5.88l.47 1.77-1.77.47.52 1.93 2.33-.62 2 1.13v2.89l-2 1.13-2.33-.62-.52 1.93 1.77.47L4 18.12l1.93.52.62-2.33 2-1.13L11 16.62v2.26l-1.71 1.71L10.71 22 12 20.71 13.29 22l1.41-1.41-1.7-1.71v-2.26l2.5-1.45 2 1.13.62 2.33 1.88-.51-.47-1.77 1.77-.47zM9.5 10.56 12 9.11l2.5 1.45v2.88L12 14.89l-2.5-1.45z"></path></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+        <script src="../../assets/mathjax.js"></script>
+      
+        <script src="https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
+      
+        <script src="../../assets/diagram-zoom.js"></script>
+      
+        <script src="../../assets/api-signatures.js"></script>
+      
+    
+  
+<script id="init-glightbox">const lightbox = GLightbox({"touchNavigation": true, "loop": false, "zoomable": true, "draggable": true, "openEffect": "zoom", "closeEffect": "zoom", "slideEffect": "slide"});
+document$.subscribe(()=>{ lightbox.reload(); });
+</script></body></html>

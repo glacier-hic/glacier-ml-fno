@@ -1,0 +1,94 @@
+# GLACIER FNO
+
+> Fourier neural operators for GLACIER's 3+1D hydrodynamic evolutions: the models and why they were extended, normalization, lazy data from the OSDF, training and evaluation in PyTorch and MLX.
+
+glacier-ml-fno (GLACIER FNO) trains Fourier neural operators as surrogates of the 3+1D
+viscous hydrodynamics of heavy-ion collisions, on the hydro-evolution HDF5 files of
+GLACIER's productions (channels e, vx, vy, vz: Cartesian lab-frame velocities, on an
+(x, y, eta_s, tau) grid). It extends the 4D FNO of a vendored neuraloperator fork with a
+tau/eta positional embedding (FNOTauEta), a causal FNO (CausalFNO4D) and a LOGLO trunk
+(LogLoTauEta), normalizations that take out the fall of the energy density (etau75:
+e^{3/4} tau), a lazy reader on pyglacier.evolution_layout with data from disk, the OSDF
+or GCS, training and evaluation in PyTorch (workflow_torch), an MLX port and a C++/Metal
+inference library for Apple Silicon. The 3+1D work is in progress, not validated or
+published; the published work is the 2+1D surrogate of Stewart and Putschke, Phys. Rev.
+C 113, 014904 (2026).
+
+Notes for assistants: the repository has an AGENTS.md (and a CLAUDE.md importing it) at
+its top with the environments, a first check and the rules. Train, resume and evaluate
+with `python train.py --config config.yaml`, `resume.py --config config_resume.yaml`,
+`evaluate.py --config config_eval.yaml` in workflow_torch/; every config documents its
+keys in comments. The default config trains one epoch on a public test production.
+
+
+## Start here
+
+- [Home](https://glacier-hic.github.io/glacier-ml-fno/index.md): what glacier-ml-fno is, the state of the 3+1D work, where to go next
+- [Get started](https://glacier-hic.github.io/glacier-ml-fno/start/index.md): the path from install to a first trained model
+- [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md): install from a clone with tools/install/install.sh into the js_fno conda env (Linux, CUDA) or an MLX env (Mac)
+- [Quick start: train on the test production](https://glacier-hic.github.io/glacier-ml-fno/start/quickstart/index.md): one epoch on GLACIER's Au+Au test production from the OSDF, the outputs, the parameter counts
+- [The data](https://glacier-hic.github.io/glacier-ml-fno/start/data/index.md): the hydro-evolution HDF5 files, their channels and grid, the test production
+- [AI assistants](https://glacier-hic.github.io/glacier-ml-fno/reference/ai-assistants/index.md): using Claude Code, other coding agents and chat assistants with glacier-ml-fno
+
+## About
+
+- [About glacier-ml-fno](https://glacier-hic.github.io/glacier-ml-fno/about/index.md): what the project is and how the About pages are organized
+- [Why a neural-operator surrogate](https://glacier-hic.github.io/glacier-ml-fno/about/why/index.md): why a neural-operator surrogate of 3+1D hydro, what it costs and what it would allow
+- [How it fits with GLACIER](https://glacier-hic.github.io/glacier-ml-fno/about/glacier/index.md): how glacier-ml-fno fits with GLACIER, pyglacier and glacier-contrib
+- [Credits and citing](https://glacier-hic.github.io/glacier-ml-fno/about/credits/index.md): credits, licenses and how to cite (Stewart and Putschke 2026, neuraloperator)
+
+## Models
+
+- [Models](https://glacier-hic.github.io/glacier-ml-fno/models/index.md): the model family, one-shot trajectory models and one-step rollout models
+- [The 4D FNO and what the fork changes](https://glacier-hic.github.io/glacier-ml-fno/models/fno4d/index.md): the dense 4D FNO and what the neuraloperator fork changes; parameter counts in PyTorch and MLX
+- [τ/η positional embedding: FNOTauEta](https://glacier-hic.github.io/glacier-ml-fno/models/tau-eta/index.md): FNOTauEta, the sinusoidal tau/eta embedding, eta_max and tau_max and the grid
+- [Causal FNO: CausalFNO4D](https://glacier-hic.github.io/glacier-ml-fno/models/causal/index.md): CausalFNO4D and CausalFNO4DTauEta, a dilated causal tau convolution with 3D spectral layers
+- [LOGLO trunk: LogLoTauEta](https://glacier-hic.github.io/glacier-ml-fno/models/loglo/index.md): LogLoTauEta, the LOGLO trunk with global, local-patch and high-frequency branches
+- [Trajectory or autoregressive](https://glacier-hic.github.io/glacier-ml-fno/models/trajectory/index.md): trajectory versus autoregressive training, rollouts and why the two do not cross
+- [Choosing a model](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/index.md): which model, windowing and normalization for which task; what has been measured
+
+## Normalization
+
+- [Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md): why normalize the energy density, the names, the measured effect on the metrics
+- [The etau75 family](https://glacier-hic.github.io/glacier-ml-fno/norm/etau75/index.md): the etau75 family (e^{3/4} tau, the eta and cosh variants) and their inverses
+- [Data-driven references](https://glacier-hic.github.io/glacier-ml-fno/norm/data-driven/index.md): data-driven (eta, tau) reference tables fitted on the training events
+- [Losses](https://glacier-hic.github.io/glacier-ml-fno/norm/losses/index.md): the training losses (relative H1 over four axes, L2 for model selection, LastPositionLoss, CombinedTemporalLoss)
+
+## Train and evaluate
+
+- [Train and evaluate](https://glacier-hic.github.io/glacier-ml-fno/train/index.md): the training and evaluation workflow in brief
+- [Training: workflow_torch](https://glacier-hic.github.io/glacier-ml-fno/train/training/index.md): workflow_torch train.py and resume.py, their keys, outputs and checkpoints
+- [Windowing](https://glacier-hic.github.io/glacier-ml-fno/train/windowing/index.md): windowing modes (trajectory, autoregressive, window, pair), Tier 1 and Tier 2 starts
+- [Evaluation and metrics](https://glacier-hic.github.io/glacier-ml-fno/train/evaluation/index.md): evaluate.py and ModelEval, the metrics (nRMSE, bRMSE, fRMSE, ...) and outputs
+- [Train, test and overlap](https://glacier-hic.github.io/glacier-ml-fno/train/overlap/index.md): event fingerprints, data_manifest.json, keeping trained events out of the test
+- [Memory on unified-memory GPUs](https://glacier-hic.github.io/glacier-ml-fno/train/memory/index.md): memory on unified-memory GPUs (GB10, Apple Silicon) and how to reduce it
+
+## Data pipeline
+
+- [Data pipeline](https://glacier-hic.github.io/glacier-ml-fno/data/index.md): the data path from HDF5 files to batches, build_source, FluidDataset, the loaders
+- [The reader: EvolutionArray](https://glacier-hic.github.io/glacier-ml-fno/data/reader/index.md): EvolutionArray, the lazy reader on pyglacier.evolution_layout, padding and freeze-out
+- [Remote data: OSDF and GCS](https://glacier-hic.github.io/glacier-ml-fno/data/remote/index.md): data from the OSDF and GCS, download or stream, uploads with output_prefix
+- [Downsampling, repadding, rechunking](https://glacier-hic.github.io/glacier-ml-fno/data/tools/index.md): downsampling, repadding and rechunking files, on disk or on the fly
+
+## MLX and C++
+
+- [MLX and C++](https://glacier-hic.github.io/glacier-ml-fno/mlx/index.md): the MLX port and the C++ library for Apple Silicon, what they cover
+- [MLX training (test)](https://glacier-hic.github.io/glacier-ml-fno/mlx/training/index.md): workflow_mlx, the MLX training test, its per-epoch learning rate and shared-memory batches
+- [C++ inference](https://glacier-hic.github.io/glacier-ml-fno/mlx/cpp/index.md): the C++/Metal inference library, export_weights.py, fno_infer
+- [Porting status](https://glacier-hic.github.io/glacier-ml-fno/mlx/porting/index.md): the PyTorch to MLX porting status, the known gaps, weight transfer
+
+## Python API
+
+- [Python API](https://glacier-hic.github.io/glacier-ml-fno/api/index.md): the Python API reference, generated from the docstrings
+- [glacierfno.data](https://glacier-hic.github.io/glacier-ml-fno/api/data/index.md): glacierfno.data, build_source, EvolutionArray, datasets and loaders
+- [Normalization and losses](https://glacier-hic.github.io/glacier-ml-fno/api/norm/index.md): glacierfno.norm_utils, NormFn3d and LossFn (the normalizer, its array functions, the combined loss)
+- [Evaluation](https://glacier-hic.github.io/glacier-ml-fno/api/eval/index.md): evaluation, ModelEval and the rollout
+- [glacierfno.remote](https://glacier-hic.github.io/glacier-ml-fno/api/remote/index.md): glacierfno.remote, OSDF and GCS access
+
+## Reference
+
+- [Reference](https://glacier-hic.github.io/glacier-ml-fno/reference/index.md): the reference pages
+- [Config keys](https://glacier-hic.github.io/glacier-ml-fno/reference/config/index.md): every config key of workflow_torch and workflow_mlx, its default and meaning
+- [Repository layout](https://glacier-hic.github.io/glacier-ml-fno/reference/layout/index.md): the repository layout, one line per directory
+- [From FNO4d to glacier-ml-fno](https://glacier-hic.github.io/glacier-ml-fno/reference/history/index.md): from FNO4d to glacier-ml-fno, what changed and moved, the config keys that changed
+

@@ -1,0 +1,330 @@
+/* ── Base size: the same on every screen ─────────────────────────── */
+/* Material raises the root font size on wide windows (125 % -> 137.5 % from 100em,
+   150 % from 125em), which scales the whole page; keep 125 % everywhere, so a wide window
+   gives more room, not larger text. extra.css loads after the theme, so these win. */
+@media screen and (min-width: 100em) { html { font-size: 125%; } }
+@media screen and (min-width: 125em) { html { font-size: 125%; } }
+
+/* ── Global body text ──────────────────────────────────────────────── */
+:root {
+  --md-typeset-font-size: 0.9rem;   /* base: default is 0.8rem */
+}
+
+.md-typeset {
+  font-size: 0.9rem;
+  line-height: 1.75;
+}
+
+/* ── Tables ────────────────────────────────────────────────────────── */
+.md-typeset table:not([class]) {
+  font-size: 0.9rem;
+}
+
+.md-typeset table:not([class]) th,
+.md-typeset table:not([class]) td {
+  font-size: 0.9rem;
+  padding: 0.6rem 1rem;
+}
+
+/* Tables whose first column holds names (keys, options): keep each name on one line, so long
+   descriptions in the other columns don't squeeze it. Wrap such a table in
+   <div class="names-first" markdown> ... </div>. */
+.md-typeset .names-first table:not([class]) td:first-child {
+  white-space: nowrap;
+}
+
+/* ── Headings ──────────────────────────────────────────────────────── */
+.md-typeset h1 { font-size: 2.2rem; }
+.md-typeset h2 { font-size: 1.7rem; }
+.md-typeset h3 { font-size: 1.35rem; }
+.md-typeset h4 { font-size: 1.1rem; }
+
+/* ── Top navigation bar (title + tabs) ────────────────────────────── */
+.md-header__title {
+  font-size: 1.5rem;
+}
+
+.md-tabs__item,
+.md-tabs__link {
+  font-size: 1.0rem;
+}
+
+/* ── GLACIER's colours: the logo's navy, ice blue and snow ─────────────── */
+/* Light scheme: a light header with navy text, as the logo's own background; dark scheme: a
+   navy header. Links and accents in the logo's blues. (mkdocs.yml: primary and accent custom.) */
+[data-md-color-scheme="default"][data-md-color-primary="custom"] {
+  --md-primary-fg-color: #f2f6f9;
+  --md-primary-fg-color--light: #f7f9fb;
+  --md-primary-fg-color--dark: #dce5ee;
+  --md-primary-bg-color: #183c5e;
+  --md-primary-bg-color--light: #183c5eb3;
+  --md-typeset-a-color: #1f6fa8;
+}
+[data-md-color-scheme="slate"][data-md-color-primary="custom"] {
+  --md-primary-fg-color: #183c5e;
+  --md-primary-fg-color--light: #2c5580;
+  --md-primary-fg-color--dark: #10283f;
+  --md-primary-bg-color: #f2f6f9;
+  --md-primary-bg-color--light: #f2f6f9b3;
+  --md-typeset-a-color: #78ccee;
+}
+[data-md-color-accent="custom"] {
+  --md-accent-fg-color: #2e8bc0;
+  --md-accent-fg-color--transparent: #2e8bc01a;
+  --md-accent-bg-color: #ffffff;
+  --md-accent-bg-color--light: #ffffffb3;
+}
+[data-md-color-scheme="slate"][data-md-color-accent="custom"] {
+  --md-accent-fg-color: #78ccee;
+  --md-accent-fg-color--transparent: #78ccee1a;
+}
+/* the light header: a hairline below it, the search field visible on it, buttons in link blue */
+[data-md-color-scheme="default"][data-md-color-primary="custom"] .md-header,
+[data-md-color-scheme="default"][data-md-color-primary="custom"] .md-tabs {
+  border-bottom: 1px solid #dce5ee;
+}
+[data-md-color-scheme="default"][data-md-color-primary="custom"] .md-search__form {
+  background-color: #183c5e12;
+}
+[data-md-color-scheme="default"][data-md-color-primary="custom"] .md-button {
+  color: var(--md-typeset-a-color);
+}
+[data-md-color-scheme="default"][data-md-color-primary="custom"] .md-button--primary {
+  color: #ffffff;
+  background-color: var(--md-typeset-a-color);
+  border-color: var(--md-typeset-a-color);
+}
+
+/* ── Logo ──────────────────────────────────────────────────────────── */
+.md-header__button.md-logo img,
+.md-header__button.md-logo svg {
+  height: 3rem;   /* default is 1.2rem */
+  width: auto;
+}
+/* GLACIER's mark (overrides/partials/logo.html): wide, so a little lower; one per scheme */
+.md-header__button.md-logo img.glacier-mark { height: 2.4rem; }
+/* !important: Material's drawer rule (.md-nav__title .md-nav__button.md-logo img, shown below
+   ~1220 px instead of the header logo) is more specific and would show both marks */
+.md-logo img.glacier-mark--dark { display: none !important; }
+[data-md-color-scheme="slate"] .md-logo img.glacier-mark--light { display: none !important; }
+[data-md-color-scheme="slate"] .md-logo img.glacier-mark--dark { display: block !important; }
+
+/* ── The home page's banner (index.md): the logo, light or dark with the scheme ────────── */
+.md-typeset img.glacier-banner {
+  width: 100%;
+  max-width: 20rem;
+  border-radius: 0.6rem;
+}
+.md-typeset p:has(> img.glacier-banner) { text-align: center; margin: 0 0 1.2rem; }
+/* light or dark with the scheme (the page's own toggle as well as the system's) */
+.md-typeset img.glacier-banner--dark { display: none !important; }
+[data-md-color-scheme="slate"] .md-typeset img.glacier-banner--light { display: none !important; }
+[data-md-color-scheme="slate"] .md-typeset img.glacier-banner--dark { display: inline !important; }
+/* the page's title stays for screen readers and search, hidden: the banner shows the name */
+.md-typeset h1.glacier-title {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ── Admonitions / info boxes ──────────────────────────────────────── */
+.md-typeset .admonition,
+.md-typeset details {
+  font-size: 0.9rem;
+}
+
+.md-typeset .admonition-title,
+.md-typeset summary {
+  font-size: 0.9rem;
+}
+
+/* ── Diagram zoom overlay ──────────────────────────────────────────── */
+#dz-overlay {
+  display: none;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 9999;
+  background: rgba(0, 0, 0, 0.75);
+  cursor: zoom-out;
+  -webkit-box-align: center;
+          align-items: center;
+  -webkit-box-pack: center;
+          justify-content: center;
+  padding: 2rem;
+}
+
+#dz-overlay.dz-visible {
+  display: -webkit-box;
+  display:         flex;
+}
+
+#dz-inner {
+  -webkit-box-align: center;
+          align-items: center;
+  -webkit-box-pack: center;
+          justify-content: center;
+  display: -webkit-box;
+  display:         flex;
+  max-width: 96vw;
+  max-height: 92vh;
+}
+
+/* The moved-in .mermaid host: give it a readable backdrop and breathing room.
+   The theme's page colour, not white: in the dark scheme Mermaid draws light text. */
+.mermaid.dz-enlarged {
+  background: var(--md-default-bg-color);
+  border-radius: 6px;
+  padding: 1.5rem;
+  -webkit-box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+          box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+  cursor: default;
+}
+
+#dz-close {
+  position: absolute;
+  top: 1rem;
+  right: 1.25rem;
+  background: rgba(0, 0, 0, 0.4);
+  border: none;
+  border-radius: 50%;
+  width: 2.25rem;
+  height: 2.25rem;
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+  color: #fff;
+  z-index: 1;
+}
+
+#dz-close:hover {
+  background: rgba(0, 0, 0, 0.7);
+}
+
+/* Cursor hint: every rendered Mermaid diagram is clickable */
+.mermaid:not(.dz-enlarged) {
+  cursor: zoom-in;
+}
+
+/* Lock background scroll while the overlay is open */
+body.dz-noscroll {
+  overflow: hidden;
+}
+
+/* ── GPU speed-up bar chart (about/gpu.md) ─────────────────────────── */
+/* Series colours checked for colour-vision separation and contrast on each scheme's page colour. */
+:root {
+  --sp-s1: #2a78d6;   /* single event */
+  --sp-s2: #eb6834;   /* whole machine */
+}
+[data-md-color-scheme="slate"] {
+  --sp-s1: #3987e5;
+  --sp-s2: #d95926;
+}
+.md-typeset .sp-figure {   /* Material sizes figures to fit-content; the SVG needs the column width */
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 1.5em 0;
+}
+.sp-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.sp-chart text { font-family: var(--md-code-font-family); font-size: 13px; fill: var(--md-default-fg-color--light); }
+.sp-chart .sp-lab { font-family: var(--md-text-font-family); font-size: 15px; font-weight: 600; fill: var(--md-default-fg-color); }
+.sp-chart .sp-sub { font-family: var(--md-text-font-family); font-size: 12px; fill: var(--md-default-fg-color--lighter); }
+.sp-chart .sp-val { font-size: 14px; font-weight: 600; fill: var(--md-default-fg-color); }
+.sp-chart .sp-grid { stroke: var(--md-default-fg-color--lightest); stroke-width: 1; }
+.sp-chart .sp-axis { stroke: var(--md-default-fg-color--lighter); stroke-width: 1; }
+.sp-chart .sp-s1 { fill: var(--sp-s1); }
+.sp-chart .sp-s2 { fill: var(--sp-s2); }
+.sp-chart .sp-whisk { stroke: var(--md-default-fg-color--light); stroke-width: 2; fill: none; }
+.sp-chart .sp-hit { fill: transparent; }
+.sp-chart .sp-bar:hover path:not(.sp-whisk) { opacity: 0.8; }
+.sp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3em 1.2em;
+  font-size: 0.8rem;
+  color: var(--md-default-fg-color--light);
+  margin-bottom: 0.5em;
+}
+.sp-legend span { display: inline-flex; align-items: center; gap: 0.4em; }
+.sp-sw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }
+.sp-sw.sp-s1 { background: var(--sp-s1); }
+.sp-sw.sp-s2 { background: var(--sp-s2); }
+.sp-sw.sp-rng { width: 18px; height: 2px; border-radius: 0; background: var(--md-default-fg-color--light); }
+
+/* ── Page width: wider than the theme's ─────────────────────────────── */
+/* Material caps the page at 61rem; the site uses up to 90rem (1800 px at the fixed 125 %
+   base size), for the wide tables, code and plots. Smaller windows use their full width. */
+.md-grid {
+  max-width: 90rem;
+}
+
+/* Pages without the navigation sidebar (hide: navigation, the home page): indent the text
+   by the sidebar's width on wide screens, so it starts where it does on the other pages. */
+@media screen and (min-width: 76.25em) {
+  .md-main__inner:has(> .md-sidebar--primary[hidden]) .md-content {
+    margin-left: 12.1rem;
+  }
+}
+
+/* Tables whose last column holds the commands or descriptions: give it room, so long code in
+   the other columns does not squeeze it. Wrap such a table in
+   <div class="last-wide" markdown> ... </div>. */
+.md-typeset .last-wide table:not([class]) td:last-child {
+  min-width: 11.5em;
+}
+
+/* ... and with commands or file names in the other columns: keep those on one line. Wrap in
+   <div class="last-wide code-cols" markdown>. */
+.md-typeset .code-cols table:not([class]) td:not(:last-child) code {
+  white-space: nowrap;
+  word-break: keep-all;
+}
+.md-typeset .code-cols table:not([class]) th,
+.md-typeset .code-cols table:not([class]) td,
+.md-typeset .all-code table:not([class]) th,
+.md-typeset .all-code table:not([class]) td {
+  padding: 0.6rem 0.5rem;
+}
+
+/* Tables of options and file names: keep every code span on one line (an option must not break
+   at its hyphens). Wrap in <div class="all-code" markdown>. */
+.md-typeset .all-code table:not([class]) td code {
+  white-space: nowrap;
+}
+
+/* Code in a table's heading (an option such as `--driver`) stays on one line: it must not
+   break at its hyphens. */
+.md-typeset table:not([class]) th code {
+  white-space: nowrap;
+}
+
+/* Every table: the first column names things (options, files, commands, settings). Keep each
+   code span there on one line, so an option or a file name never breaks at its hyphens or
+   underscores, and give the column room for a short name. */
+.md-typeset table:not([class]) td:first-child code {
+  white-space: nowrap;
+}
+.md-typeset table:not([class]) td:first-child {
+  min-width: 9em;
+}
+
+/* ... except tables whose first column holds long text in code (log lines, error messages):
+   wrap in <div class="wrap-first" markdown>. */
+.md-typeset .wrap-first table:not([class]) td:first-child code {
+  white-space: normal;
+}
+/* Not in the notebooks (their tables are the notebooks' own). */
+.md-typeset .jupyter-wrapper table td:first-child code {
+  white-space: normal;
+}
+.md-typeset .jupyter-wrapper table td:first-child {
+  min-width: 0;
+}
