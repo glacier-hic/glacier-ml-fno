@@ -1,0 +1,33 @@
+{
+  "upload_type": "software",
+  "title": "glacier-ml-fno: Fourier neural operators for GLACIER's hydro evolutions",
+  "description": "<p>Surrogate models of the 3+1D viscous hydrodynamic evolution of heavy-ion collisions: 4D Fourier neural operators trained on the hydro-evolution files of GLACIER's productions. glacier-ml-fno extends a minimal fork of neuraloperator with a tau/eta positional embedding, a causal FNO and a LOGLO trunk, normalizations of the energy density, a lazy reader on GLACIER's file format with data from disk, the OSDF or GCS, training and evaluation in PyTorch, an MLX port and a C++/Metal inference library for Apple silicon. The 3+1D models are work in progress, not validated or published; the published work is the 2+1D surrogate of Stewart and Putschke, Phys. Rev. C 113, 014904 (2026).</p><p>When you use glacier-ml-fno, please cite this software (the version you used), the Fourier neural operator (arXiv:2010.08895) and neuraloperator (JMLR 24, 89 (2023)) papers, and Stewart and Putschke (doi:10.1103/jsh8-6tm7); for the training data, GLACIER as it asks at <a href=\"https://glacier-hic.github.io/glacier/about/references/\">https://glacier-hic.github.io/glacier/about/references/</a>. The documentation is at <a href=\"https://glacier-hic.github.io/glacier-ml-fno/\">https://glacier-hic.github.io/glacier-ml-fno/</a>.</p>",
+  "creators": [
+    {"name": "Putschke, Joern"}
+  ],
+  "license": "gpl-3.0-or-later",
+  "access_right": "open",
+  "keywords": [
+    "heavy-ion collisions",
+    "relativistic hydrodynamics",
+    "neural operators",
+    "Fourier neural operator",
+    "surrogate model",
+    "machine learning"
+  ],
+  "related_identifiers": [
+    {"identifier": "10.1103/jsh8-6tm7", "relation": "references", "scheme": "doi", "resource_type": "publication-article"},
+    {"identifier": "arXiv:2507.23598", "relation": "references", "scheme": "arxiv", "resource_type": "publication-preprint"},
+    {"identifier": "10.5281/zenodo.16647726", "relation": "references", "scheme": "doi", "resource_type": "dataset"},
+    {"identifier": "arXiv:2010.08895", "relation": "references", "scheme": "arxiv", "resource_type": "publication-conferencepaper"},
+    {"identifier": "https://github.com/neuraloperator/neuraloperator", "relation": "isDerivedFrom", "scheme": "url", "resource_type": "software"},
+    {"identifier": "10.5281/zenodo.25210806", "relation": "requires", "scheme": "doi", "resource_type": "software"},
+    {"identifier": "https://glacier-hic.github.io/glacier-ml-fno/", "relation": "isDocumentedBy", "scheme": "url", "resource_type": "publication-other"}
+  ],
+  "references": [
+    "D. Stewart and J. Putschke, \"Fast prediction of the hydrodynamic QGP evolution in ultrarelativistic heavy-ion collisions using Fourier neural operators\", Phys. Rev. C 113, 014904 (2026), doi:10.1103/jsh8-6tm7, arXiv:2507.23598",
+    "Z. Li, N. Kovachki, K. Azizzadenesheli, B. Liu, K. Bhattacharya, A. Stuart and A. Anandkumar, \"Fourier neural operator for parametric partial differential equations\", ICLR 2021, arXiv:2010.08895",
+    "N. Kovachki, Z. Li, B. Liu, K. Azizzadenesheli, K. Bhattacharya, A. Stuart and A. Anandkumar, \"Neural Operator: Learning Maps Between Function Spaces with Applications to PDEs\", J. Mach. Learn. Res. 24, 89 (2023)",
+    "J. Putschke, \"GLACIER: GPU-accelerated Liquefier And Coupled In-medium Energy-loss Routines\", Zenodo, doi:10.5281/zenodo.25210806"
+  ]
+}

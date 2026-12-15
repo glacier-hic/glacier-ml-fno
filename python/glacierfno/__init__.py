@@ -24,3 +24,12 @@ training_utils, rollout, eval, model_eval, memory_utils, parse_training_log
                   -- training, evaluation and logging helpers
 contour_v_plot, skinnycontour -- plotting helpers
 """
+
+from importlib.metadata import PackageNotFoundError as _PackageNotFoundError
+from importlib.metadata import version as _version
+
+try:
+    __version__ = _version("glacierfno")        # python/pyproject.toml, as installed
+except _PackageNotFoundError:                   # a checkout on sys.path, not installed
+    __version__ = "unknown"
+
