@@ -1,0 +1,62 @@
+# glacier-ml-fno's Python distribution: the glacierfno package and the neuralop_mlx port.
+#
+#     pip install -e "python[osdf]"           # from the repository root; what
+#                                             #   tools/install/install.sh does
+#     pip install -e "python[osdf,gcs]"       # + Google Cloud Storage
+#     pip install -e "python[osdf,mlx]"       # macOS: + MLX
+#
+# torch is not listed: its CUDA build depends on the machine, so tools/install/install.sh
+# picks it before installing this. The vendored neuraloperator fork is a package of its own
+# (its pyproject.toml), installed editable by the same script.
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "glacierfno"
+version = "0.1.0"
+description = "glacier-ml-fno (formerly FNO4d): Fourier neural operators for glacier's hydro evolutions -- data I/O, normalisation, training and evaluation"
+requires-python = ">=3.9"
+license = { text = "GPL-3.0-or-later" }
+dependencies = [
+    # data I/O: glacier / FNO4d evolution HDF5 files
+    "numpy>=1.25",
+    "scipy>=1.10",
+    "h5py",
+    "hdf5plugin",        # Blosc filters: the default HDF5 compression (docs/README_h5_optim.md)
+    # models and training (torch itself: see the header)
+    "opt-einsum",
+    "tensorly",
+    "tensorly-torch",
+    "scikit-image",
+    "matplotlib",
+    "psutil",
+    # config and experiment tracking
+    "pyyaml",
+    "wandb",
+    "ruamel-yaml",
+    "zencfg>=0.3.0",
+    "configmypy",
+    # glacier's Python package: the file layout (pyglacier.evolution_layout) the reader
+    # uses. Not on PyPI; from a glacier checkout (pip install -e <glacier>/python) or,
+    # until a glacier release carries evolution_layout, the commit tools/install/install.sh
+    # pins (PYGLACIER_PIN).
+    "pyglacier",
+]
+
+[project.optional-dependencies]
+# the OSDF: osdf:// training data (the default remote source; glacierfno.remote) and
+# uploads through glacier's js_osdf.py; aiowebdav2 1.0 breaks pelicanfs 1.5's listing
+osdf = ["pelicanfs>=1.4", "aiowebdav2<1"]
+# Google Cloud Storage: gs:// data, downloads and uploads (glacierfno.gcs_utils)
+gcs = ["gcsfs", "google-cloud-storage", "tqdm"]
+# Apple silicon: the neuralop_mlx port
+mlx = ["mlx>=0.16; sys_platform == 'darwin'"]
+test = ["pytest>=7"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["glacierfno*", "neuralop_mlx*"]
+
+[tool.setuptools.package-data]
+glacierfno = ["*.md", "fast_data/*.sh"]

@@ -13,13 +13,12 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "loc_libs"))
 
 torch = pytest.importorskip("torch")
 
-from fast_data import fv as _fv                                      # noqa: E402
-from fast_data.config import DEFAULTS, ConfigError, load_config      # noqa: E402
-from fast_data.evolve import evolve_event                            # noqa: E402
+from glacierfno.fast_data import fv as _fv                                      # noqa: E402
+from glacierfno.fast_data.config import DEFAULTS, ConfigError, load_config      # noqa: E402
+from glacierfno.fast_data.evolve import evolve_event                            # noqa: E402
 
 DT = torch.float64
 DEV = torch.device("cpu")

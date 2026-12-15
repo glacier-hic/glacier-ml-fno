@@ -10,10 +10,9 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "loc_libs"))
 
-from fast_data.liquefier import kernel as K          # noqa: E402
-from fast_data.liquefier import LiquefierParams      # noqa: E402
+from glacierfno.fast_data.liquefier import kernel as K          # noqa: E402
+from glacierfno.fast_data.liquefier import LiquefierParams      # noqa: E402
 
 P = LiquefierParams()                                # the XML defaults
 

@@ -2,37 +2,36 @@
 
 A self-contained example of the full lifecycle — **train → resume → eval** —
 for the 3+1D heavy-ion FNO surrogate, built entirely on the unified data
-pipeline in [`loc_libs/data`](../loc_libs/data) (`DATA_PIPELINE_PLAN.md`).
+pipeline in [`glacierfno.data`](../python/glacierfno/data)
+([`DATA_PIPELINE_PLAN.md`](../docs/notes/DATA_PIPELINE_PLAN.md)).
 
 It is PyTorch-only and deliberately small: three CLI scripts, one shared model
-selector, and YAML configs.  The headline feature is that **HDF5 and ROOT input
-are interchangeable** — the file extension picks the right lazy source, and
-everything downstream (split, normalisation, first-tau windowing, DataLoaders)
-is identical.
+selector, and YAML configs.  The input is glacier's evolution HDF5 files, on
+disk, on the OSDF or on Google Cloud Storage; everything downstream (split,
+normalisation, first-tau windowing, DataLoaders) is the same for all three.
 
 ## Why this exists
 
-The older `train_torch/*` scripts hand-rolled the dataset, normalizer fit, and
+The older `train_torch/*` scripts (removed; in the tag `fno4d-final`) hand-rolled the dataset, normalizer fit, and
 DataLoaders, and had separate code paths per input type. This workflow replaces
 all of that with two shared entry points:
 
 | Concern | Old | Here |
 |---|---|---|
-| Input source | per-type branches | `data.build_source(paths)` — `.root` → `RootSource`, `.h5` → `MultiH5Array` |
+| Input source | per-type branches | `data.build_source(paths)` — `EvolutionArray` (`reader: pyglacier`) |
 | Split + norm + window + loaders | inline per script | `data.build_dataloaders(...)` (normalisation + windowing in a batched collate) |
-| Inference (eval) | per-event Python loop | `loc_libs/eval.run_inference` — batched, reuses the *training* collate (the CLI is `evaluate.py`; a script named `eval.py` cannot import `loc_libs/eval.py`) |
+| Inference (eval) | per-event Python loop | `glacierfno.eval.run_inference` — batched, reuses the *training* collate |
 | Model construction | duplicated 3× | `_model.build_model(...)` shared by train/resume/eval |
 
 ## Files
 
 ```
 workflow_torch/
-  train.py          train an FNO (HDF5 or ROOT) on the new pipeline
+  train.py          train an FNO on the new pipeline
   resume.py         resume training from a checkpoint
   evaluate.py       score a checkpoint with model_eval.ModelEval (CLI, no notebook)
   _model.py         shared model selector (fno | causal_fno4d | causal_fno4d_tau_eta)
-  config.yaml       train config — HDF5 example
-  config_root.yaml  train config — ROOT example
+  config.yaml       train config
   config_resume.yaml
   config_eval.yaml
   README.md         this file
@@ -43,10 +42,8 @@ workflow_torch/
 ```bash
 cd workflow_torch
 
-# 1) train (HDF5)
+# 1) train
 python train.py --config config.yaml
-#    ... or ROOT, no code change:
-python train.py --config config_root.yaml
 
 # 2) resume to a higher epoch target (reuses the checkpoint's normalizer)
 python resume.py --config config_resume.yaml
@@ -56,27 +53,44 @@ python evaluate.py --config config_eval.yaml
 #    -> out_eval/metrics_eval.json, dashboard.png, nrmse_heatmap.png
 ```
 
-Scripts insert `../loc_libs` (and this dir, for `_model`) on `sys.path`, so run
-them from anywhere — paths in the configs resolve relative to your working
-directory.
+The helpers come from the installed `glacierfno` package
+(`bash tools/install/install.sh`); the scripts put only their own directory on
+`sys.path` (for `_model`), so run them from anywhere — paths in the configs
+resolve relative to your working directory.
 
-## Input: HDF5 vs ROOT
+## Input: local, OSDF or GCS
 
-`build_source` infers the type from the extension (all files in a run must
-match):
+The input is glacier's evolution HDF5 files (`.h5` / `.hdf5`; ROOT input was
+removed, it is in the tag `fno4d-final`). Where they come from is
+`data_source` ([`glacierfno/remote.py`](../python/glacierfno/remote.py)):
 
-* `.h5` / `.hdf5` → `read_3d_data_hdf5(..., lazy=True)` → `MultiH5Array`.
-  `data_source: local` or `gcs_download` (h5py needs local paths).
-* `.root` → `RootSource` (always lazy). Additionally supports
-  `data_source: gcs_stream` (uproot streams `gs://` directly — no download).
+* `local` — `input_dir` + `input_files` on disk.
+* `osdf` — `input_dir` an OSDF URI, e.g. `osdf:///fno4hic/RHIC/AuAu_dijet_viz`
+  (glacier's productions; a public namespace reads without credentials).
+* `gcs` — `input_dir` a `gs://bucket/path` (`gcs_key_file` names a
+  service-account key; the former `gcs_download` is still accepted).
 
-Switch by changing `input_files`; nothing else in the config or scripts changes.
+For a remote source `remote_mode: download` (default) copies each file once into
+`cache_dir`, mirroring its remote path, and reads it from disk;
+`remote_mode: stream` reads byte ranges over HTTP without a local copy.
+`output_prefix` (`osdf:///<namespace>/...` via glacier's `js_osdf.py`, or
+`gs://...`) uploads `odir` (logs) and `model_dir` (checkpoints) after the run.
+
+`build_source` reads the files with `EvolutionArray` (`reader: pyglacier`, the
+default; [`glacierfno/data/evolution_array.py`](../python/glacierfno/data/evolution_array.py)):
+it reads only the slices, fills each batch in place, takes files of different τ
+length padded with zero frames up to `ntau:`. The legacy reader (`reader: legacy`,
+`MultiH5Array`) was retired; it is in the tag `fno4d-final`, and kept in
+`tests/_reference_reader.py` as the test oracle. Old files with a whole event per HDF5
+chunk can be rewritten once with `python -m pyglacier.rechunk_h5 FILES -o DIR`.
 
 ## Config keys
 
-`config.yaml` / `config_root.yaml` document every key inline. The essentials:
+`config.yaml` documents every key inline. The essentials:
 
-* **`data_source`** — `local` | `gcs_download` | `gcs_stream` (ROOT only).
+* **`data_source`** — `local` | `osdf` | `gcs`; with **`remote_mode`**
+  (`download` | `stream`), `cache_dir`, `output_prefix` (see above).
+* **`reader`** — `pyglacier` (default, the only reader); `ntau` sets the τ length.
 * **`model_type`** — `fno` | `causal_fno4d` | `causal_fno4d_tau_eta` |
   `loglo_tau_eta` (causal variants take extra kwargs under `causal_fno4d:`,
   the LOGLO trunk under `loglo_tau_eta:`).
@@ -137,15 +151,15 @@ with the trajectory collate would measure a task it never trained on.
 
 See the "Trajectory vs. autoregressive" section of the top-level
 [README.md](../README.md) for the full table, including what `x` contains at each
-rollout step, and [`README_Iter_LogLo.md`](../README_Iter_LogLo.md) for the LOGLO
+rollout step, and [`README_Iter_LogLo.md`](../docs/README_Iter_LogLo.md) for the LOGLO
 settings, the Tier 1 / Tier 2 sampling tiers (`per_sample_start`,
 `skip_freezeout`) and worked config recipes.
 
 ## Shared eval helpers
 
 The reusable, backend-agnostic eval pieces live in
-[`loc_libs/eval.py`](../loc_libs/eval.py) so the notebooks
-(`eval_model/eval_gcs_setup.py`) and this CLI share one implementation:
+[`glacierfno/eval.py`](../python/glacierfno/eval.py), usable from this CLI and
+from a notebook alike:
 
 * `run_inference(model, backend, device, data_test, normalizer, batch_size,
   windowing)` — batched one-pass inference through `FluidDataset` + the training
@@ -157,9 +171,9 @@ The reusable, backend-agnostic eval pieces live in
 * `compute_grid_coords(data_test, grid)` — physical (x, y, η, τ_out) arrays.
 * `load_torch_model / load_torch_state_dict` — tolerant checkpoint loading.
 
-The metric suite itself stays in [`model_eval.py`](../loc_libs/model_eval.py)
+The metric suite itself stays in [`model_eval.py`](../python/glacierfno/model_eval.py)
 (`ModelEval`), and the autoregressive paths in
-[`loc_libs/rollout.py`](../loc_libs/rollout.py):
+[`glacierfno/rollout.py`](../python/glacierfno/rollout.py):
 
 * `rollout_from_ic(model, u0, n_steps, normalizer, device, …)` — **the deployment
   entry point.** Takes a single `(N, C, X, Y, Z, 1)` initial condition and

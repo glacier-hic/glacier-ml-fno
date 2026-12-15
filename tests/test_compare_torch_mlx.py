@@ -31,7 +31,7 @@ except ImportError:
 # Resolved from this file's location: the old absolute path pointed at the
 # repo's former name (FNO2Mlx) and only worked by accident, because `neuralop`
 # also resolved from the install.
-_NEURALOP_PATH = Path(__file__).resolve().parent.parent / "neuraloperator-4d-2.0.0"
+_NEURALOP_PATH = Path(__file__).resolve().parent.parent / "external" / "neuraloperator-4d-2.0.0"
 
 requires_both = pytest.mark.skipif(
     not (TORCH_AVAILABLE and MLX_AVAILABLE),

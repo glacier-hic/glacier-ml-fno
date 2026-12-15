@@ -14,8 +14,8 @@ cost two things: it re-keyed the state dict ``m.*``, and it was not a
 — a causal run could train but never save.  This is also what
 PLAN_LogLo_CNO.md §4 prescribes for the LOGLO trunk, so the two agree.
 
-``loc_libs`` must already be on ``sys.path`` (the workflow scripts insert it)
-for the ``training_utils`` import used by the embedding-grid save.
+The ``glacierfno`` package must be installed (``pip install -e python``) for the
+``training_utils`` import used by the embedding-grid save.
 
 Tau-grid convention (PLAN_iterative_rollout.md §8 C, PLAN_learned_norm_deviations.md
 0b).  The pinned tau vector must label the slices the model is actually asked
@@ -176,7 +176,7 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
             f'-> [{tau_vec[0]:g} .. {tau_vec[-1]:g}]')
         log(f'eta grid: [{eta_vec[0]:g} .. {eta_vec[-1]:g}] n_eta={n_eta}')
         if save_embedding and model_dir is not None:
-            from training_utils import save_embedding_grid
+            from glacierfno.training_utils import save_embedding_grid
             save_embedding_grid(
                 model_dir, 'CausalFNO4DTauEta',
                 grid_params['tau_min'], grid_params['dtau'], n_tau, base.tau_max,
@@ -238,7 +238,7 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
         log(f'tau grid ({windowing_mode}): origin={tau_origin:g} '
             f'dtau={float(grid_params["dtau"]):g} n_tau={n_tau}')
         if save_embedding and model_dir is not None:
-            from training_utils import save_embedding_grid
+            from glacierfno.training_utils import save_embedding_grid
             save_embedding_grid(
                 model_dir, 'LogLoTauEta',
                 grid_params['tau_min'], grid_params['dtau'], n_tau, model.tau_max,

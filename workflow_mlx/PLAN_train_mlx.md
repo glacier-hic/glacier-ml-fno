@@ -17,14 +17,14 @@ module is called "ready", it means its MLX branch exists and was read.
 
 **The gap is three scripts and one shared module — not a backend port.**
 
-`loc_libs/` was written backend-aware from the start. `build_dataloaders` takes
+`glacierfno` (`python/glacierfno/`) was written backend-aware from the start. `build_dataloaders` takes
 `backend=`, the collate emits numpy for MLX, `run_inference` already accepts
 `backend='mlx'`, the trainer-logging and checkpoint patches branch on
 `hasattr(trainer, 'log_fn')`, `save_last_checkpoint` writes safetensors for MLX,
 and `memory_utils` has `mlx=` flags wired to `mx.get_peak_memory`. The physics
 metrics in `model_eval.py` default to a numpy backend and never needed one.
 
-The one genuinely torch-only shared module is `loc_libs/rollout.py` — which is
+The one genuinely torch-only shared module is `python/glacierfno/rollout.py` — which is
 precisely what "iterative rollout" needs.
 
 ---
@@ -33,23 +33,23 @@ precisely what "iterative rollout" needs.
 
 | Component | File | Evidence |
 |---|---|---|
-| DataLoader construction | `loc_libs/data/loader.py:115` | `build_dataloaders(..., backend, ...)`; "one torch DataLoader for BOTH backends (numpy collate for MLX)" (`:220`) |
-| Collate, all 4 windowing modes | `loc_libs/data/collate.py:295-441` | `_Collate.is_torch` (`:302`), `_to_backend` returns numpy when not torch (`:341-343`) |
-| Windowing gates | `loc_libs/data/collate.py:112` | `validate_windowing(windowing, model_type, model_cfg)` is pure config validation, no tensors |
-| Per-sample τ (Tier 2) | `loc_libs/data/collate.py:405` | emits a `tau` key; `neuralop_mlx.Trainer._prepare_batch` forwards it as a kwarg |
-| Normalisation | `loc_libs/norm_utils.py`, `NormFn3d.py` | zero torch references |
-| Downsampling | `loc_libs/downsample.py` | zero torch references |
-| Trajectory-mode inference | `loc_libs/eval.py:32` | `run_inference(model, backend='mlx', ...)` already branches (`:102-120`) |
-| Physics metrics | `loc_libs/model_eval.py:151` | `backend='numpy'` is the default and the exact reference path |
-| Run logging / history | `loc_libs/training_utils.py:70` | "Works with both the MLX Trainer ... and the PyTorch neuralop Trainer" |
-| Periodic checkpoints | `loc_libs/training_utils.py:341` | `is_mlx = hasattr(trainer, 'log_fn')`; saves optimizer state for MLX |
-| Resumable last-checkpoint | `loc_libs/training_utils.py:112` | MLX branch writes `last_model.safetensors`, `last_optimizer.safetensors`, `last_state.json` |
-| Embedding-grid sidecar | `loc_libs/training_utils.py:234,270,285` | pure JSON |
-| Loss-on-last | `loc_libs/training_utils.py:202` | `LastPositionLoss` wraps any `(y_pred, y, **kwargs)` loss |
-| Peak-memory reporting | `loc_libs/memory_utils.py:35,47` | `mlx=` flags call `mx.reset_peak_memory` / `mx.get_peak_memory` |
-| Models | `neuralop_mlx/models/` | `FNO`, `FNOTauEta`, `CausalFNO4D`, `CausalFNO4DTauEta`, `LogLoTauEta` |
-| Trainer | `neuralop_mlx/training/trainer.py:54` | `save_best`, `min_save_epoch`, `eval_interval`, `checkpoint()`, `load_checkpoint()` |
-| Losses / optimiser | `neuralop_mlx/training/` | `LpLoss`, `H1Loss`, `CombinedTemporalLoss`, `AdamW` |
+| DataLoader construction | `python/glacierfno/data/loader.py:115` | `build_dataloaders(..., backend, ...)`; "one torch DataLoader for BOTH backends (numpy collate for MLX)" (`:220`) |
+| Collate, all 4 windowing modes | `python/glacierfno/data/collate.py:295-441` | `_Collate.is_torch` (`:302`), `_to_backend` returns numpy when not torch (`:341-343`) |
+| Windowing gates | `python/glacierfno/data/collate.py:112` | `validate_windowing(windowing, model_type, model_cfg)` is pure config validation, no tensors |
+| Per-sample τ (Tier 2) | `python/glacierfno/data/collate.py:405` | emits a `tau` key; `neuralop_mlx.Trainer._prepare_batch` forwards it as a kwarg |
+| Normalisation | `python/glacierfno/norm_utils.py`, `NormFn3d.py` | zero torch references |
+| Downsampling | `python/glacierfno/downsample.py` | zero torch references |
+| Trajectory-mode inference | `python/glacierfno/eval.py:32` | `run_inference(model, backend='mlx', ...)` already branches (`:102-120`) |
+| Physics metrics | `python/glacierfno/model_eval.py:151` | `backend='numpy'` is the default and the exact reference path |
+| Run logging / history | `python/glacierfno/training_utils.py:70` | "Works with both the MLX Trainer ... and the PyTorch neuralop Trainer" |
+| Periodic checkpoints | `python/glacierfno/training_utils.py:341` | `is_mlx = hasattr(trainer, 'log_fn')`; saves optimizer state for MLX |
+| Resumable last-checkpoint | `python/glacierfno/training_utils.py:112` | MLX branch writes `last_model.safetensors`, `last_optimizer.safetensors`, `last_state.json` |
+| Embedding-grid sidecar | `python/glacierfno/training_utils.py:234,270,285` | pure JSON |
+| Loss-on-last | `python/glacierfno/training_utils.py:202` | `LastPositionLoss` wraps any `(y_pred, y, **kwargs)` loss |
+| Peak-memory reporting | `python/glacierfno/memory_utils.py:35,47` | `mlx=` flags call `mx.reset_peak_memory` / `mx.get_peak_memory` |
+| Models | `python/neuralop_mlx/models/` | `FNO`, `FNOTauEta`, `CausalFNO4D`, `CausalFNO4DTauEta`, `LogLoTauEta` |
+| Trainer | `python/neuralop_mlx/training/trainer.py:54` | `save_best`, `min_save_epoch`, `eval_interval`, `checkpoint()`, `load_checkpoint()` |
+| Losses / optimiser | `python/neuralop_mlx/training/` | `LpLoss`, `H1Loss`, `CombinedTemporalLoss`, `AdamW` |
 | Model construction | `workflow_mlx/_model.py` | all five `model_type` values, `tau_grid_origin`, `_warn_causal_window` |
 
 Verified end to end while writing this plan — the Tier-2 MLX path already runs:
@@ -83,9 +83,9 @@ The backend-specific block is small:
 | `reset_peak_memory(cuda=True)` (`:366`) | `reset_peak_memory(mlx=True)` |
 | `build_model(..., device=device)` | `build_model(...)` — `device` is accepted and ignored |
 
-`train_generic/train.py:57-70` already demonstrates the `if backend == 'torch':
-... else:` import switch this repo uses; follow that shape rather than inventing
-one.
+`train_generic/train.py:57-70` (removed in the glacier-ml-fno cleanup; in the tag
+`fno4d-final`) demonstrated the `if backend == 'torch': ... else:` import switch this
+repo used; follow that shape rather than inventing one.
 
 Must preserve, because they are correctness gates rather than conveniences:
 
@@ -106,7 +106,7 @@ Mirror `workflow_torch/resume.py` (495 lines). Beyond `train.py` it adds
 `verify_embedding_grid` (`:285`, pure JSON). The MLX restore path reads
 `last_model.safetensors` + `last_optimizer.safetensors` + `last_state.json`.
 
-### 3.3 `loc_libs/rollout.py` — make it backend-aware
+### 3.3 `glacierfno/rollout.py` — make it backend-aware
 
 **The only shared module that is genuinely torch-only**, and the one that
 "iterative rollout" depends on. Public API (`rollout.py`):
@@ -145,7 +145,7 @@ Preserve exactly, since they are documented traps:
 
 ### 3.4 MLX Trainer: step the LR schedule
 
-`neuralop_mlx/training/trainer.py:59` accepts `scheduler` and never calls it —
+`python/neuralop_mlx/training/trainer.py:59` accepts `scheduler` and never calls it —
 it is threaded into `_train_one_epoch` (`:86,168`) and dropped. The torch
 workflow runs `CosineAnnealingLR(optimizer, T_max=30)` (`train.py:335`), so an
 MLX run at the same config would train at a constant LR and quietly converge
@@ -194,7 +194,7 @@ The second is safer, since it cannot be defeated by a stray `sys.path` entry.
 
 ### 3.7 Config
 
-Add a `backend: mlx` key, matching `train_generic/`'s existing convention.
+Add a `backend: mlx` key, matching the convention of the removed `train_generic/` (tag `fno4d-final`).
 `workflow_torch/config.yaml` has no backend key at all — it is implicitly torch.
 Everything else in it (`model_type`, `n_modes`, `hidden_channels`, `windowing`,
 the `causal_fno4d:` and `loglo_tau_eta:` blocks) is backend-neutral and needs no
@@ -217,7 +217,7 @@ Each phase is independently useful and independently testable.
 |---|---|---|
 | 0 | §3.6 import collision; §3.7 `backend:` key | `test_workflow_model_mlx.py` still green; both factories importable in one process |
 | 1 | §3.4 LR schedule | loss decreases over ≥3 epochs with a decaying LR; constant-LR run differs |
-| 2 | `workflow_mlx/train.py` | one epoch on a small real ROOT/HDF5 slice in each of the 4 windowing modes; `best_model.safetensors` written; `embedding_grid.json` matches the torch run's |
+| 2 | `workflow_mlx/train.py` | one epoch on a small real HDF5 slice in each of the 4 windowing modes; `best_model.safetensors` written; `embedding_grid.json` matches the torch run's |
 | 3 | `workflow_mlx/resume.py` | train 2 epochs, resume, confirm loss continues from the recorded value rather than restarting |
 | 4 | §3.3 rollout backend | `rollout_from_ic` MLX vs torch on transferred weights, same seed, agree to ~1e-5 relative; `rollout_gap` reproduces |
 | 5 | `workflow_mlx/evaluate.py` | full eval of a torch-trained checkpoint on MLX; metrics match the torch run within the tolerances `README_eval_metric.md` sets |
@@ -263,7 +263,7 @@ the factorisation one.
 - **Distributed / multi-device.** MLX has no FSDP analogue and the torch workflow
   does not use one either.
 - **`wandb`.** The MLX `Trainer` warns and ignores it.
-- **`neuralop_mlx/models/fno.py` legacy checkpoints.** The projection-width fix
+- **`python/neuralop_mlx/models/fno.py` legacy checkpoints.** The projection-width fix
   (`3cb9d03`) changes fresh MLX `FNO`/`FNOTauEta` architecture; any MLX-native
   checkpoint trained before it needs
   `projection_channels=round(out_channels * projection_channel_ratio)`.

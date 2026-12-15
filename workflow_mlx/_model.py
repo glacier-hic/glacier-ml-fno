@@ -214,7 +214,7 @@ def build_model(model_type, *, n_modes, hidden_channels, device=None,
         log(f'eta grid: [{float(eta_vec[0]):g} .. {float(eta_vec[-1]):g}] n_eta={n_eta}')
 
         if save_embedding and model_dir is not None:
-            from training_utils import save_embedding_grid
+            from glacierfno.training_utils import save_embedding_grid
             save_embedding_grid(
                 model_dir, name,
                 grid_params['tau_min'], grid_params['dtau'], n_tau, model.tau_max,

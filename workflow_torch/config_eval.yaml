@@ -15,18 +15,18 @@ checkpoint_type:  best          # best | last | checkpoint_N
 # checkpoint_epoch: 50          # [checkpoint_N] epoch number of checkpoint_N/ subdir
 
 # --- data ------------------------------------------------------------------
-data_source: local              # local | gcs_download
+# data_source: local            # local | osdf | gcs (default: the training run's)
 use_train_split: true           # true = score the held-out val split of the training files
-# eval_input_files:             # OR point at separate eval files (any .h5 or .root)
+# eval_input_files:             # OR point at separate eval files (.h5)
 #   - dAu_holdout.h5
-# eval_input_dir: ../data
+# eval_input_dir: ../data      # a directory, or a remote URI (osdf:///..., gs://...)
 nevents: -1                     # cap events read (-1 = all)
 eval_overlap: exclude           # events the model was TRAINED on (same collision, by the run's
                                 #   data_manifest.json): exclude | report | error | off.
                                 #   Catches test files made with the training seeds.
-                                #   README_data_overlap.md
-# local_data_dir: ./cache/eval_data   # [gcs_download] download target
-# gcs_key_file: ./fnotest-wayne-gcs.json
+                                #   docs/README_data_overlap.md
+# cache_dir: ./cache/eval_data  # remote downloads (default: the training run's)
+# gcs_key_file: ./my-gcs-key.json
 
 # --- metrics / inference ---------------------------------------------------
 active_threshold: 0.3           # ε mask (GeV/fm³) for normalized metrics; 0 = off

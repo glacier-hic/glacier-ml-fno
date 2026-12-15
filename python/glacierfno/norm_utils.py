@@ -1,0 +1,431 @@
+"""
+norm_utils.py
+
+Thin wrapper around NormFn3d that manages the full normalisation lifecycle
+for a training run:
+
+    fit_transform(train_data)   — forward pass; computes ref from training data
+    transform(data)             — forward pass with the training ref (val/test)
+    inverse(data)               — undo normalisation (physical units)
+    save(path)                  — persist params + ref to .npz alongside the model
+    Normalizer.load(path)       — restore a saved normalizer at inference time
+
+Usage in a training script
+--------------------------
+    grid_params = {k: arr_data[0][k] for k in ('tau_min', 'dtau', 'eta_min', 'deta')}
+    normalizer  = build_normalizer(cfg.get('normalization'), grid_params)
+
+    data_train  = normalizer.fit_transform(data_train)
+    data_verify = normalizer.transform(data_verify)
+    normalizer.save(f'{model_dir}/normalizer.npz')
+
+    # after inference:
+    pred_physical = normalizer.inverse(model_output)
+
+Supported names (set via YAML key  normalization: {name: ...})
+--------------------------------------------------------------
+    none                — identity; no-op in all directions
+    etau75_3d           — ed^0.75 * tau  (tau scaling only)
+    etau75_eta_3d       — (ed^0.75 * tau) / ref[ieta, itau]  (data-driven)
+    etau75_eta_shape_3d — (ed^0.75 * tau) / shape_ref        (shape-only eta)
+    cosh_etau75_3d      — (ed * cosh(eta)^alpha)^0.75 * tau  (analytic eta)
+
+YAML example
+------------
+    normalization:
+      name: none          # default; change to one of the names above
+      alpha: 1.0          # only used by cosh_etau75_3d
+"""
+
+import numpy as np
+from .NormFn3d import NormFn3d
+
+_VALID = frozenset({
+    'none',
+    'etau75_3d',
+    'etau75_eta_3d',
+    'etau75_eta_shape_3d',
+    'cosh_etau75_3d',
+})
+
+
+def accumulate_chunked(arr, n_events, xyslice, etaslice, tauslice,
+                       accumulate, chunk_size: int = 64):
+    """Chunked mean of a per-event contribution over ``arr``'s first *n_events*.
+
+    Reads *chunk_size* events at a time via ``arr[start:stop]`` and applies the
+    spatial slices, so peak RAM is one chunk rather than the whole split — the
+    same loop ``Normalizer.fit_lazy`` needs and the one the offline eta-profile
+    pre-check reuses with a different *accumulate*.
+
+    Parameters
+    ----------
+    arr : lazy array-like
+        Indexable as ``arr[start:stop]`` returning
+        ``(n, n_features, nx, ny, neta, ntau)``.
+    n_events : int
+        Number of leading events to read (e.g. the train split size).
+    accumulate : callable
+        ``chunk -> ndarray``.  Must return a **sum** over the chunk's events, not
+        a mean — this function divides by the total event count once at the end.
+        ``Normalizer._ref_accumulate`` is the reference implementation.
+    """
+    if n_events <= 0:
+        raise ValueError(f'n_events must be positive, got {n_events}')
+    acc, total = None, 0
+    if hasattr(arr, 'read'):
+        # an EvolutionArray: one event's energy channel at a time, the slices read as
+        # one hyperslab -- the accumulators use channel 0 only (``chunk[:, 0]``)
+        for e in range(n_events):
+            chunk = arr.read(e, channels=0, xy=xyslice, eta=etaslice, tau=tauslice,
+                             live_only=True)[None]
+            contrib = accumulate(chunk)
+            acc = contrib if acc is None else acc + contrib
+        return acc / n_events
+    for start in range(0, n_events, chunk_size):
+        stop  = min(start + chunk_size, n_events)
+        chunk = arr[start:stop][:, :, xyslice, xyslice, etaslice, tauslice]
+        contrib = accumulate(chunk)
+        acc = contrib if acc is None else acc + contrib
+        total += stop - start
+    return acc / total
+
+
+class Normalizer:
+    """Stateful normalizer; holds grid params and (optionally) a data-driven ref."""
+
+    def __init__(self, name: str, grid_params: dict, norm_cfg: dict):
+        if name not in _VALID:
+            raise ValueError(f"Unknown normalisation {name!r}. Choose from {sorted(_VALID)}")
+        self.name    = name
+        self.tau_min = float(grid_params['tau_min'])
+        self.dtau    = float(grid_params['dtau'])
+        self.eta_min = float(grid_params['eta_min']) if 'eta_min' in grid_params else None
+        self.deta    = float(grid_params['deta'])    if 'deta'    in grid_params else None
+        self.alpha   = float(norm_cfg.get('alpha', 1.0))
+        self.ref     = None  # populated by fit_transform for data-driven norms
+
+    # ------------------------------------------------------------------
+    # forward passes
+    # ------------------------------------------------------------------
+
+    # ------------------------------------------------------------------
+    # data-driven reference: one accumulate/finalize pair, three call sites
+    # ------------------------------------------------------------------
+    # Previously the per-(eta, tau) reference math was written out twice — inline
+    # in fit_lazy and again via NormFn3d.compute_ref_* in fit_transform — so a new
+    # data-driven normalizer had to be added in both places, and the offline
+    # eta-profile pre-check had nowhere to hook in.  These three helpers are the
+    # extension point the module's own FUTURE REFACTOR note specified; the math is
+    # unchanged, and ``ref`` is bit-identical to what NormFn3d.compute_ref_*
+    # produces on the same events.
+
+    #: names whose ``ref`` is fitted from data rather than derived analytically
+    _REF_FITTED = ('etau75_eta_3d', 'etau75_eta_shape_3d')
+
+    def _ref_needs_fit(self) -> bool:
+        """True when ``self.ref`` has to be accumulated from training events."""
+        return self.name in self._REF_FITTED
+
+    def _ref_per_event(self, chunk: np.ndarray) -> np.ndarray:
+        """The per-event ``(n, neta, ntau)`` profile the reference averages.
+
+        ``max_{x,y}(ed^0.75 * tau)`` for each event separately.  Split out from
+        ``_ref_accumulate`` because the offline eta-profile pre-check needs the
+        events *before* they are averaged away — event-to-event spread in this
+        profile is exactly what a learned per-event envelope would buy over the
+        dataset-averaged table.
+
+        Parameters
+        ----------
+        chunk : (n_events, n_features, nx, ny, neta, ntau)
+        """
+        nT  = chunk.shape[-1]
+        tau = (np.arange(nT) * self.dtau + self.tau_min).reshape(1, 1, 1, 1, nT)
+        ed_scaled = chunk[:, 0] ** 0.75 * tau       # (n, nx, ny, neta, ntau)
+        return ed_scaled.max(axis=(1, 2))           # (n, neta, ntau)
+
+    def _ref_accumulate(self, chunk: np.ndarray) -> np.ndarray:
+        """Per-chunk contribution to the raw reference: a ``(neta, ntau)`` **sum**
+        over the chunk's events of the spatial maximum of ``ed^0.75 * tau``.
+
+        Summing (not averaging) is what makes the chunked and whole-array paths
+        agree exactly — the caller divides by the total event count once.
+        """
+        return self._ref_per_event(chunk).sum(axis=0)
+
+    def _ref_finalize(self, raw_ref: np.ndarray, eps: float = 1e-6) -> None:
+        """Turn the accumulated mean into ``self.ref`` — one dispatch for all
+        data-driven variants."""
+        raw_ref = np.maximum(raw_ref, eps)
+        if self.name == 'etau75_eta_3d':
+            self.ref = raw_ref
+        elif self.name == 'etau75_eta_shape_3d':
+            ref_peak = raw_ref.max(axis=0, keepdims=True)           # (1, ntau)
+            self.ref = np.maximum(raw_ref / np.maximum(ref_peak, eps), eps)
+        else:
+            raise AssertionError(f'_ref_finalize called for {self.name!r}')
+
+    def fit_lazy(self, arr, n_train: int,
+                 xyslice, etaslice, tauslice,
+                 chunk_size: int = 64,
+                 eps: float = 1e-6) -> None:
+        """Compute self.ref from a lazy array in chunks without materialising all events.
+
+        Reads `chunk_size` events at a time via arr[start:stop], applies the
+        spatial slices, and accumulates the per-(eta, tau) running mean of the
+        spatial maximum of ed^0.75*tau.  Peak RAM is bounded to one chunk rather
+        than the full training split.
+
+        Only sets self.ref — does not return a normalised array.
+        No-op for analytic normalizers that carry no ref.
+        """
+        if not self._ref_needs_fit():
+            return
+        self._ref_finalize(
+            accumulate_chunked(arr, n_train, xyslice, etaslice, tauslice,
+                               self._ref_accumulate, chunk_size=chunk_size),
+            eps=eps)
+
+    def fit_transform(self, data: np.ndarray) -> np.ndarray:
+        """Normalise *training* data.  Computes and stores ref for data-driven norms."""
+        if self.name == 'none':
+            return data
+        if self.name == 'etau75_3d':
+            return NormFn3d.etau75_3d(data, self.tau_min, self.dtau)
+        if self.name == 'etau75_eta_3d':
+            self._ref_finalize(self._ref_accumulate(data) / len(data))
+            out, _   = NormFn3d.etau75_eta_3d(data, self.tau_min, self.dtau, ref=self.ref)
+            return out
+        if self.name == 'etau75_eta_shape_3d':
+            self._ref_finalize(self._ref_accumulate(data) / len(data))
+            out, _   = NormFn3d.etau75_eta_shape_3d(data, self.tau_min, self.dtau, shape_ref=self.ref)
+            return out
+        if self.name == 'cosh_etau75_3d':
+            self._require_eta_params(data)
+            return NormFn3d.cosh_etau75_3d(
+                data, self.tau_min, self.dtau, self.eta_min, self.deta, self.alpha)
+        raise AssertionError('unreachable')
+
+    @staticmethod
+    def _match_dtype(out: np.ndarray, data: np.ndarray) -> np.ndarray:
+        """Downcast a result back to *data*'s dtype.
+
+        NormFn3d builds its tau grid in float64, so every transform/inverse
+        promotes a float32 input to float64 — silently doubling the memory of
+        every normalised/physical array.  The normalisation math still runs in
+        float64 internally (precision preserved); we only store the result at the
+        caller's input precision.  No-op when the input isn't a lower-precision
+        float (e.g. float64 in → float64 out is untouched).
+        """
+        if (np.issubdtype(data.dtype, np.floating)
+                and out.dtype.itemsize > data.dtype.itemsize):
+            return out.astype(data.dtype, copy=False)
+        return out
+
+    def transform(self, data: np.ndarray, inplace: bool = False) -> np.ndarray:
+        """Normalise *validation/test* data using the ref from fit_transform.
+
+        Computed in the data's own float dtype (float32 data stays float32: no float64
+        temporaries over the batch). ``inplace=True`` overwrites ``data`` (the caller owns
+        it, e.g. a freshly stacked batch) instead of copying it."""
+        if self.name == 'none':
+            return data
+        if self.name == 'etau75_3d':
+            out = NormFn3d.etau75_3d(data, self.tau_min, self.dtau, inplace=inplace)
+        elif self.name == 'etau75_eta_3d':
+            self._require_ref()
+            out, _ = NormFn3d.etau75_eta_3d(data, self.tau_min, self.dtau, ref=self.ref,
+                                            inplace=inplace)
+        elif self.name == 'etau75_eta_shape_3d':
+            self._require_ref()
+            out, _ = NormFn3d.etau75_eta_shape_3d(data, self.tau_min, self.dtau, shape_ref=self.ref,
+                                                  inplace=inplace)
+        elif self.name == 'cosh_etau75_3d':
+            self._require_eta_params(data)
+            out = NormFn3d.cosh_etau75_3d(
+                data, self.tau_min, self.dtau, self.eta_min, self.deta, self.alpha,
+                inplace=inplace)
+        else:
+            raise AssertionError('unreachable')
+        return self._match_dtype(out, data)
+
+    # ------------------------------------------------------------------
+    # inverse
+    # ------------------------------------------------------------------
+
+    def inverse(self, data: np.ndarray, inplace: bool = False) -> np.ndarray:
+        """Undo normalisation — recover physical energy density units (in the data's
+        dtype; ``inplace=True`` overwrites ``data``)."""
+        if self.name == 'none':
+            return data
+        if self.name == 'etau75_3d':
+            out = NormFn3d.inv_etau75_3d(data, self.tau_min, self.dtau, inplace=inplace)
+        elif self.name == 'etau75_eta_3d':
+            self._require_ref()
+            out = NormFn3d.inv_etau75_eta_3d(data, self.ref, self.tau_min, self.dtau,
+                                             inplace=inplace)
+        elif self.name == 'etau75_eta_shape_3d':
+            self._require_ref()
+            out = NormFn3d.inv_etau75_eta_shape_3d(data, self.ref, self.tau_min, self.dtau,
+                                                   inplace=inplace)
+        elif self.name == 'cosh_etau75_3d':
+            self._require_eta_params(data)
+            out = NormFn3d.inv_cosh_etau75_3d(
+                data, self.tau_min, self.dtau, self.eta_min, self.deta, self.alpha,
+                inplace=inplace)
+        else:
+            raise AssertionError('unreachable')
+        return self._match_dtype(out, data)
+
+    # ------------------------------------------------------------------
+    # persistence
+    # ------------------------------------------------------------------
+
+    def save(self, path: str) -> None:
+        """Save normalizer state to *path* (a .npz file)."""
+        kw = dict(
+            name    = np.array(self.name),
+            tau_min = np.array(self.tau_min),
+            dtau    = np.array(self.dtau),
+            alpha   = np.array(self.alpha),
+        )
+        if self.eta_min is not None:
+            kw['eta_min'] = np.array(self.eta_min)
+        if self.deta is not None:
+            kw['deta'] = np.array(self.deta)
+        if self.ref is not None:
+            kw['ref'] = self.ref
+        np.savez(path, **kw)
+
+    @classmethod
+    def load(cls, path: str) -> 'Normalizer':
+        """Restore a saved normalizer from *path*."""
+        d    = np.load(path, allow_pickle=False)
+        name = str(d['name'])
+        grid = {'tau_min': float(d['tau_min']), 'dtau': float(d['dtau'])}
+        if 'eta_min' in d:
+            grid['eta_min'] = float(d['eta_min'])
+        if 'deta' in d:
+            grid['deta'] = float(d['deta'])
+        cfg = {'alpha': float(d['alpha'])}
+        obj = cls(name, grid, cfg)
+        if 'ref' in d:
+            obj.ref = d['ref']
+        return obj
+
+    # ------------------------------------------------------------------
+    # helpers
+    # ------------------------------------------------------------------
+
+    def _require_ref(self):
+        if self.ref is None:
+            raise RuntimeError(
+                f"Normalizer '{self.name}' requires a ref array. "
+                "Call fit_transform() on training data first, or load() a saved normalizer."
+            )
+
+    def _require_eta_params(self, data=None):
+        if self.eta_min is None or self.deta is None:
+            raise RuntimeError(
+                f"Normalizer '{self.name}' requires eta_min and deta in grid_params."
+            )
+        # A single eta slice has no spacing to speak of, so deta == 0 is fine there.
+        n_eta = None if data is None else data.shape[4]
+        if self.deta == 0.0 and (n_eta is None or n_eta > 1):
+            # eta = arange(n_eta)*0 + eta_min collapses to a constant, so
+            # cosh(eta)**alpha is a constant and the correction quietly does
+            # nothing -- the transform degrades to plain etau75_3d.  That is the
+            # signature of an h5 converted from a native-mode FastRootBulkWriter
+            # ROOT file without the *_MUSIC grid fallback (the converter is in
+            # the fno4d-final tag); fail loudly rather than train on a silent no-op.
+            raise RuntimeError(
+                f"Normalizer '{self.name}' got deta=0, which makes the cosh(eta) "
+                "correction a no-op. The source file's eta grid is missing -- "
+                "reconvert it (the fno4d-final tag's ROOT converter repairs it) or pass "
+                "the real deta/eta_min in grid_params."
+            )
+
+    def __repr__(self):
+        ref_shape = None if self.ref is None else self.ref.shape
+        return (f"Normalizer(name={self.name!r}, tau_min={self.tau_min}, dtau={self.dtau}, "
+                f"alpha={self.alpha}, ref={ref_shape})")
+
+
+# ------------------------------------------------------------------
+# factory
+# ------------------------------------------------------------------
+
+def shifted_normalizer(normalizer, tau_index: int, n_tau: int = None):
+    """A Normalizer whose tau index 0 is *tau_index* of the original.
+
+    Every normalizer here indexes its per-tau factors **positionally** — the tau
+    grid is rebuilt as ``arange(nT)*dtau + tau_min`` on whatever array it is
+    handed.  So transforming a segment that starts partway through a trajectory
+    treats its first slice as tau_0 and is silently wrong: measured 12-18% off at
+    tau indices 5-15 for ``etau75_3d`` and ``cosh_etau75_3d``, growing with the
+    index.  This is the hazard PLAN_iterative_rollout.md §9 names as "single-slice
+    inverse must never be silently wrong".
+
+    Shifting ``tau_min`` by ``tau_index * dtau`` makes the rebuilt grid land on
+    the right physical times, and slicing ``ref`` realigns the data-driven table.
+    Verified exact (transform and inverse) against the full-trajectory result for
+    ``etau75_3d``, ``cosh_etau75_3d`` and ``etau75_eta_3d``.
+
+    Parameters
+    ----------
+    normalizer : Normalizer | None
+        ``None`` or ``name == 'none'`` is returned unchanged.
+    tau_index : int
+        Index, in the original grid, of the segment's first slice.
+    n_tau : int | None
+        Length of the segment.  Required to bound-check a data-driven ``ref``;
+        without it the ref is sliced to the end of the table.
+
+    Returns
+    -------
+    Normalizer starting at ``tau_index``.  ``tau_index == 0`` returns an
+    equivalent copy, so callers need no special case.
+    """
+    if normalizer is None or getattr(normalizer, 'name', 'none') == 'none':
+        return normalizer
+    tau_index = int(tau_index)
+    if tau_index < 0:
+        raise ValueError(f'tau_index must be >= 0, got {tau_index}')
+
+    grid = {'tau_min': normalizer.tau_min + tau_index * normalizer.dtau,
+            'dtau': normalizer.dtau}
+    if normalizer.eta_min is not None:
+        grid['eta_min'] = normalizer.eta_min
+    if normalizer.deta is not None:
+        grid['deta'] = normalizer.deta
+
+    out = Normalizer(normalizer.name, grid, {'alpha': normalizer.alpha})
+    if normalizer.ref is not None:
+        n_ref = normalizer.ref.shape[-1]
+        stop = n_ref if n_tau is None else tau_index + int(n_tau)
+        if tau_index >= n_ref or stop > n_ref:
+            # The tau-extrapolation guard of §9: a data-driven ref is a TABLE, so
+            # stepping past its last column must raise rather than clamp or wrap.
+            raise ValueError(
+                f"normalizer '{normalizer.name}' has a reference table covering "
+                f'{n_ref} tau bins; a segment at tau_index={tau_index} of length '
+                f'{n_tau} would need bin {stop - 1}.  Refit the reference over the '
+                f'full tau range, or stop the rollout at bin {n_ref - 1}.')
+        out.ref = normalizer.ref[:, tau_index:stop]
+    return out
+
+
+def build_normalizer(norm_cfg, grid_params: dict) -> Normalizer:
+    """Create a Normalizer from a YAML config dict and data grid params.
+
+    Parameters
+    ----------
+    norm_cfg    : dict from YAML  normalization: {...}, or None for identity
+    grid_params : dict with keys tau_min, dtau (and eta_min, deta for cosh variant)
+                  — typically taken directly from read_3d_data() output
+    """
+    if norm_cfg is None:
+        norm_cfg = {}
+    name = norm_cfg.get('name', 'none')
+    return Normalizer(name, grid_params, norm_cfg)

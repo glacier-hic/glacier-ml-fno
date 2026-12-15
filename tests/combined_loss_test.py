@@ -12,8 +12,7 @@ import sys
 import torch
 
 # Adjust path if running from the outputs directory
-sys.path.insert(0, '../loc_libs')
-from LossFn import CombinedTemporalLoss
+from glacierfno.LossFn import CombinedTemporalLoss
 
 torch.manual_seed(0)
 DEVICE = torch.device('cuda' if torch.cuda.is_available() else 'cpu')

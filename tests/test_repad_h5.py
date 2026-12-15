@@ -1,4 +1,4 @@
-"""loc_libs/repad_h5.py (vendored from js-contrib) and loc_libs/h5_inspect.py.
+"""glacierfno/repad_h5.py (vendored from js-contrib) and glacierfno/h5_inspect.py.
 
 Synthetic single and pair files with a growable tau axis, as PyJetscape / FastHydro /
 fast_data write them, plus a pre-allocated one as convert_root_to_hdf5 writes it.
@@ -12,14 +12,15 @@ import numpy as np
 import pytest
 
 _HERE = os.path.dirname(__file__)
-sys.path.insert(0, os.path.join(_HERE, "..", "loc_libs"))
 
 h5py = pytest.importorskip("h5py")
 
-import h5_inspect                                         # noqa: E402
-from data.dataset import live_tau_lengths                 # noqa: E402
-from read_3d_hdf5 import read_3d_data_hdf5                # noqa: E402
-from repad_h5 import main, repad_to, tau_datasets         # noqa: E402
+pytest.importorskip("pyglacier.evolution_layout")
+
+from glacierfno import h5_inspect                                         # noqa: E402
+from glacierfno.data.dataset import live_tau_lengths                 # noqa: E402
+from glacierfno.data.evolution_array import EvolutionArray           # noqa: E402
+from glacierfno.repad_h5 import main, repad_to, tau_datasets         # noqa: E402
 
 SP = (4, 3, 3, 2)                                          # (nFeatures, nx, ny, neta)
 
@@ -47,13 +48,18 @@ def _write(path, T, lives, *, pair=True, growable=True, tau_attr=True, nx=SP[1])
             f[f"tau_freezeout{sfx}"] = np.array([0.4 + 0.1 * lv[leg] for lv in lives], "f4")
 
 
+def _load(paths, **kw):
+    """EvolutionArray(paths, **kw).load(), with the files closed again on return."""
+    return EvolutionArray(paths, **kw).load()
+
+
 def test_repad_pair_and_single_then_load(tmp_path):
     p1, p2, p3 = (str(tmp_path / n) for n in ("a.h5", "b.h5", "c.h5"))
     _write(p1, 6, [(6, 5)])
     _write(p2, 9, [(9, 7), (8, 8)])
     _write(p3, 4, [(4, 4)], pair=False)                   # a single (H5BulkWriter-like) file
-    with pytest.raises(ValueError, match="repad_h5"):
-        read_3d_data_hdf5([p1, p2], key="arr_bg")
+    padded = _load([p1, p2], key="arr_bg")               # EvolutionArray pads: no repad needed
+    assert padded.shape == (3,) + SP + (9,)
     size_before = os.path.getsize(p1)
 
     target, changed = repad_to([p1, p2, p3], verbose=False)
@@ -64,12 +70,13 @@ def test_repad_pair_and_single_then_load(tmp_path):
         assert int(f.attrs["choose_ntau"]) == 9
         np.testing.assert_array_equal(f["arr_bg"][0, ..., 5:], 0.0)   # reads as 0.0
 
-    d = read_3d_data_hdf5([p1, p2], key="arr_bg")
-    assert d["arr"].shape == (3,) + SP + (9,)
-    np.testing.assert_array_equal(d["ntau_freezeout"], [5, 7, 8])
-    np.testing.assert_array_equal(live_tau_lengths(d["arr"]), [5, 7, 8])
-    d = read_3d_data_hdf5([p1, p2, p3])                   # pair jet legs + single file
-    np.testing.assert_array_equal(live_tau_lengths(d["arr"]), [6, 9, 8, 4])
+    ea = EvolutionArray([p1, p2], key="arr_bg", unique_bg=None)
+    assert ea.shape == (3,) + SP + (9,) and ea.file_ntau == [9, 9]
+    np.testing.assert_array_equal(ea.load(), padded)     # repadding changes no value
+    np.testing.assert_array_equal(ea.freezeout()[0], [5, 7, 8])
+    np.testing.assert_array_equal(live_tau_lengths(ea), [5, 7, 8])
+    ea = EvolutionArray([p1, p2, p3])                     # pair jet legs + single file
+    np.testing.assert_array_equal(live_tau_lengths(ea), [6, 9, 8, 4])
 
 
 def test_pinned_target_and_dry_run(tmp_path):

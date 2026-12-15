@@ -14,10 +14,9 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "loc_libs"))
 
-from fast_data.liquefier import LiquefierParams
-from fast_data.liquefier import kernel as K
+from glacierfno.fast_data.liquefier import LiquefierParams
+from glacierfno.fast_data.liquefier import kernel as K
 
 LAB = LiquefierParams(tau_delay=1.0, frame="lab")
 BJORKEN = LiquefierParams(tau_delay=1.0)
@@ -89,8 +88,8 @@ def test_jmu_keeps_the_lab_momentum_in_milne_components():
 # ── the deposit on a grid ───────────────────────────────────────────────────────────────
 def test_forward_deposit_is_midrapidity_like_in_the_bjorken_frame():
     torch = pytest.importorskip("torch")
-    from fast_data import fv
-    from fast_data.liquefier.deposit import droplet_weights
+    from glacierfno.fast_data import fv
+    from glacierfno.fast_data.liquefier.deposit import droplet_weights
 
     g = fv.Grid(41, 41, 33, 0.3125, 0.3125, 0.3125, dtype=torch.float64)
     tau_eval = 2.0

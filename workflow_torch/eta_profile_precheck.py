@@ -13,7 +13,7 @@
 # chunked accumulator the data-driven normalizers use
 # (``Normalizer._ref_per_event``, reached through ``accumulate_chunked``), then
 # least-squares projects the resulting log reference table onto the fixed
-# (phi_j, psi_k) envelope basis (``loc_libs/envelope_basis.py``).
+# (phi_j, psi_k) envelope basis (``glacierfno/envelope_basis.py``).
 #
 # It answers three questions before any envelope code is written:
 #
@@ -49,13 +49,12 @@ from time import perf_counter
 import numpy as np
 import yaml
 
-sys.path.insert(0, str(Path(__file__).parent.parent / 'loc_libs'))
 
-from data import build_source, train_split                           # noqa: E402
-from downsample import (DownsampledArrayView, downsampled_grid_params,  # noqa: E402
+from glacierfno.data import build_source, train_split                           # noqa: E402
+from glacierfno.downsample import (DownsampledArrayView, downsampled_grid_params,  # noqa: E402
                         parse_downsample_cfg)
-from envelope_basis import project_log_ref                           # noqa: E402
-from norm_utils import Normalizer, accumulate_chunked                # noqa: E402
+from glacierfno.envelope_basis import project_log_ref                           # noqa: E402
+from glacierfno.norm_utils import Normalizer, accumulate_chunked                # noqa: E402
 
 
 def _slice(val):
@@ -91,6 +90,8 @@ nevents_in  = cfg.get('nevents_in', -1)
 start_event = cfg.get('start_event', 0)
 h5_key      = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' | 'both' (pair files)
 unique_bg   = cfg.get('unique_bg', None)   # [HDF5] drop reused backgrounds; None = on for arr_bg
+reader      = cfg.get('reader', 'pyglacier') # pyglacier (EvolutionArray), the only reader
+ntau        = cfg.get('ntau', None)         # [pyglacier] tau length; None = the longest file's
 group_split = cfg.get('group_split', True) # [HDF5] the cut train.py makes
 train_ratio = cfg.get('train_ratio', 0.8)
 xyslice     = _slice(cfg.get('xyslice',  [None, -1]))
@@ -101,14 +102,12 @@ downsample_cfg = cfg.get('downsample')
 odir = Path(args.odir if args.odir else cfg.get('odir', './out_precheck'))
 odir.mkdir(parents=True, exist_ok=True)
 
-if cfg.get('data_source', 'local') != 'local':
-    raise SystemExit("eta_profile_precheck only supports data_source 'local' — "
-                     "point --config at a config whose files are on disk.")
-
-source_paths = [str(Path(input_dir) / f) for f in input_files]
-for p in source_paths:
-    if not Path(p).exists():
-        raise FileNotFoundError(f'Input file not found: {p}')
+from glacierfno.remote import resolve_inputs                                   # noqa: E402
+source_paths = resolve_inputs(
+    input_files, data_source=cfg.get('data_source', 'local'), input_dir=input_dir,
+    remote_mode=cfg.get('remote_mode', 'download'),
+    cache_dir=cfg.get('cache_dir', cfg.get('local_data_dir', './data')),
+    gcs_key_file=cfg.get('gcs_key_file'))
 
 # ---------------------------------------------------------------------------
 # source + effective grid (mirrors build_dataloaders' own ordering)
@@ -116,7 +115,8 @@ for p in source_paths:
 t0 = perf_counter()
 source, grid_params = build_source(source_paths, lazy=True, start_event=start_event,
                                    nevents=nevents_in, verbose=True,
-                                   h5_key=h5_key, unique_bg=unique_bg)
+                                   h5_key=h5_key, unique_bg=unique_bg,
+                                   reader=reader, ntau=ntau)
 dkw = parse_downsample_cfg(downsample_cfg)
 if dkw:
     source = DownsampledArrayView(source, **dkw)
@@ -181,8 +181,7 @@ print(f'tau: [{tau[0]:.3f} .. {tau[-1]:.3f}] ({n_tau} bins)   '
 # padded cell has ed == 0, so the reference floors it at eps and log(eps) =
 # -13.8 — an outlier no smooth basis can follow, and one that would otherwise
 # dominate the residual and drag every coefficient with it.  Liveness is derived
-# from the profiles themselves rather than from `ntau_freezeout`, so this works
-# for ROOT sources too.
+# from the profiles themselves rather than from `ntau_freezeout`.
 live = per_event.max(axis=1) > 0                       # (n_events, n_tau)
 n_live = live.sum(axis=0)
 live_frac = n_live / len(per_event)

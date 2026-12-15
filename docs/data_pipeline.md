@@ -1,1 +1,0 @@
---8<-- "README_data_pipeline.md"

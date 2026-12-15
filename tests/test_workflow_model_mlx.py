@@ -20,7 +20,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 # Only workflow_mlx goes on sys.path. workflow_torch also ships a module named
 # `_model`, so putting both there makes `import _model` resolve to whichever was
 # inserted last — silently testing the wrong factory.
-for _p in (_ROOT / "workflow_mlx", _ROOT / "loc_libs"):
+for _p in (_ROOT / "workflow_mlx",):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
@@ -119,7 +119,7 @@ class TestTauGridOrigin:
     def test_agrees_with_the_torch_factory(self):
         """The two backends must not label the same data differently."""
         try:
-            sys.path.insert(0, str(_ROOT / "neuraloperator-4d-2.0.0"))
+            sys.path.insert(0, str(_ROOT / "external" / "neuraloperator-4d-2.0.0"))
             torch_model = _load_module(
                 "workflow_torch_model", _ROOT / "workflow_torch" / "_model.py")
         except Exception as exc:                      # pragma: no cover

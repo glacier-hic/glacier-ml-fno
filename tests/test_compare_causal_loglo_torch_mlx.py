@@ -27,7 +27,7 @@ torch = pytest.importorskip("torch")
 import sys  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-_NEURALOP = Path(__file__).resolve().parent.parent / "neuraloperator-4d-2.0.0"
+_NEURALOP = Path(__file__).resolve().parent.parent / "external" / "neuraloperator-4d-2.0.0"
 if str(_NEURALOP) not in sys.path:
     sys.path.insert(0, str(_NEURALOP))
 

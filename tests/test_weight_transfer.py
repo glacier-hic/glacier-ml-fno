@@ -34,7 +34,7 @@ requires_both = pytest.mark.skipif(
 # Resolved from this file's location; the previous absolute path named the
 # repo's former directory (FNO2Mlx) and only worked because `neuralop` also
 # resolved from the install.
-NEURALOP_PATH = str(Path(__file__).resolve().parent.parent / "neuraloperator-4d-2.0.0")
+NEURALOP_PATH = str(Path(__file__).resolve().parent.parent / "external" / "neuraloperator-4d-2.0.0")
 
 
 def _make_pt(n_modes, n_layers=2, hidden=8):

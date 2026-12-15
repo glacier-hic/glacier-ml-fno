@@ -10,24 +10,27 @@
 
 # --- resume control --------------------------------------------------------
 total_epochs: 5                 # final epoch target; remaining = total - resume_epoch
-resume_model_source: local      # local | gcs_download
+resume_model_source: local      # local | remote (resume_model_dir an osdf:// or gs:// URI)
 resume_model_dir:  ./checkpoints  # dir holding the saved checkpoint (default: model_dir)
 checkpoint_type:   last         # last | periodic
 # checkpoint_epoch: 50          # [periodic] epoch N of checkpoint_N/ subdir
-# local_model_cache: ./cache/checkpoints   # [gcs_download] download target
+# local_model_cache: ./cache/checkpoints   # [remote] download target
 
 # --- mode selection (must match the original run) --------------------------
-data_source: local
+data_source: osdf
+remote_mode: download
+cache_dir: ../data/cache
 
 # --- output ----------------------------------------------------------------
 odir:      ./out
 model_dir: ./checkpoints
 
 # --- input data ------------------------------------------------------------
-input_dir: ../data
+input_dir: osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro
 input_files:
-  - dAu_25ev_mb.h5
-nevents_in: 10
+  - AuAu_0_10_glacierfno_test_0001.h5
+  - AuAu_0_10_glacierfno_test_0002.h5
+nevents_in: -1
 start_event: 0
 lazy: true
 

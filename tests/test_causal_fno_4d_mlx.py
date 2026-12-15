@@ -1,6 +1,6 @@
 """MLX CausalFNO4D / CausalFNO4DTauEta — mirrors the torch spec tests.
 
-Companion to ``neuraloperator-4d-2.0.0/neuralop/models/tests/test_causal_fno_4d.py``.
+Companion to ``external/neuraloperator-4d-2.0.0/neuralop/models/tests/test_causal_fno_4d.py``.
 Cross-backend numerical parity lives in ``test_compare_causal_loglo_torch_mlx.py``;
 this file pins the behaviour that must hold regardless of what torch does.
 

@@ -1,549 +1,160 @@
-# FNO4d — 4D Fourier Neural Operator for Heavy-Ion Collisions
+# glacier-ml-fno — Fourier neural operators for GLACIER's hydro evolutions
 
-Training pipeline for a 4-dimensional Fourier Neural Operator (FNO) applied to
-relativistic heavy-ion collision data (hydrodynamic initial conditions → final
-state observables). 
+Surrogate models of the 3+1D hydrodynamic evolution of heavy-ion collisions: 4D Fourier neural
+operators (FNO) trained on the evolution files that [GLACIER](https://github.com/glacier-hic/glacier)
+productions write. Formerly **FNO4d**; its last state is the tag `fno4d-final`.
 
-The PyTorch FNO implementation in [neuraloperator-4d-2.0.0/](neuraloperator-4d-2.0.0/) is a
-**minimal fork** of the upstream [neuraloperator](https://github.com/neuraloperator/neuraloperator)
-library by Kossaifi, Kovachki, Li, et al. and all credits goes to these authors [Credits and Attribution](#credits-and-attribution). 
+How it fits with GLACIER:
 
-The MLX port (heavy usage of Claude Sonnet 4.6) is following the PyTorch implementation as closely as possible, some constraints still exist and not every model can be ported as this moment (see [PORTING_NOTES.md](PORTING_NOTES.md)). Since no real physics tests and direct comparison to the PyTorch version is performed yet, consider the MLX **experimental** and should without out further verification only used to develop infra structure and other aspects localy on a Mac and not physics!
+| Repository | Role |
+|---|---|
+| [glacier](https://github.com/glacier-hic/glacier) (`pyglacier`) | produces the training data (MUSIC hydro, pair files) and owns their format: `pyglacier.evolution_layout` describes the files for readers |
+| **glacier-ml-fno** (`glacierfno`) | reads them lazily, trains and evaluates the models |
+| [glacier-contrib](https://github.com/glacier-hic/glacier-contrib) | runs trained models inside X-SCAPE (PyFNOHydro, FnoHydro) |
 
-Two parallel training stacks are provided:
+Two training stacks:
 
-| Stack | Package | GPU backend | Target |
+| Stack | Package | Backend | Status |
 |---|---|---|---|
-| PyTorch | `neuralop` (local fork) | CUDA (Linux) / CPU (Mac) | Lambda GPU instances, HPC |
-| MLX | `neuralop_mlx` (inference tested wrt PyTorch, training to be tested)| Metal (Apple Silicon) | Mac M-series |
-| C++ / Metal | `neuralop_mlx_cpp` (experimental no physics test yet) | Metal (Apple Silicon) | Mac M-series — Python-free inference |
+| PyTorch | `neuralop` (minimal fork in `external/neuraloperator-4d-2.0.0/`) | CUDA, CPU | production |
+| MLX | `neuralop_mlx` (`python/neuralop_mlx/`) | Metal (Apple silicon) | experimental: inference checked against PyTorch, training to be validated |
+| C++ / Metal | `neuralop_mlx_cpp` | Metal | experimental, no physics tests yet |
+
+The PyTorch FNO is a **minimal fork** of [neuraloperator](https://github.com/neuraloperator/neuraloperator)
+by Kossaifi, Kovachki, Li et al.; all credit for it goes to its authors
+([Credits and Attribution](#credits-and-attribution)). The MLX port follows it as closely as
+possible; use it to develop on a Mac, not for physics, until it is validated
+([docs/PORTING_NOTES.md](docs/PORTING_NOTES.md)).
 
 ---
 
 ## Table of Contents
 
-- [Installation](#installation)
-  - [Prerequisites](#prerequisites)
-  - [One-shot install](#one-shot-install)
-  - [Fresh isolated environment (`install_full.sh`)](#fresh-isolated-environment-install_fullsh)
-  - [Manual install](#manual-install-without-the-script)
-  - [Pre-flight checks](#pre-flight-checks)
-  - [Verify the install](#verify-the-install)
-- [Cloud storage](#cloud-storage)
-- [Training](#training)
-  - [Edit parameters](#edit-parameters)
-  - [PyTorch path (Linux / Lambda)](#pytorch-path-linux--lambda)
-  - [MLX path (Mac Silicon)](#mlx-path-mac-silicon)
-  - [GCS training (cloud data)](#gcs-training-cloud-data)
-  - [Inference / apply](#inference--apply)
-  - [Evaluation](#evaluation)
+- [Install](#install)
+- [Data](#data)
+- [Train, resume, evaluate](#train-resume-evaluate)
 - [Model evaluation](#model-evaluation)
-  - [Metric categories](#metric-categories)
-  - [Quick usage](#quick-usage)
-  - [Minimum publication checklist](#minimum-publication-checklist)
-  - [Documentation](#documentation)
 - [Packages](#packages)
-  - [`neuralop_mlx` — MLX FNO (Apple Silicon)](#neuralop_mlx--mlx-fno-apple-silicon)
-  - [`neuralop_mlx_cpp` — C++ inference library (Apple Silicon)](#neuralop_mlx_cpp--c-inference-library-apple-silicon)
-  - [`neuralop` — PyTorch neuraloperator (local 4D fork)](#neuralop--pytorch-neuraloperator-local-4d-fork)
-  - [`loc_libs` — data I/O helpers](#loc_libs--data-io-helpers)
 - [Tests](#tests)
 - [Porting status (PyTorch → MLX)](#porting-status-pytorch--mlx)
+- [Credits and Attribution](#credits-and-attribution)
 - [Repository layout](#repository-layout)
 - [τ/η Positional Embedding — `FNOTauEta`](#τη-positional-embedding--fnotaueta)
-  - [Why it helps](#why-it-helps)
-  - [Available in all three backends](#available-in-all-three-backends)
-  - [PyTorch — training](#pytorch--training)
-  - [PyTorch — inference / resume](#pytorch--inference--resume)
 - [Causal FNO — `CausalFNO4D` / `CausalFNO4DTauEta`](#causal-fno--causalfno4d--causalfno4dtaueta)
-  - [Physical motivation](#physical-motivation)
-  - [Choosing parameters](#choosing-parameters-1)
-  - [PyTorch — training](#pytorch--training-1)
-  - [PyTorch — inference](#pytorch--inference)
-- [Credits and Attribution](#credits-and-attribution)
-  - [Fork modifications to neuraloperator](#fork-modifications-to-neuraloperator)
+- [LOGLO trunk — `LogLoTauEta`](#loglo-trunk--loglotaueta)
+- [Trajectory vs. autoregressive](#trajectory-vs-autoregressive--two-operators-two-inference-paths)
+- Guides: [docs/](docs/) — training ([README_train.md](docs/README_train.md)), the data pipeline
+  ([README_data_pipeline.md](docs/README_data_pipeline.md)), the HDF5 files
+  ([README_h5_data.md](docs/README_h5_data.md)), memory on unified-memory GPUs
+  ([README_unified_memory.md](docs/README_unified_memory.md)), evaluation
+  ([README_eval.md](docs/README_eval.md)), losses, normalisation, MLX; plans and results in
+  [docs/notes/](docs/notes/)
 
 ---
 
-## Installation
+## Install
 
-Remark: With these scripts encountered some issues with torch-harmonics. So not installed for now. This means some models LocLo etc are not working. To be fixed! Crucial for further developments/testing of models.
-
-### Prerequisites
-
-- Python ≥ 3.9
-- **Mac:** Xcode command-line tools (`xcode-select --install`)
-- **Linux/Lambda:** NVIDIA driver + `nvidia-smi` in `PATH` (for CUDA detection)
-- `git clone` this repo and `cd` into it
-
-### One-shot install
+On the GB10 and similar machines, in the `js_fno` conda env that GLACIER sets up (it has torch
+for the GPU and pyglacier from a glacier checkout):
 
 ```bash
-bash install.sh                 # default: always creates/reuses venv/
-bash install.sh --conda         # opt-in: install into active named conda env
-bash install.sh --s3            # + AWS S3 / S3-compatible storage (s3fs, boto3)
-bash install.sh --gcs           # + Google Cloud Storage (gcsfs, google-cloud-storage, tqdm)
-bash install.sh --s3 --gcs      # + both cloud backends
+git clone -b glacierfno https://github.com/glacier-hic/glacier-ml-fno.git
+cd glacier-ml-fno
+conda activate js_fno
+bash tools/install/install.sh            # venv/ on top of the env; --gcs adds Google Cloud Storage
+source venv/bin/activate
 ```
 
-Flags compose freely, e.g. `bash install.sh --conda --s3 --gcs`.
+`tools/install/install.sh` makes `venv/` with `--system-site-packages` (or installs into a named
+conda env with `--conda`), keeps the torch it finds or installs the CUDA build that matches the
+driver, then installs `python/` editable — the `glacierfno` package and `neuralop_mlx`, with the
+dependencies and extras of [python/pyproject.toml](python/pyproject.toml) (`osdf`; `mlx` on
+macOS; `gcs` with `--gcs`) — and the vendored `external/neuraloperator-4d-2.0.0`. pyglacier must
+provide `pyglacier.evolution_layout`: a glacier checkout of `main` does (since glacier PR #13);
+otherwise the script installs glacier's `python/` at the commit it pins.
 
-#### Environment modes
+- `tools/install/install_full.sh`: a fully isolated venv or conda env (`--torch VERSION` pins torch).
+- `tools/install/check_install.sh`, `check_install_full.sh`: dry runs of the two, nothing installed.
+- `tools/install_kernel.sh` (a Jupyter kernel), `tools/install_marimo.sh`, `tools/setup_nbstripout.sh`.
+- By hand: `pip install -e "python[osdf]"` after torch, and `pip install -e external/neuraloperator-4d-2.0.0`.
 
-| Command | Behaviour |
-|---|---|
-| `bash install.sh` | Creates (or reuses) `venv/` in the repo root with `--system-site-packages`. Works in a bare shell, inside a conda env, or in a Docker container — packages already installed in the parent Python are visible without reinstalling. |
-| `bash install.sh --conda` | Installs directly into the **currently active named conda env** (no venv created). Refused if the active env is `base` or no conda env is active. |
-| `bash install.sh --s3` | Also installs `requirements-s3.txt`: `s3fs` + `boto3` for S3/S3-compatible access. |
-| `bash install.sh --gcs` | Also installs `requirements-gcs.txt`: `gcsfs` + `google-cloud-storage` + `tqdm` for GCS access. |
-
-> **conda base:** the `base` env is never modified directly. With `bash install.sh`
-> a venv is created that inherits base's packages via `--system-site-packages`.
-> With `--conda`, base is explicitly rejected — activate a named env first.
+Check: `python -c "import glacierfno.data, glacierfno.remote, neuralop, torch; print(torch.cuda.is_available())"`.
 
 ---
 
-### Fresh isolated environment (`install_full.sh`)
+## Data
 
-Use `install_full.sh` when you want a completely self-contained environment with
-**no** packages inherited from the system or a parent conda env.  It creates the
-environment from scratch, then installs all dependencies inside it.
+Training data are GLACIER's hydro-evolution HDF5 files: hydro-only files from
+`production/prod_hydro` and pair files (`arr` = jet leg, `arr_bg` = background leg) from the
+jet-wake productions, each `(events, 4, nx, ny, neta, ntau)` with channels (e, vx, vy, vz). The
+format is glacier's: `pyglacier.evolution_layout`, and [docs/README_h5_data.md](docs/README_h5_data.md).
 
-```bash
-# virtualenv (default) — stored inside the repo as venv_fno4d/
-bash install_full.sh
-bash install_full.sh --name .venv                        # custom path/name
-bash install_full.sh --name .venv --s3                   # + S3 storage
-bash install_full.sh --name .venv --gcs                  # + Google Cloud Storage
-bash install_full.sh --name .venv --torch 2.5.1          # pin a torch version
-bash install_full.sh --name .venv --torch 2.5.1 --s3     # pin torch + S3
+**Reader.** `reader: pyglacier` (the default, and the only one) reads through `EvolutionArray`
+([python/glacierfno/data/evolution_array.py](python/glacierfno/data/evolution_array.py)): every
+slice of a sample (crop, τ range, channels) is one HDF5 read, a batch is read straight into one
+buffer (in a DataLoader worker, in shared memory), frames after freeze-out are not read, and files
+of different τ length — each production job writes its own — are padded with zero frames (`ntau:`
+sets the length). `h5_key: arr | arr_bg | both` picks the evolution of a pair file, `unique_bg`
+keeps a reused background once. The legacy reader (`reader: legacy`, `MultiH5Array`) was
+retired; it is in the tag `fno4d-final`, and kept in `tests/_reference_reader.py` as the test
+oracle.
 
-# conda — creates a new named conda env
-bash install_full.sh --conda                                    # default name: fno4d
-bash install_full.sh --conda --name fno4d_cu124                 # custom name
-bash install_full.sh --conda --name fno4d_251 --torch 2.5.1     # pin torch
-bash install_full.sh --conda --name fno4d_s3 --s3               # + S3
-bash install_full.sh --conda --name fno4d_all --s3 --gcs        # + both cloud
-```
+**Where the files are** (`data_source`, [python/glacierfno/remote.py](python/glacierfno/remote.py)):
 
-Flags may be freely combined.  Run `bash install_full.sh --help` for details.
-
-#### Environment options
-
-| Flag | Behaviour |
-|---|---|
-| *(none)* | Creates `venv_fno4d/` in the repo root — a plain virtualenv with no inherited packages. |
-| `--venv` | Same as above; explicit form of the default. |
-| `--conda` | Creates a new named conda env (`python=3.11`) via `conda create`. |
-| `--name NAME` | Override the environment name/path (`venv_fno4d` or `fno4d` by default). |
-| `--torch VERSION` | Pin a specific PyTorch version, e.g. `--torch 2.5.1`. Default: latest available for the detected CUDA / platform. `torchvision` is resolved automatically. |
-| `--s3` | Also installs `requirements-s3.txt`: `s3fs` + `boto3`. |
-| `--gcs` | Also installs `requirements-gcs.txt`: `gcsfs` + `google-cloud-storage` + `tqdm`. |
-
-> The environment must not already exist — the script exits with an error if it
-> does, so accidental overwrites are impossible.
-
-#### Activate after install
-
-```bash
-# virtualenv
-source venv_fno4d/bin/activate   # or whatever name you chose
-
-# conda
-conda activate fno4d             # or whatever name you chose
-```
-
-#### Register as a Jupyter kernel
-
-After activating the environment, run `install_kernel.sh` to register it as a
-Jupyter kernel so it appears in JupyterLab / Jupyter Notebook:
-
-```bash
-bash install_kernel.sh
-```
-
-The kernel name is derived automatically from environment variables:
-
-| Active environment | Name source |
-|---|---|
-| `conda activate fno4d` | `$CONDA_DEFAULT_ENV` → `fno4d` |
-| `source venv_fno4d/bin/activate` | `basename $VIRTUAL_ENV` → `venv_fno4d` |
-
-Both the name and the display label can be overridden:
-
-```bash
-# Override the kernel identifier (used internally by Jupyter)
-KERNEL_NAME=fno4d_cu124 bash install_kernel.sh
-
-# Override the display name shown in the Jupyter UI
-KERNEL_DISPLAY_NAME="FNO4d CUDA 12.4" bash install_kernel.sh
-
-# Override both
-KERNEL_NAME=fno4d_cu124 KERNEL_DISPLAY_NAME="FNO4d CUDA 12.4" bash install_kernel.sh
-```
-
-The script installs `ipykernel` automatically if it is not already present and
-registers the kernel for the current user (`--user`), so it is visible
-regardless of how Jupyter was launched.
-
-```bash
-jupyter kernelspec list              # verify the kernel was registered
-jupyter kernelspec remove fno4d     # remove it later if needed
-```
-
----
-
-#### Mac Silicon (arm64)
-
-Installs `torch` + `torchvision` (MPS-capable, standard PyPI), `mlx>=0.16`
-(Metal GPU), all base deps, and three editable local packages:
-`loc_libs`, `neuraloperator-4d-2.0.0`, and `neuralop_mlx` (repo root).
-
-#### Linux / Lambda (x86\_64 or aarch64)
-
-1. Checks if `torch` is already importable (Docker image / conda / system site
-   inherited via `--system-site-packages`).
-2. If not found, detects CUDA version via `nvidia-smi` and installs the
-   matching PyTorch wheel:
-
-   | CUDA version | Wheel tag |
-   |---|---|
-   | 11.8 | `cu118` |
-   | 12.1 – 12.3 | `cu121` |
-   | 12.4 – 12.7 | `cu124` |
-   | 12.8 – 12.x | `cu128` |
-   | 13.x | `cu130` (probed first, falls back to `cu128` with a warning) |
-   | No GPU | CPU-only wheel (training will be slow) |
-
-3. Installs `torch-harmonics` (needed for DISCO layers in `neuraloperator`).
-4. Installs base deps, `loc_libs`, and `neuraloperator-4d-2.0.0`.
-
-> **Note:** `mlx` and `neuralop_mlx` are **not** installed on Linux —
-> they are Apple Silicon only.
-
-#### What else `install.sh` sets up
-
-Beyond Python packages the script also configures two developer-experience tools:
-
-**nbstripout** — strips Jupyter notebook outputs before every `git commit`.
-Notebook outputs (cell results, tracebacks, memory stats) are never stored in
-git history, keeping diffs readable and the repo small.  The filter is
-registered in the local `.git/config` and the `.gitattributes` file (committed
-to the repo) tells git which files to filter.
-
-```bash
-# strip + refresh all notebooks manually (only needed once after install,
-# or if you add a new notebook that already has outputs):
-git add --renormalize '*.ipynb'
-git commit -m "strip notebook outputs"
-```
-
-**VS Code — Run on Save** (`emeraldwalk.runonsave`) — automatically runs
-`git add <notebook>` every time you save a `.ipynb` file in VS Code.  This
-keeps git's stat cache in sync with the nbstripout filter so notebooks never
-show as "modified" in the Source Control panel after running cells.
-
-The extension is listed in `.vscode/extensions.json` so VS Code will prompt
-you to install it when you open the repo.  To install it manually:
-
-```
-Extensions panel → search "Run on Save" (emeraldwalk.runonsave) → Install
-```
-
-> **JupyterLab users:** the Run on Save extension only works inside VS Code.
-> In JupyterLab the same effect can be achieved by adding a post-save hook to
-> `~/.jupyter/jupyter_server_config.py`:
->
-> ```python
-> import subprocess, os
-> def _strip_on_save(model, os_path, contents_manager, **kwargs):
->     if model.get("type") == "notebook":
->         subprocess.run(["git", "add", os_path],
->                        cwd=os.path.dirname(os_path) or ".",
->                        capture_output=True, timeout=10)
-> c.FileContentsManager.post_save_hook = _strip_on_save
-> ```
-
-#### Enabling nbstripout without running `install.sh`
-
-The `.gitattributes` rule (`*.ipynb filter=nbstripout`) is already committed to
-the repo and clones correctly, but the **filter driver** (the command git
-actually calls) must be registered once per clone in `.git/config`.  The
-install script does this automatically; if you skip the script, do it manually:
-
-**1. Install the package** (skip if already installed)
-
-```bash
-pip install nbstripout        # inside your active conda env / virtualenv
-# or
-conda install -c conda-forge nbstripout
-```
-
-**2. Register the filter driver for this clone**
-
-```bash
-cd /path/to/FNO4d
-nbstripout --install
-```
-
-This writes the driver into `.git/config` — do **not** pass `--attributes`,
-because `.gitattributes` already has the correct entries tracked in the repo.
-
-**3. Verify**
-
-```bash
-nbstripout --status
-# → nbstripout is installed in repository '...'
-```
-
-**Optional — install globally** so the driver is active for every repo on your
-machine and you never need to repeat step 2 after a clone:
-
-```bash
-nbstripout --install --global
-```
-
-> **Conda users:** make sure the env that contains `nbstripout` is active
-> before running `nbstripout --install`, or use the full path, e.g.
-> `/opt/homebrew/Caskroom/miniconda/base/bin/nbstripout --install`.
-
----
-
-### Manual install (without the script)
-
-```bash
-# Activate your env first (conda or virtualenv), then:
-
-# Mac Silicon
-pip install -r requirements-mac.txt
-
-# Linux
-pip install -r requirements-linux.txt
-# then handle torch manually if not already present
-
-# Both platforms — local editable packages
-pip install -e ./loc_libs
-pip install -e ./neuraloperator-4d-2.0.0
-
-# Mac only
-pip install -e .          # installs neuralop_mlx from repo root
-
-# Cloud storage (either platform, opt-in)
-pip install -r requirements-s3.txt   # S3 / S3-compatible (s3fs, boto3)
-pip install -r requirements-gcs.txt  # Google Cloud Storage
-```
-
-> **Important (Mac / neuralop\_mlx):** always run `pip install -e .` from the
-> **repo root**, not from inside `neuralop_mlx/`. The `pyproject.toml` at the
-> root is the correct entry point.
-
-### Pre-flight checks
-
-Before running an install script you can do a dry run that mirrors every probe
-the installer performs — without creating an environment or downloading
-anything.  Exit code equals the number of failures (0 = all clear).
-
-| Script | Pairs with | Notes |
+| `data_source` | `input_dir` | Notes |
 |---|---|---|
-| `check_install.sh` | `install.sh` | Creates a temporary `--system-site-packages` probe venv so already-installed packages are visible, matching `install.sh`'s behaviour. |
-| `check_install_full.sh` | `install_full.sh` | Probes the resolution of a fully isolated environment (no inherited packages). |
+| `local` | a directory | |
+| `osdf` | `osdf:///fno4hic/...` | the OSDF, through pelicanfs; a public namespace reads without login |
+| `gcs` | `gs://bucket/...` | `bash tools/install/install.sh --gcs`; `gcs_key_file` |
 
-Pass the **same flags** you plan to use with the matching installer:
+`remote_mode: download` (default) copies each file once into `cache_dir`
+(`cache_dir/osdf/fno4hic/...`); `remote_mode: stream` reads byte ranges over HTTP with no local
+copy. `output_prefix: osdf:///<namespace>/...` or `gs://...` uploads the logs and checkpoints at
+the end (to the OSDF through glacier's `tools/remote_transfer/js_osdf.py`, after its `login`).
 
-```bash
-# Pair with install.sh
-bash check_install.sh                   # default venv mode
-bash check_install.sh --conda           # --conda mode
-bash check_install.sh --s3 --gcs        # + cloud backends
-bash check_install.sh --conda --s3      # conda + S3
+**Older files** (the FNO4d data files, fast_data output) store a whole event per HDF5 chunk, so
+any crop or τ window decompresses the whole event; rewrite them once with
+`python -m pyglacier.rechunk_h5 FILES -o DIR`. ROOT input is gone (in the tag `fno4d-final`).
 
-# Pair with install_full.sh
-bash check_install_full.sh --venv                           # virtualenv (default)
-bash check_install_full.sh --conda                          # conda env
-bash check_install_full.sh --conda --name fno4d_s3 --s3     # conda + S3
-bash check_install_full.sh --venv  --torch 2.5.1 --s3 --gcs # pin torch + both cloud
-```
+**Memory and speed** (GB10, 40 events of 64×64×32×112, batch 8 = 1.7 GiB, 2 workers):
 
-### Verify the install
-
-```bash
-# Mac
-python -c "import neuralop_mlx; import neuralop; import mlx.core; import torch; print('OK')"
-
-# Linux
-python -c "import neuralop; import torch; print('CUDA:', torch.cuda.is_available())"
-
-# Both — check loc_libs
-python -c "from loc_libs.read_3d_root import read_3d_data; print('loc_libs OK')"
-```
-
----
-
-## Cloud storage
-
-Cloud storage backends are **opt-in** — install them with `--s3` / `--gcs` flags
-or the corresponding requirements files:
-
-| Backend | Install flag | Requirements file | Packages |
+| | Peak per worker | Main process | Batches/s |
 |---|---|---|---|
-| AWS S3 / S3-compatible | `--s3` | `requirements-s3.txt` | `s3fs`, `boto3` |
-| Google Cloud Storage | `--gcs` | `requirements-gcs.txt` | `gcsfs`, `google-cloud-storage`, `tqdm` |
+| FNO4d (`fno4d-final`) | 7.4 GiB | 14.5 GiB | 0.02 |
+| glacierfno, `reader: pyglacier` | 2.4 GiB | 4.2 GiB | 0.39 |
 
-Once installed, `read_3d_root.py` and `read_3d_hdf5.py` accept a `storage_options`
-dict forwarded directly to `uproot`, enabling transparent remote I/O via fsspec.
-
-```python
-from loc_libs.read_3d_root import read_3d_data
-
-# AWS S3 or S3-compatible (Lambda storage, MinIO, …)
-data = read_3d_data(
-    "s3://my-bucket/dAu_250ev_mb.root",
-    storage_options={"key": "ACCESS_KEY", "secret": "SECRET_KEY",
-                     "endpoint_url": "https://..."},  # omit for AWS
-)
-
-# Google Cloud Storage
-data = read_3d_data(
-    "gs://my-bucket/dAu_250ev_mb.root",
-    storage_options={"token": "path/to/service_account.json"},
-)
-```
-
-The packages `s3fs`, `boto3`, `gcsfs`, `google-cloud-storage`, and `tqdm` are
-installed only when the corresponding `--s3` / `--gcs` flag is passed to
-`install.sh` or `install_full.sh` (or the matching requirements file is
-installed manually).
-
-For GCS specifically, dedicated end-to-end training scripts are available in
-`train_gcs/` — they handle authentication and the choice between streaming
-and downloading automatically.  See [README_train_gcs.md](README_train_gcs.md).
+`pin_memory` is on only for a discrete CUDA GPU (on the GB10's unified memory and on MPS a
+pinned batch is a second copy); `python tools/bench_reader.py FILES` measures your own setup.
 
 ---
 
-## Training
-
-### Edit parameters
-
-All training scripts keep their parameters at the **top of the file** for easy
-editing before each run:
-
-```python
-input_dir   = '/path/to/data'
-input_files = ['dAu_250ev_mb.root']
-n_epochs    = 50
-batch_size  = 1
-hidden_channels = 16
-n_modes     = [32, 32, 16, 16]   # one entry per spatial dimension
-lr          = 8e-3
-weight_decay= 1e-4
-nevents_in  = -1                  # -1 = all events
-train_ratio = 0.8
-```
-
-### PyTorch path (Linux / Lambda)
-
-See [README_train.md](README_train.md) for a full description of parameters,
-input format, output files, and the `loc_libs` helpers used.
+## Train, resume, evaluate
 
 ```bash
-cd train
-python test_train.py
-# or open test_train.ipynb / test_train_hdf5.ipynb in Jupyter
+cd workflow_torch
+python train.py    --config config.yaml           # train; checkpoints in model_dir
+python resume.py   --config config_resume.yaml    # continue from last_model.pt or checkpoint_N
+python evaluate.py --config config_eval.yaml      # metrics and figures on held-out events
 ```
 
-Output: `log.log`, `best_model_state_dict.pt`
-
-For large datasets, the HDF5-backed pipeline avoids loading all events into
-memory at once:
-
-```bash
-# First run: converts ROOT → HDF5 (one-time, accepts 2× peak memory)
-# Subsequent runs: true partial I/O — reads only the requested events
-python -c "
-from loc_libs.read_3d_hdf5 import convert_root_to_hdf5
-convert_root_to_hdf5('data/dAu_250ev_mb.root', 'data/dAu_250ev_mb.h5')
-"
-# then run test_train_hdf5.ipynb
-```
-
-### MLX path (Mac Silicon)
-
-```bash
-cd train
-python test_train_mlx.py
-# or open test_train_mlx.ipynb in Jupyter
-```
-
-Output: `log_mlx.log`, `best_model.safetensors`
-
-### GCS training (cloud data)
-
-When ROOT files live in Google Cloud Storage, the `train_gcs/` scripts read
-them directly without requiring a local copy.  Two modes are available:
-
-| Mode | When to use |
-|------|------------|
-| **Streaming** | One-off runs, low-disk instances — no data lands on disk |
-| **Download** | Repeated runs on the same files — downloads once, reuses the local cache |
-
-```bash
-cd train_gcs/
-
-# edit config_gcs_stream.yaml: set gcs_key_file and gs:// input_files
-python test_train_yaml_norm_gcs_stream.py --config config_gcs_stream.yaml     # PyTorch
-python test_train_mlx_yaml_norm_gcs_stream.py --config config_gcs_stream.yaml # MLX
-
-# edit config_gcs_download.yaml: set gcs_key_file, local_data_dir, gs:// input_files
-python test_train_yaml_norm_gcs_download.py --config config_gcs_download.yaml     # PyTorch
-python test_train_mlx_yaml_norm_gcs_download.py --config config_gcs_download.yaml # MLX
-```
-
-GCS packages must be installed first (`bash install.sh --gcs`), and a
-service-account JSON key file is required.  Full setup instructions and all
-new YAML keys are documented in **[README_train_gcs.md](README_train_gcs.md)**.
-
----
-
-### Inference / apply
-
-`train/apply.py` is a [marimo](https://marimo.io) reactive notebook for
-loading a saved checkpoint and visualising predictions:
-
-```bash
-marimo run train/apply.py
-# or to edit:
-marimo edit train/apply.py
-```
-
-### Evaluation
-
-Six marimo evaluation notebooks live in `train/`.  See [README_eval.md](README_eval.md)
-for the visual/contour notebooks and [README_eval_metric.md](README_eval_metric.md)
-for the full metric suite.
-
-| Script | Framework | Output |
-|---|---|---|
-| `eval_model_test_torch.py` | PyTorch | `imshow` field snapshots |
-| `eval_model_test_mlx.py` | MLX | `imshow` field snapshots |
-| `eval_model_test_cont_torch.py` | PyTorch | skinnycontour CDF overlays |
-| `eval_model_test_cont_mlx.py` | MLX | skinnycontour CDF overlays |
-| `eval_model_test_metric_torch.py` | PyTorch | nRMSE, fRMSE, MELR, WLR, spectral maps |
-| `eval_model_test_metric_mlx.py` | MLX | nRMSE, fRMSE, MELR, WLR, spectral maps |
-
-```bash
-cd train/
-marimo run eval_model_test_metric_torch.py   # full metric suite — PyTorch
-marimo run eval_model_test_metric_mlx.py     # full metric suite — MLX
-```
-
-Marimo is not installed by default; run `bash install_marimo.sh` after
-activating the FNO4d environment (see [README_eval.md](README_eval.md#installing-marimo-optional)).
+The configs train on the GLACIER AuAu 0–10% hydro test production on the OSDF (2 files, 10
+events, a public namespace: no login needed), downloaded once into `../data/cache`; point
+`data_source`, `input_dir` and `input_files` at your own files. Each `config*.yaml` documents
+its keys. The main ones: the data (`data_source`, `input_dir`,
+`input_files`, `h5_key`, `reader`), the slices (`xyslice`, `etaslice`, `tauslice`), `downsample`,
+`normalization` (`none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d`),
+`model_type` (`fno`, `causal_fno4d`, `causal_fno4d_tau_eta`, `loglo_tau_eta`), `windowing`
+(trajectory by default, or autoregressive windows), and `loader` (`num_workers`,
+`prefetch_factor`, `pin_memory`). Every run writes `data_manifest.json` next to its checkpoints:
+the fingerprint of each train and validation event, which `evaluate.py` uses to keep trained
+events out of the test ([docs/README_data_overlap.md](docs/README_data_overlap.md)).
+Details: [workflow_torch/README.md](workflow_torch/README.md), [docs/README_train.md](docs/README_train.md).
 
 ---
 
 ## Model evaluation
 
-`loc_libs/model_eval.py` provides a framework-agnostic `ModelEval` class that
+`python/glacierfno/model_eval.py` provides a framework-agnostic `ModelEval` class that
 computes the complete evaluation battery recommended for neural fluid-dynamics
 surrogates.  It works on raw NumPy arrays and has no dependency on PyTorch or MLX.
 
@@ -572,9 +183,8 @@ quantitative check.
 ### Quick usage
 
 ```python
-import sys, numpy as np
-sys.path.insert(0, 'loc_libs')
-from model_eval import ModelEval
+import numpy as np
+from glacierfno.model_eval import ModelEval
 
 # pred, true: (N, C, nx, ny, neta, T)  — physical units, initial condition excluded
 ev = ModelEval(
@@ -632,7 +242,7 @@ physics gate.
 ### Documentation
 
 Full mathematical definitions, physical motivation, code examples, and API
-reference: **[README_eval_metric.md](README_eval_metric.md)**
+reference: **[README_eval_metric.md](docs/README_eval_metric.md)**
 
 ---
 
@@ -686,24 +296,24 @@ Weights are loaded from the `.safetensors` file produced during training;
 the model architecture is read from the training YAML or from an exported JSON.
 
 > **Weight conversion prerequisite:** The `.safetensors` file is produced by the
-> `neuralop_mlx_cpp/tools/export_weights.py` script, which requires the Python
+> `cpp/neuralop_mlx_cpp/tools/export_weights.py` script, which requires the Python
 > `neuralop_mlx` package (and hence MLX) to load and re-save the PyTorch checkpoint.
 > This one-time conversion step is run on the same Mac used for training:
 > ```bash
-> python neuralop_mlx_cpp/tools/export_weights.py \
->     train_generic/checkpoints/best_model.safetensors \
->     train_generic/checkpoints/config.yaml \
+> python cpp/neuralop_mlx_cpp/tools/export_weights.py \
+>     workflow_torch/checkpoints/best_model.safetensors \
+>     workflow_torch/checkpoints/config.yaml \
 >     best_model_cpp.safetensors
 > ```
 > After that the resulting `.safetensors` file can be copied anywhere and used
 > with `fno_infer` without any Python dependency.
 
-**Source:** [neuralop_mlx_cpp/](neuralop_mlx_cpp/) — see [neuralop_mlx_cpp/README.md](neuralop_mlx_cpp/README.md) for full build and usage instructions.
+**Source:** [cpp/neuralop_mlx_cpp/](cpp/neuralop_mlx_cpp) — see [cpp/neuralop_mlx_cpp/README.md](cpp/neuralop_mlx_cpp/README.md) for full build and usage instructions.
 
 **Quick start:**
 
 ```bash
-cd neuralop_mlx_cpp && mkdir -p build && cd build
+cd cpp/neuralop_mlx_cpp && mkdir -p build && cd build
 cmake -DMLX_DIR=$(python -c "
 import importlib.util, os
 sp = importlib.util.find_spec('mlx')
@@ -712,13 +322,13 @@ print(os.path.join(list(sp.submodule_search_locations)[0],'share','cmake','MLX')
 make -j$(sysctl -n hw.ncpu)
 
 # Run inference (Metal kernel, default)
-./fno_infer ../../train_generic/checkpoints/best_model.safetensors \
-            ../../train_generic/checkpoints/config.yaml \
+./fno_infer ../../../workflow_torch/checkpoints/best_model.safetensors \
+            ../../../workflow_torch/checkpoints/config.yaml \
             5 64 64 32 64
 
 # Force CPU matmul path (for benchmarking / no Metal toolchain)
-./fno_infer --cpu ../../train_generic/checkpoints/best_model.safetensors \
-            ../../train_generic/checkpoints/config.yaml \
+./fno_infer --cpu ../../../workflow_torch/checkpoints/best_model.safetensors \
+            ../../../workflow_torch/checkpoints/config.yaml \
             5 64 64 32 64
 ```
 
@@ -743,39 +353,19 @@ model = FNO(n_modes=(32, 32, 16, 16), hidden_channels=16,
             in_channels=4, out_channels=4)
 ```
 
-### `loc_libs` — data I/O helpers
-
-```python
-from loc_libs.read_3d_root  import read_3d_data, coarsen_array
-from loc_libs.read_3d_hdf5  import convert_root_to_hdf5, read_3d_data_hdf5
-from loc_libs.root_pytorch_loader import make_dataloaders
-from loc_libs.parse_training_log  import plot_training_log
-from loc_libs.skinnycontour       import find_skinny_contours
-
-# GCS helpers (requires pip install -r requirements-gcs.txt or --gcs flag)
-from loc_libs.gcs_utils import get_gcs_storage_options  # streaming via fsspec
-from loc_libs.gcs_utils import download_gcs_files        # download specific files
-from loc_libs.gcs_utils import download_gcs_dir          # download a GCS prefix (with pattern filter)
-from loc_libs.gcs_utils import download_gcs_prefix       # download a GCS prefix (flat or structured)
-from loc_libs.gcs_utils import upload_gcs_file           # upload a single file
-from loc_libs.gcs_utils import upload_gcs_dir            # upload a local directory (with pattern filter)
-```
-
-`read_3d_data` returns a dict with:
-- `arr` — NumPy array of shape `(nevents, nFeatures, nx, ny, neta, ntau)`
-- Grid parameters: `nx`, `ny`, `neta`, `dx`, `dy`, `deta`, `tau_min`, `dtau`, …
-
----
-
 ## Tests
 
 ```bash
-# from repo root
-python -m pytest tests/ -v
-# expected: 48 passed (neuralop_mlx unit + integration tests)
+python -m pytest -q          # from the repository root
 ```
 
----
+On the GB10: 451 passed, 45 skipped (the MLX tests, without mlx), 1 expected failure (the
+four-momentum conservation of the `fast_data` deposit in the Bjorken-flow frame, an open
+problem; see `tests/test_fast_data_deposit.py`). `tests/_reference_reader.py` is the retired
+legacy reader, kept as the independent reference the reader tests compare against. Some tests use the
+FNO4d sample files in `data/` or the GLACIER test production
+(`osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro`, downloaded to
+`~/prod/glacierfno_test/AuAu_0_10_hydro`) and skip without them.
 
 ## Porting status (PyTorch → MLX)
 
@@ -797,12 +387,12 @@ python -m pytest tests/ -v
 
 ### `neuraloperator` — PyTorch package
 
-The PyTorch FNO implementation in [neuraloperator-4d-2.0.0/](neuraloperator-4d-2.0.0/) is a
+The PyTorch FNO implementation in [external/neuraloperator-4d-2.0.0/](external/neuraloperator-4d-2.0.0) is a
 **minimal fork** of the upstream [neuraloperator](https://github.com/neuraloperator/neuraloperator)
 library by Kossaifi, Kovachki, Li, et al.  The specific modifications are documented in:
 
-- [neuraloperator-4d-2.0.0/doc4dImp/Fno4dPlan.md](neuraloperator-4d-2.0.0/doc4dImp/Fno4dPlan.md) — implementation plan
-- [neuraloperator-4d-2.0.0/doc4dImp/Fno4dImplementation.md](neuraloperator-4d-2.0.0/doc4dImp/Fno4dImplementation.md) — detailed record of every change made
+- [external/neuraloperator-4d-2.0.0/doc4dImp/Fno4dPlan.md](external/neuraloperator-4d-2.0.0/doc4dImp/Fno4dPlan.md) — implementation plan
+- [external/neuraloperator-4d-2.0.0/doc4dImp/Fno4dImplementation.md](external/neuraloperator-4d-2.0.0/doc4dImp/Fno4dImplementation.md) — detailed record of every change made
 
 See also [Fork modifications to neuraloperator](#fork-modifications-to-neuraloperator) for a
 log of all changes made to this fork, including post-initial modifications.
@@ -860,13 +450,13 @@ documents, so that deviations from upstream are visible in one place.
 
 The `FiniteDiff` class and the `H1Loss` / `LpLoss` losses were extended from
 2D/3D to 4D (x, y, η, τ) to support the heavy-ion collision field data.
-Details: [Fno4dImplementation.md](neuraloperator-4d-2.0.0/doc4dImp/Fno4dImplementation.md).
+Details: [Fno4dImplementation.md](external/neuraloperator-4d-2.0.0/doc4dImp/Fno4dImplementation.md).
 
 #### 2. `min_save_epoch` — native parameter on `Trainer.train()`
 
-**File:** `neuraloperator-4d-2.0.0/neuralop/training/trainer.py`
+**File:** `external/neuraloperator-4d-2.0.0/neuralop/training/trainer.py`
 
-**Problem.** A monkey-patch in `loc_libs/training_utils.py`
+**Problem.** A monkey-patch in `python/glacierfno/training_utils.py`
 (`patch_trainer_min_save_epoch`) guarded the `trainer.checkpoint()` call
 before epoch `min_save_epoch`.  However, `best_metric_value` is a local
 variable inside `Trainer.train()` that was updated from epoch 0 regardless.
@@ -902,7 +492,7 @@ def train(self, ..., save_best: int = None, min_save_epoch: int = 0,
           save_dir: Union[str, Path] = "./ckpt", ...):
 ```
 
-`patch_trainer_min_save_epoch` has been removed from `loc_libs/training_utils.py`
+`patch_trainer_min_save_epoch` has been removed from `python/glacierfno/training_utils.py`
 entirely.  All training scripts pass the value directly:
 
 ```python
@@ -926,107 +516,44 @@ The MLX port is an independent reimplementation of the FNO and its training infr
 [Apple MLX](https://github.com/ml-explore/mlx), written to match the behaviour of the PyTorch
 stack on Apple Silicon.  It is not a mechanical translation of the upstream `neuraloperator`
 source.  Weight transfer from trained PyTorch checkpoints is supported via `load_from_torch`
-(see [README_mlx.md](README_mlx.md) and [PORTING_NOTES.md](PORTING_NOTES.md)).
+(see [README_mlx.md](docs/README_mlx.md) and [PORTING_NOTES.md](docs/PORTING_NOTES.md)).
 
 ---
 
 ## Repository layout
 
 ```
-FNO4d/
-├── README_train.md              # training scripts — parameters, data format, outputs
-├── README_train_gcs.md          # GCS training — cloud data, streaming vs download, IAM setup
-├── README_h5_data.md            # HDF5 training data — single vs pair files, h5_key/unique_bg, repad, zero padding
-├── README_data_overlap.md       # repeated collisions across train/val/test data — fingerprints, data_manifest.json, check_overlap.py
-├── README_eval.md               # evaluation / inference scripts — UI controls, outputs, examples
-├── README_eval_metric.md        # ModelEval metric suite — math, diagnostics, API reference
-├── README_mlx.md                # MLX port overview — setup, differences from PyTorch stack
-├── PORTING_NOTES.md             # technical notes for continuing the neuralop → MLX port
-├── README_unified_memory.md     # GB10 unified memory — page cache, DataLoader, the 2x2 run stops
-├── install.sh                   # install into current env (inherits system packages)
-├── install_full.sh              # create a fresh isolated env (conda or virtualenv)
-├── install_kernel.sh            # register active env as a Jupyter kernel
-├── install_marimo.sh            # install marimo into the active env (optional)
-├── check_install.sh             # pre-flight checks for install.sh (mirrors its probes)
-├── check_install_full.sh        # pre-flight checks for install_full.sh
-├── setup_nbstripout.sh          # install nbstripout and register git filter for notebooks
-├── requirements-base.txt        # shared deps (both platforms)
-├── requirements-mac.txt         # Mac Silicon: adds torch + mlx
-├── requirements-linux.txt       # Linux/Lambda: adds nothing (torch auto-detected)
-├── requirements-s3.txt          # opt-in: S3 / S3-compatible (--s3 flag)
-├── requirements-gcs.txt         # opt-in: Google Cloud Storage (--gcs flag)
-│
-├── neuralop_mlx/                # MLX FNO implementation (Apple Silicon)
-│   ├── models/fno.py            # FNO model (N-dimensional)
-│   ├── layers/                  # spectral conv, channel MLP, embeddings, …
-│   ├── training/                # Trainer, AdamW, LpLoss, H1Loss
-│   └── weight_transfer.py       # load_from_torch() — PyTorch → MLX weight migration
-│
-├── neuraloperator-4d-2.0.0/     # PyTorch neuraloperator (local 4D fork)
-│
-├── tests/                       # MLX unit and integration tests
-│   ├── test_fno_model_mlx.py    # forward-pass shape and output checks for MLX FNO
-│   ├── test_layers_mlx.py       # spectral conv, channel MLP, embedding layer tests
-│   ├── test_training_mlx.py     # one-step training loop smoke test (MLX)
-│   ├── test_weight_transfer.py  # PyTorch → MLX weight transfer correctness
-│   └── test_compare_torch_mlx.py # numerical parity check: PyTorch vs MLX outputs
-│
-├── loc_libs/                    # local helper library (data I/O, normalisation, utilities)
-│   ├── read_3d_root.py          # read events from ROOT files (local or cloud)
-│   ├── read_3d_hdf5.py          # ROOT → HDF5 conversion + streaming reads
-│   ├── repad_h5.py              # give HDF5 files a common choose_ntau (README_h5_data.md)
-│   ├── h5_inspect.py            # inspect an HDF5 file: formats, grid, freeze-out, stats
-│   ├── root_pytorch_loader.py   # IterableDataset for large ROOT files
-│   ├── fluid_datasets.py        # in-memory PyTorch Dataset classes
-│   ├── training_utils.py        # RunLog and shared training helpers
-│   ├── parse_training_log.py    # parse and plot training-loss logs
-│   ├── memory_utils.py          # memory profiling utilities
-│   ├── NormFn3d.py              # physics-motivated normalisation functions and inverses
-│   ├── NormFn.py                # older 3-channel normalizers (pre-NormFn3d, backward compat)
-│   ├── README_NormFn3d.md       # extended docs for the NormFn3d normalizer family
-│   ├── norm_utils.py            # stateful Normalizer wrapper (fit/transform/inverse/save/load)
-│   ├── gcs_utils.py             # GCS helpers: streaming storage_options + file download (opt-in)
-│   ├── skinnycontour.py         # skinny-contour CDF overlay utilities
-│   ├── cont.py                  # low-level contour mask helpers (backend for skinnycontour)
-│   ├── contour_v_plot.py        # velocity-channel contour plotting
-│   ├── plot_imshow.py           # imshow-based field snapshot plotting helpers
-│   └── model_eval.py            # ModelEval — full metric suite (nRMSE, fRMSE, MELR, WLR, …)
-│
-├── train/                       # training entry points and evaluation notebooks
-│   ├── test_train.py            # PyTorch training script (hardcoded params)
-│   ├── test_train.ipynb         # PyTorch training notebook
-│   ├── test_train_mlx.py        # MLX training script (hardcoded params, Mac)
-│   ├── test_train_mlx.ipynb     # MLX training notebook (Mac)
-│   ├── test_train_yaml.py       # PyTorch training script (YAML config)
-│   ├── test_train_mlx_yaml.py   # MLX training script (YAML config, Mac)
-│   ├── test_train_yaml_norm.py  # PyTorch training script (YAML config + normalisation)
-│   ├── test_train_mlx_yaml_norm.py # MLX training script (YAML config + normalisation, Mac)
-│   ├── config_test_train.yaml   # shared YAML config for all YAML-based scripts
-│   ├── test_train_hdf5.ipynb    # HDF5-backed PyTorch training notebook
-│   ├── test_mem_data_load.py    # memory profiling — ROOT loader
-│   ├── test_mem_data_load_hdf5.py # memory profiling — HDF5 loader
-│   ├── apply.py                 # marimo inference app
-│   ├── eval_model_test_torch.py # PyTorch eval — imshow field snapshots
-│   ├── eval_model_test_mlx.py   # MLX eval — imshow field snapshots
-│   ├── eval_model_test_cont_torch.py  # PyTorch eval — skinnycontour CDF contours
-│   ├── eval_model_test_cont_mlx.py    # MLX eval — skinnycontour CDF contours
-│   ├── eval_model_test_metric_torch.py # PyTorch eval — full ModelEval metric suite
-│   └── eval_model_test_metric_mlx.py   # MLX eval — full ModelEval metric suite
-│
-├── train_gcs/                   # GCS-backed training scripts (data stays in the bucket)
-│   ├── test_train_yaml_norm_gcs_stream.py     # PyTorch — stream directly from gs://
-│   ├── test_train_mlx_yaml_norm_gcs_stream.py # MLX — stream directly from gs://
-│   ├── test_train_yaml_norm_gcs_download.py   # PyTorch — download to local_data_dir first
-│   ├── test_train_mlx_yaml_norm_gcs_download.py # MLX — download to local_data_dir first
-│   ├── config_gcs_stream.yaml   # example config for streaming scripts
-│   └── config_gcs_download.yaml # example config for download scripts
-│
-└── train_generic/               # unified training script (backend + data source from YAML)
-    ├── train.py                 # single entry point for all six backend × data-source modes
-    └── config.yaml              # template config — set backend and data_source to switch modes
+python/
+  pyproject.toml            the distribution glacierfno: dependencies and extras (osdf, gcs, mlx, test)
+  glacierfno/               the package
+    data/                   build_source, EvolutionArray, FluidDataset, collate, loaders, split,
+                            event fingerprints
+    remote.py               OSDF / GCS data and uploads
+    norm_utils.py, NormFn3d.py, NormFn.py, envelope_basis.py    normalisation
+    LossFn.py, training_utils.py, rollout.py, eval.py, model_eval.py, memory_utils.py,
+    parse_training_log.py, downsample.py, repad_h5.py, h5_inspect.py, gcs_utils.py,
+    contour_v_plot.py, skinnycontour.py
+    fast_data/              MC-Glauber + Milne FV hydro and the CausalLiquefier port
+                            (vendored verbatim by glacier-contrib's FastHydro)
+  neuralop_mlx/             the MLX port
+external/
+  neuraloperator-4d-2.0.0/  the vendored PyTorch fork (MIT; its own pyproject.toml)
+cpp/
+  neuralop_mlx_cpp/         the C++/Metal inference library (experimental)
+workflow_torch/             train.py, resume.py, evaluate.py, their configs, check_overlap.py,
+                            eta_profile_precheck.py
+workflow_mlx/               the MLX model factory and its plan
+tools/
+  install/                  install.sh, install_full.sh, check_install.sh, check_install_full.sh
+  bench_reader.py           memory and speed of the data path
+  install_kernel.sh, install_marimo.sh, setup_nbstripout.sh
+tests/                      pytest suite
+docs/                       guides (README_*.md); notes/ plans and results; addition_drafts/
+data/                       local data (gitignored)
 ```
 
----
+The license is GPL-3.0-or-later ([LICENSE](LICENSE)); `external/neuraloperator-4d-2.0.0/` keeps
+its own MIT license.
 
 ## τ/η Positional Embedding — `FNOTauEta`
 
@@ -1061,7 +588,7 @@ weights.
 |---------|--------|
 | PyTorch | `from neuralop.models import FNOTauEta` |
 | MLX | `from neuralop_mlx.models import FNOTauEta` |
-| C++ / MLX | `#include "fno_tau_eta.h"` (see `neuralop_mlx_cpp/README.md`) |
+| C++ / MLX | `#include "fno_tau_eta.h"` (see `cpp/neuralop_mlx_cpp/README.md`) |
 
 ### PyTorch — training
 
@@ -1115,7 +642,7 @@ model.load_state_dict(ckpt["state_dict"])
 model.eval()
 ```
 
-`tau` and `eta` coordinate tensors are **not** stored in the model checkpoint — `_metadata` only holds the constructor kwargs (`tau_max`, `eta_max`).  The physical grid parameters (`tau_min`, `dtau`, `eta_min`, `deta`) are not persisted automatically; `NormFn3d` is stateless and takes them as arguments on every call.  You must track them yourself (e.g. in your training YAML or read them from the data dict returned by `read_3d_data()`).  Two options at inference time:
+`tau` and `eta` coordinate tensors are **not** stored in the model checkpoint — `_metadata` only holds the constructor kwargs (`tau_max`, `eta_max`).  The physical grid parameters (`tau_min`, `dtau`, `eta_min`, `deta`) are not persisted automatically; `NormFn3d` is stateless and takes them as arguments on every call.  You must track them yourself (e.g. in your training YAML or read them from the grid parameters `glacierfno.data.build_source` returns).  Two options at inference time:
 
 **Option A — pass `None` (uniform linspace fallback)**
 
@@ -1131,16 +658,17 @@ with torch.no_grad():
 ```python
 from neuralop.models.fno_tau_eta import make_tau_tensor, make_eta_tensor
 
-# grid params come from read_3d_data() or your training config
-data = read_3d_data("path/to/file.root")
-tau = make_tau_tensor(tau_min=data["tau_min"], dtau=data["dtau"], n_tau=x.shape[-1])
-eta = make_eta_tensor(eta_min=data["eta_min"], deta=data["deta"], n_eta=x.shape[-2])
+# grid params come from the data files (build_source) or your training config
+from glacierfno.data import build_source
+_, grid = build_source(["path/to/file.h5"])
+tau = make_tau_tensor(tau_min=grid["tau_min"], dtau=grid["dtau"], n_tau=x.shape[-1])
+eta = make_eta_tensor(eta_min=grid["eta_min"], deta=grid["deta"], n_eta=x.shape[-2])
 
 with torch.no_grad():
     pred = model(x, tau=tau, eta=eta)
 ```
 
-See `README_mlx.md` for the MLX equivalent and `neuralop_mlx_cpp/README.md` for
+See `docs/README_mlx.md` for the MLX equivalent and `cpp/neuralop_mlx_cpp/README.md` for
 C++ inference.
 
 ---
@@ -1187,7 +715,7 @@ as `FNOTauEta` (input concatenation + per-block bias refresh), giving the
 network explicit positional information along both axes.
 
 Full architecture details and parameter-mapping table from TFNO:
-see [`addition_drafts/CausalFNO4d/README_causal_4d.md`](addition_drafts/CausalFNO4d/README_causal_4d.md).
+see [`docs/addition_drafts/CausalFNO4d/README_causal_4d.md`](docs/addition_drafts/CausalFNO4d/README_causal_4d.md).
 
 ### Choosing parameters
 
@@ -1234,7 +762,7 @@ causal_fno4d:
 Then run the training script as usual:
 
 ```bash
-python train_torch.py --config config.yaml
+cd workflow_torch && python train.py --config config.yaml
 ```
 
 For `causal_fno4d_tau_eta` the script automatically reads `tau_min`, `dtau`,
@@ -1426,7 +954,7 @@ Because τ never enters the spectral domain, one weight set runs at any `T`
 
 > For the LOGLO trunk specifically — every setting, all four training
 > setups, the Tier 1 / Tier 2 sampling tiers and the rollout paths in one
-> place — see [`README_Iter_LogLo.md`](README_Iter_LogLo.md).
+> place — see [`README_Iter_LogLo.md`](docs/README_Iter_LogLo.md).
 
 **Read this before configuring `windowing:` or interpreting an eval number.** The
 `windowing:` mode is a *data* decision — the model architecture, parameter count

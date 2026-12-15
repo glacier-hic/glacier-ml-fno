@@ -1,1 +1,0 @@
---8<-- "README_train_generic.md"

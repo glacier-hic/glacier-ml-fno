@@ -1,0 +1,52 @@
+# ---------------------------------------------------------------------------
+# workflow_mlx/train.py config — the plain MLX training test.
+#
+#   python train.py --config config.yaml
+#
+# Default input: two files (10 events) of the GLACIER AuAu 0-10% hydro test
+# production on the OSDF, downloaded once into cache_dir, cropped so a run
+# takes a minute or two on an M-series Mac. Data keys as in
+# workflow_torch/config.yaml.
+# ---------------------------------------------------------------------------
+
+data_source: osdf          # local | osdf | gcs
+remote_mode: download      # download (once, into cache_dir) | stream
+input_dir: osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro
+input_files:
+  - AuAu_0_10_glacierfno_test_0001.h5
+  - AuAu_0_10_glacierfno_test_0002.h5
+cache_dir: ../data/cache   # remote downloads (gitignored)
+reader: pyglacier          # pyglacier (EvolutionArray), the only reader
+# h5_key: arr             # arr (default) | arr_bg | both: the evolution of a pair file
+nevents_in: -1             # -1 = all
+
+odir:      ./out
+model_dir: ./checkpoints
+
+# plain FNO, trajectory (frame 0 -> frames 1..T-1); other model_type or
+# windowing values are refused
+model_type: fno
+n_modes: [8, 8, 8, 8]
+hidden_channels: 16
+
+# crop: 64x64x32x112 -> 32x32x16x40
+xyslice:  [16, 48]
+etaslice: [8, 24]
+tauslice: [0, 40]
+
+normalization:
+  name: etau75_3d
+
+n_epochs: 3
+batch_size: 2
+test_batch_sizes: [2]
+train_ratio: 0.8
+lr: 0.001
+weight_decay: 0.0001
+eval_interval: 1
+seed: 0                    # model init + shuffle; null = a different run each time
+save_last: true
+
+loader:
+  num_workers: 2
+  prefetch_factor: 1

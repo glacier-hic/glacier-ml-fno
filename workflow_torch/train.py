@@ -2,28 +2,27 @@
 
 # ---------------------------------------------------------------------------
 # workflow_torch/train.py — unified PyTorch FNO training on the new data
-# pipeline (loc_libs/data).  One script, HDF5 *or* ROOT input, model selector.
+# pipeline (glacierfno.data): glacier's HDF5 files, local or remote, model selector.
 #
 # Usage:
 #   python train.py [--config config.yaml]
 #
-# Highlights vs the older train_torch/* scripts:
-#   * Input is read through loc_libs/data.build_source, which picks the right
-#     lazy ArraySource from the file extension (.root -> RootSource,
-#     .h5/.hdf5 -> MultiH5Array).  Switching between ROOT and HDF5 is just a
-#     change of input_files — no code path branching here.
+# Highlights:
+#   * Input is read lazily through glacierfno.data.build_source (EvolutionArray over
+#     the HDF5 files; h5_key picks arr / arr_bg / both of a pair file).
 #   * Datasets, train/val split, normalisation, first-tau windowing and the
 #     DataLoaders are all built by the single build_dataloaders() entry point
-#     (DATA_PIPELINE_PLAN.md §11): normalisation + windowing run in a batched
-#     collate, data-driven normalizers fit chunked on the train split, and
-#     downsample/locality are auto-applied from the YAML.
+#     (docs/notes/DATA_PIPELINE_PLAN.md §11): normalisation + windowing run in a
+#     batched collate, data-driven normalizers fit chunked on the train split,
+#     and downsample/locality are auto-applied from the YAML.
 #
 # Config keys that select the execution mode:
-#   data_source : local | gcs_download | gcs_stream
-#       gcs_stream is ROOT-only (uproot streams gs://; h5py needs local paths).
+#   data_source : local | osdf | gcs      (glacierfno/remote.py; gcs_download = gcs)
+#   remote_mode : download (default: once into cache_dir) | stream (h5py over HTTP)
+#   output_prefix : osdf:///<namespace>/... or gs://... to upload logs + checkpoints
 #   model_type  : fno | causal_fno4d | causal_fno4d_tau_eta | loglo_tau_eta
 #
-# See config.yaml (HDF5) and config_root.yaml (ROOT) for the full key list.
+# See config.yaml for the full key list.
 # ---------------------------------------------------------------------------
 
 import argparse
@@ -55,10 +54,8 @@ args = parser.parse_args()
 with open(args.config) as f:
     cfg = yaml.safe_load(f)
 
-data_source = cfg.get('data_source', 'local')   # local | gcs_download | gcs_stream
-if data_source not in ('local', 'gcs_download', 'gcs_stream'):
-    raise ValueError(
-        f"data_source must be 'local', 'gcs_download', or 'gcs_stream', got: {data_source!r}")
+data_source = cfg.get('data_source', 'local')     # local | osdf | gcs
+remote_mode = cfg.get('remote_mode', 'download')  # download | stream (remote sources)
 
 # ---------------------------------------------------------------------------
 # torch / neuralop imports
@@ -71,34 +68,28 @@ import warnings
 warnings.filterwarnings('ignore', category=UserWarning, module='torch')
 warnings.filterwarnings('ignore', category=UserWarning, module='neuralop')
 
-sys.path.insert(0, str(Path(__file__).parent.parent / 'loc_libs'))
 sys.path.insert(0, str(Path(__file__).parent))      # for the local _model helper
-from memory_utils import calculate_model_memory, reset_peak_memory, log_peak_memory
-from training_utils import (RunLog, patch_trainer_logging, patch_trainer_checkpoint,
+from glacierfno.memory_utils import calculate_model_memory, reset_peak_memory, log_peak_memory
+from glacierfno.training_utils import (RunLog, patch_trainer_logging, patch_trainer_checkpoint,
                             LastPositionLoss,
                             save_last_checkpoint)
-from parse_training_log import TrainingHistory
-from downsample import parse_downsample_cfg, downsampled_grid_params
-from data import build_source, build_dataloaders, validate_windowing, train_split
-from data.fingerprint import record_training_data
+from glacierfno.parse_training_log import TrainingHistory
+from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params
+from glacierfno.data import build_source, build_dataloaders, validate_windowing, train_split
+from glacierfno.data.loader import safe_num_workers
+from glacierfno.data.fingerprint import record_training_data
 from _model import build_model
 
-# ---------------------------------------------------------------------------
-# GCS imports
-# ---------------------------------------------------------------------------
-gcs_key_file      = cfg.get('gcs_key_file', None)
-gcs_output_prefix = cfg.get('gcs_output_prefix', None)
-gcs_show_progress = cfg.get('gcs_show_progress', None)
+from glacierfno.remote import parse_source, resolve_inputs, upload_dir
 
-if data_source == 'gcs_download':
-    from gcs_utils import download_gcs_files, upload_gcs_dir, check_gcs_dependencies
-    check_gcs_dependencies(require_storage=True)
-elif data_source == 'gcs_stream':
-    from gcs_utils import get_gcs_storage_options, upload_gcs_dir, check_gcs_dependencies
-    check_gcs_dependencies(require_storage=False)
-elif gcs_output_prefix:
-    from gcs_utils import upload_gcs_dir, check_gcs_dependencies
-    check_gcs_dependencies(require_storage=True)
+# ---------------------------------------------------------------------------
+# remote data and outputs (glacierfno/remote.py)
+# ---------------------------------------------------------------------------
+data_source, remote_mode = parse_source(data_source, remote_mode)
+gcs_key_file      = cfg.get('gcs_key_file', None)
+gcs_show_progress = cfg.get('gcs_show_progress', None)
+# upload logs + checkpoints at the end: osdf:///<namespace>/... or gs://...
+output_prefix     = cfg.get('output_prefix', cfg.get('gcs_output_prefix', None))
 
 # ---------------------------------------------------------------------------
 # config
@@ -115,14 +106,15 @@ nevents_in      = cfg.get('nevents_in', -1)
 start_event     = cfg.get('start_event', 0)
 h5_key          = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' | 'both' (pair files)
 unique_bg       = cfg.get('unique_bg', None)   # [HDF5] drop reused backgrounds; None = on for arr_bg
+reader          = cfg.get('reader', 'pyglacier') # pyglacier (EvolutionArray), the only reader
+ntau            = cfg.get('ntau', None)         # [pyglacier] tau length; None = the longest file's
 group_split     = cfg.get('group_split', True) # [HDF5] keep a shared background on one side of the cut
-choose_ntau     = cfg.get('choose_ntau', None)      # ROOT-only tau pad target
 # [HDF5] fingerprint every train/val event, warn about collisions repeated in the inputs
 # (e.g. two files made with the same seeds) and write model_dir/data_manifest.json, which
 # evaluate.py checks test events against: warn (default) | error (train/val leak) | off
 duplicate_check = cfg.get('duplicate_check', 'warn')
 
-local_data_dir  = cfg.get('local_data_dir', './data')
+cache_dir       = cfg.get('cache_dir', cfg.get('local_data_dir', './data'))  # remote downloads
 overwrite_cache = cfg.get('overwrite_cache', False)
 n_epochs        = cfg['n_epochs']
 batch_size      = cfg['batch_size']
@@ -158,8 +150,11 @@ validate_windowing(windowing, model_type,
 downsample_cfg  = cfg.get('downsample')
 loader_cfg      = cfg.get('loader', {}) or {}
 num_workers     = loader_cfg.get('num_workers', cfg.get('num_workers', 0))
+num_workers, _nw_note = safe_num_workers(
+    num_workers, remote_stream=(data_source != 'local' and remote_mode == 'stream'))
 prefetch_factor = loader_cfg.get('prefetch_factor', 2)
 locality_block  = loader_cfg.get('locality_block')
+pin_memory      = loader_cfg.get('pin_memory')     # None = on only for a discrete CUDA GPU
 
 # ---------------------------------------------------------------------------
 # output dirs + logging
@@ -182,52 +177,24 @@ if not Path(model_dir).exists():
 t0 = perf_counter()
 
 # ---------------------------------------------------------------------------
-# resolve input paths by data_source + classify file type
+# resolve input paths: local files, remote files fetched into cache_dir, or URIs
 # ---------------------------------------------------------------------------
-if not input_files:
-    raise ValueError("input_files is empty — set at least one file in the YAML config.")
-
-_is_h5 = all(str(f).lower().endswith(('.h5', '.hdf5')) for f in input_files)
-
-if data_source == 'gcs_stream' and _is_h5:
-    raise ValueError(
-        "data_source 'gcs_stream' is ROOT-only — h5py cannot read gs:// paths. "
-        "Use data_source 'gcs_download' for HDF5 inputs.")
-
-storage_options = None
-if data_source == 'local':
-    source_paths = [str(Path(input_dir) / f) for f in input_files]
-    for p in source_paths:
-        if not Path(p).exists():
-            raise FileNotFoundError(f"Input file not found: {p}")
-elif data_source == 'gcs_download':
-    log(f'Downloading {len(input_files)} file(s) from GCS ...')
-    _t_dl = perf_counter()
-    source_paths = download_gcs_files(
-        input_files, local_data_dir, gcs_key_file,
-        overwrite=overwrite_cache, show_progress=gcs_show_progress)
-    log(f'Download complete in {perf_counter() - _t_dl:.1f}s')
-    for _gs, _lp in zip(input_files, source_paths):
-        log(f'  {_gs}  →  {_lp}')
-else:  # gcs_stream (ROOT)
-    storage_options = get_gcs_storage_options(gcs_key_file)
-    source_paths = list(input_files)
+source_paths = resolve_inputs(input_files, data_source=data_source, input_dir=input_dir,
+                              remote_mode=remote_mode, cache_dir=cache_dir,
+                              overwrite=overwrite_cache, gcs_key_file=gcs_key_file, log=log)
 
 # ---------------------------------------------------------------------------
 # configuration summary
 # ---------------------------------------------------------------------------
 log(f'config:           {args.config}')
 log(f'backend:          torch')
-log(f'data_source:      {data_source}')
-log(f'input type:       {"HDF5" if _is_h5 else "ROOT"}')
+log(f'data_source:      {data_source}' + ('' if data_source == 'local' else f'  ({remote_mode})'))
+log(f'input_dir:        {input_dir}')
 log(f'input_files:      {input_files}')
-if data_source == 'local':
-    log(f'input_dir:        {input_dir}')
-elif data_source == 'gcs_download':
-    log(f'gcs_key_file:     {gcs_key_file}')
-    log(f'local_data_dir:   {local_data_dir}')
+if data_source != 'local' and remote_mode == 'download':
+    log(f'cache_dir:        {cache_dir}')
     log(f'overwrite_cache:  {overwrite_cache}')
-elif data_source == 'gcs_stream':
+if data_source == 'gcs':
     log(f'gcs_key_file:     {gcs_key_file}')
 log(f'lazy:             {lazy}')
 log(f'nevents_in:       {nevents_in}')
@@ -246,6 +213,8 @@ log(f'AdamW lr:         {lr}')
 log(f'AdamW weight_decay: {weight_decay}')
 log(f'test_batch_sizes: {test_batch_sizes}')
 log(f'num_workers:      {num_workers}')
+if _nw_note:
+    log(_nw_note)
 log(f'eval_interval:    {eval_interval}')
 log(f'model_dir:        {model_dir}')
 log(f'normalization:    {norm_cfg}')
@@ -255,29 +224,27 @@ if model_type.startswith('causal'):
     log(f'causal_fno4d cfg: {causal_cfg}')
 if model_type == 'loglo_tau_eta':
     log(f'loglo_tau_eta cfg: {loglo_cfg}')
-if gcs_output_prefix:
-    log(f'gcs_output_prefix: {gcs_output_prefix}')
+if output_prefix:
+    log(f'output_prefix:    {output_prefix}')
 
 # ---------------------------------------------------------------------------
-# build the lazy source (ROOT or HDF5) via the unified factory
+# build the lazy source via the unified factory
 # ---------------------------------------------------------------------------
 log(f'\nBuilding source from {len(source_paths)} file(s)  lazy={lazy} ...')
 source, grid_params = build_source(
-    source_paths, storage_options=storage_options, lazy=lazy,
-    start_event=start_event, nevents=nevents_in, choose_ntau=choose_ntau,
-    verbose=True, h5_key=h5_key, unique_bg=unique_bg)
+    source_paths, lazy=lazy, start_event=start_event, nevents=nevents_in,
+    verbose=True, h5_key=h5_key, unique_bg=unique_bg, reader=reader, ntau=ntau)
 log(f'source:      {type(source).__name__}  shape={tuple(source.shape)}')
 log(f'grid_params: {grid_params}')
 
-# nevents_in caps events (for ROOT it is applied here; for HDF5 build_source
-# already limited the window — min() is a no-op in that case).
+# build_source already limited the window to nevents_in; min() is a safeguard.
 n_total = len(source) if nevents_in is None or nevents_in <= 0 else min(nevents_in, len(source))
 n_train = train_split(source, n_total, train_ratio, group_split=group_split, log=log,
                       h5=dict(paths=source_paths, start_event=start_event, nevents=nevents_in,
                               h5_key=h5_key, unique_bg=unique_bg))
 log(f'total events used: {n_total}  →  train={n_train}  val={n_total - n_train}')
 
-# which collisions this run trains and validates on (loc_libs/data/fingerprint.py)
+# which collisions this run trains and validates on (glacierfno/data/fingerprint.py)
 record_training_data(model_dir, source_paths, n_total=n_total,
                      n_train=n_train, start_event=start_event,
                      nevents=nevents_in, h5_key=h5_key, unique_bg=unique_bg,
@@ -309,7 +276,7 @@ train_loader, test_loaders, normalizer = build_dataloaders(
     backend='torch', batch_size=batch_size, test_batch_sizes=test_batch_sizes,
     num_workers=num_workers, prefetch_factor=prefetch_factor,
     downsample_cfg=downsample_cfg, locality_block=locality_block,
-    norm_chunk_size=norm_chunk_size, windowing=windowing, n_train=n_train)
+    norm_chunk_size=norm_chunk_size, windowing=windowing, n_train=n_train, pin_memory=pin_memory)
 
 # Presets resolve to one parameterized window; log what was actually built.
 win = train_loader.collate_fn.win
@@ -406,13 +373,11 @@ del train_loader
 test_loaders.clear()
 gc.collect()
 
-_title_parts = [f'FNO Training ({model_type}, {"HDF5" if _is_h5 else "ROOT"})']
+_title_parts = [f'FNO Training ({model_type})']
 if lazy:
     _title_parts.append('lazy')
-if data_source == 'gcs_download':
-    _title_parts.append('GCS download')
-elif data_source == 'gcs_stream':
-    _title_parts.append('GCS stream')
+if data_source != 'local':
+    _title_parts.append(f'{data_source} {remote_mode}')
 _title = _title_parts[0] + (f' ({", ".join(_title_parts[1:])})' if len(_title_parts) > 1 else '')
 
 history.save(f'{odir}/metrics.json')
@@ -422,10 +387,10 @@ log(f'curves    → {odir}/training_curves.svg')
 log(f'total time: {perf_counter() - t0:.1f}s')
 
 # ---------------------------------------------------------------------------
-# upload outputs to GCS (optional)
+# upload outputs (optional): OSDF or GCS
 # ---------------------------------------------------------------------------
-if gcs_output_prefix:
-    log(f'Uploading outputs to GCS: {gcs_output_prefix}')
+if output_prefix:
+    log(f'Uploading outputs to {output_prefix}')
     if log._f:
         log._f.flush()
     for _fname in ['optimizer.pt', 'scheduler.pt', 'regularizer.pt']:
@@ -433,6 +398,8 @@ if gcs_output_prefix:
         if _p.exists():
             _p.unlink()
             log(f'Removed {_fname} from {model_dir} before upload (redundant: resume state is in last_model.pt)')
-    upload_gcs_dir(odir, f'{gcs_output_prefix}/logs', gcs_key_file, show_progress=gcs_show_progress)
-    upload_gcs_dir(model_dir, f'{gcs_output_prefix}/checkpoints', gcs_key_file, show_progress=gcs_show_progress)
-    log(f'GCS upload complete → {gcs_output_prefix}')
+    upload_dir(odir, f'{output_prefix}/logs', gcs_key_file=gcs_key_file,
+               show_progress=gcs_show_progress, log=log)
+    upload_dir(model_dir, f'{output_prefix}/checkpoints', gcs_key_file=gcs_key_file,
+               show_progress=gcs_show_progress, log=log)
+    log(f'Upload complete → {output_prefix}')
