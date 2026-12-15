@@ -54,22 +54,24 @@ _CACHE_VERSION = 1
 
 # ---------------------------------------------------------------------------------- rows
 def h5_view(paths, *, start_event=0, nevents=-1, h5_key="arr", unique_bg=None):
-    """The MultiH5Array that ``build_source`` exposes for these arguments."""
-    from ..read_3d_hdf5 import MultiH5Array
+    """The EvolutionArray that ``build_source`` exposes for these arguments (its rows,
+    groups and provenance; no evolution data is read)."""
+    import warnings
+    from .evolution_array import EvolutionArray
 
     paths = [str(paths)] if isinstance(paths, (str, os.PathLike)) else [str(p) for p in paths]
-    full = MultiH5Array(paths, key=h5_key, unique_bg=unique_bg)
-    total = len(full)
     start = int(start_event or 0)
-    stop = total if nevents is None or int(nevents) <= 0 else min(start + int(nevents), total)
-    return MultiH5Array(paths, start, stop, key=h5_key, unique_bg=unique_bg)
+    stop = None if nevents is None or int(nevents) <= 0 else start + int(nevents)
+    with warnings.catch_warnings():         # chunk layout: a read-speed note, not for rows
+        warnings.filterwarnings("ignore", message=".*more than one tau frame per chunk")
+        return EvolutionArray(paths, start, stop, key=h5_key, unique_bg=unique_bg)
 
 
 def h5_rows(paths, *, start_event=0, nevents=-1, h5_key="arr", unique_bg=None):
     """``[(path, file-local event)]``, one per row that ``build_source`` exposes for these
-    arguments (same ``start_event`` / ``nevents`` / ``unique_bg`` rules as
-    read_3d_data_hdf5), in row order; ``(path, event, key)`` when ``h5_key`` names
-    several evolutions ('both').  Reads metadata only."""
+    arguments (same ``start_event`` / ``nevents`` / ``unique_bg`` rules), in row order;
+    ``(path, event, key)`` when ``h5_key`` names several evolutions ('both').  Reads
+    metadata only."""
     view = h5_view(paths, start_event=start_event, nevents=nevents, h5_key=h5_key,
                     unique_bg=unique_bg)
     return view.source_rows() if len(view.keys) > 1 else view.source_events()

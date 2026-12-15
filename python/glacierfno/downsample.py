@@ -1,7 +1,7 @@
 '''
 Spatial (and temporal) downsampling for FNO4d fluid-simulation data.
 
-Data layout — identical to read_3d_data() / read_3d_data_hdf5():
+Data layout — as the training reader (data.evolution_array.EvolutionArray) returns it:
 
     arr.shape = (nevents, nFeatures, nx, ny, neta, ntau)
                     |         |       \\__\\____\\__ spatial axes  (block-reduced here)
@@ -59,14 +59,12 @@ A. Make a new (padded/cropped) downsampled HDF5 file — offline, once:
 
 B. Downsample on the fly in the DataLoader — no new file written:
 
-       from glacierfno.read_3d_hdf5 import read_3d_data_hdf5
-       from glacierfno.data import FluidDataset
+       from glacierfno.data import FluidDataset, build_source
        from glacierfno.downsample import DownsampledArrayView, downsampled_grid_params
 
-       dat  = read_3d_data_hdf5('data/dAu_25ev_mb.h5', lazy=True)
-       view = DownsampledArrayView(dat['arr'], spatial_factors=2, tau_stride=2)
+       src, grid = build_source('data/dAu_25ev_mb.h5')      # lazy EvolutionArray
+       view = DownsampledArrayView(src, spatial_factors=2, tau_stride=2)
        # rebuild the Normalizer at the new resolution (deta/eta_min/dtau change):
-       grid = {k: dat[k] for k in ('tau_min','dtau','eta_min','deta') if k in dat}
        new_grid = downsampled_grid_params(grid, spatial_factors=2, tau_stride=2)
        ds = FluidDataset(view, indices=train_idx)   # normalised per batch by make_collate
 
@@ -523,12 +521,12 @@ class DownsampledArrayView:
     '''Lazy, drop-in array view that downsamples on read.
 
     Wraps any base object exposing len(), .shape, .dtype and __getitem__
-    returning numpy arrays (an ndarray, a read_3d_hdf5.MultiH5Array, ...).  Each
+    returning numpy arrays (an ndarray, an EvolutionArray, ...).  Each
     int / slice access reads exactly the requested events from the base and
     returns them downsampled, so it plugs straight into data.FluidDataset without
     materialising a second copy of the dataset:
 
-        view = DownsampledArrayView(dat['arr'], spatial_factors=2, tau_stride=2)
+        view = DownsampledArrayView(src, spatial_factors=2, tau_stride=2)
         ds   = FluidDataset(view, indices=idx, xyslice=...)
 
     base[int]  -> a single downsampled 5-D event   (nFeatures, nx', ny', neta', ntau')
@@ -596,14 +594,17 @@ class DownsampledArrayView:
 # offline file writer:  h5  ->  padded/cropped downsampled h5
 # ---------------------------------------------------------------------------
 def _load_source(paths, nevents, verbose):
-    '''Load source metadata + an indexable `arr` from .h5 path(s).
+    '''The lazy EvolutionArray over .h5 path(s) (the first `nevents` rows, -1 = all).
 
-    Returns the `dat` dict from read_3d_data_hdf5 (lazy MultiH5Array).  All
-    paths must share one grid.
+    All paths must share one grid; the root attributes of the first file are its
+    `.attrs`, the per-row freeze-out vectors its `.freezeout()`.
     '''
-    arg = paths[0] if len(paths) == 1 else paths
-    from .read_3d_hdf5 import read_3d_data_hdf5
-    return read_3d_data_hdf5(arg, nevents=nevents, lazy=True, verbose=verbose)
+    from .data.evolution_array import EvolutionArray
+    stop = None if nevents is None or nevents < 0 else int(nevents)
+    ea = EvolutionArray(paths, 0, stop)
+    if verbose:
+        print(f"{ea!r}; files' tau lengths {sorted(set(ea.file_ntau))}")
+    return ea
 
 
 def write_downsampled_h5(src, dst, spatial_factors=2, tau_stride=1, reduce='mean',
@@ -613,10 +614,10 @@ def write_downsampled_h5(src, dst, spatial_factors=2, tau_stride=1, reduce='mean
                          keep_bits=None, force=False, verbose=False):
     '''Read h5 source(s), spatially/temporally downsample, write a new h5.
 
-    The output mirrors the read_3d_data_hdf5 layout: a chunked,
-    compressed `arr` dataset plus ntau_freezeout / tau_freezeout and grid
-    parameters as attributes — so the result is a drop-in for read_3d_data_hdf5,
-    MultiH5Array, FluidDataset, etc., just at the coarser resolution.
+    The output has the evolution-file layout: a chunked, compressed `arr` dataset
+    plus ntau_freezeout / tau_freezeout and grid parameters as attributes — so the
+    result is a drop-in for build_source, EvolutionArray, FluidDataset, etc., just at
+    the coarser resolution.
 
     Parameters
     ----------
@@ -644,8 +645,7 @@ def write_downsampled_h5(src, dst, spatial_factors=2, tau_stride=1, reduce='mean
         import h5py
     except ImportError:
         raise ImportError("h5py is required: pip install h5py")
-    from .read_3d_hdf5 import h5_compression
-    h5c = h5_compression()
+    from .fast_data import h5_compression as h5c
     arr_kw, arr_label = h5c.h5_filter_kwargs(compression, keep_bits)
 
     paths = [str(src)] if isinstance(src, (str, os.PathLike)) else [str(p) for p in src]
@@ -658,14 +658,14 @@ def write_downsampled_h5(src, dst, spatial_factors=2, tau_stride=1, reduce='mean
               boundary=boundary, pad_mode=pad_mode, side=side)
 
     # ---- load source ------------------------------------------------------
-    dat  = _load_source(paths, nevents, verbose)
-    base = dat['arr']
-    n    = len(base)
+    base  = _load_source(paths, nevents, verbose)
+    attrs = base.attrs
+    n     = len(base)
     if n == 0:
         raise ValueError("no events loaded from source")
 
     # ---- grid params: original -> downsampled -----------------------------
-    grid     = {k: dat[k] for k in _SCALAR_KEYS if k in dat}
+    grid     = {k: attrs[k] for k in _SCALAR_KEYS if k in attrs}
     new_grid = downsampled_grid_params(grid, spatial_factors=spatial_factors,
                                        spatial_target=spatial_target,
                                        tau_stride=tau_stride, tau_interp=tau_interp,
@@ -690,15 +690,16 @@ def write_downsampled_h5(src, dst, spatial_factors=2, tau_stride=1, reduce='mean
              if 'dtau' in grid and tau_stride != 1 else ""))
     print(f"  spatial grid: ({grid.get('nx')},{grid.get('ny')},{grid.get('neta')})"
           f" -> ({new_grid.get('nx')},{new_grid.get('ny')},{new_grid.get('neta')})")
-    print(f"  ntau: {grid.get('choose_ntau', base.shape[-1])} -> {ntau_new}")
+    print(f"  ntau: {attrs.get('choose_ntau', base.shape[-1])} -> {ntau_new}")
     print(f"  output arr shape {final_shape}  chunk {chunk_shape}"
           f"  (~{np.prod(chunk_shape) * 4 / 1024**2:.1f} MiB/chunk)")
 
     # ---- per-event metadata ----------------------------------------------
-    ntau_fo = np.asarray(dat['ntau_freezeout'])[:n].astype(np.int64)
+    ntau_fo, tau_fo = base.freezeout()
+    ntau_fo = np.asarray(ntau_fo)[:n].astype(np.int64)
     if tau_stride != 1:                                 # active steps -> floor((fo-1)/stride)+1
         ntau_fo = np.maximum(np.floor((ntau_fo - 1) / tau_stride).astype(np.int64) + 1, 0)
-    tau_fo = np.asarray(dat['tau_freezeout'])[:n]       # physical freeze-out time: unchanged
+    tau_fo = np.asarray(tau_fo)[:n]                     # physical freeze-out time: unchanged
 
     # ---- write ------------------------------------------------------------
     out_dir = os.path.dirname(os.path.abspath(dst))

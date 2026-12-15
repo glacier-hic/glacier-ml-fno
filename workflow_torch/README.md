@@ -18,7 +18,7 @@ all of that with two shared entry points:
 
 | Concern | Old | Here |
 |---|---|---|
-| Input source | per-type branches | `data.build_source(paths)` — `EvolutionArray` (`reader: pyglacier`) or `MultiH5Array` (`reader: legacy`) |
+| Input source | per-type branches | `data.build_source(paths)` — `EvolutionArray` (`reader: pyglacier`) |
 | Split + norm + window + loaders | inline per script | `data.build_dataloaders(...)` (normalisation + windowing in a batched collate) |
 | Inference (eval) | per-event Python loop | `glacierfno.eval.run_inference` — batched, reuses the *training* collate |
 | Model construction | duplicated 3× | `_model.build_model(...)` shared by train/resume/eval |
@@ -76,12 +76,13 @@ For a remote source `remote_mode: download` (default) copies each file once into
 `output_prefix` (`osdf:///<namespace>/...` via glacier's `js_osdf.py`, or
 `gs://...`) uploads `odir` (logs) and `model_dir` (checkpoints) after the run.
 
-`build_source` reads the files with `reader: pyglacier` (default; `EvolutionArray`
-in [`glacierfno/data/evolution_array.py`](../python/glacierfno/data/evolution_array.py):
-reads only the slices, fills each batch in place, takes files of different τ
-length padded with zero frames up to `ntau:`) or `reader: legacy`
-(`MultiH5Array`). Old files with a whole event per HDF5 chunk can be rewritten
-once with `python -m pyglacier.rechunk_h5 FILES -o DIR`.
+`build_source` reads the files with `EvolutionArray` (`reader: pyglacier`, the
+default; [`glacierfno/data/evolution_array.py`](../python/glacierfno/data/evolution_array.py)):
+it reads only the slices, fills each batch in place, takes files of different τ
+length padded with zero frames up to `ntau:`. The legacy reader (`reader: legacy`,
+`MultiH5Array`) was retired; it is in the tag `fno4d-final`, and kept in
+`tests/_reference_reader.py` as the test oracle. Old files with a whole event per HDF5
+chunk can be rewritten once with `python -m pyglacier.rechunk_h5 FILES -o DIR`.
 
 ## Config keys
 
@@ -89,7 +90,7 @@ once with `python -m pyglacier.rechunk_h5 FILES -o DIR`.
 
 * **`data_source`** — `local` | `osdf` | `gcs`; with **`remote_mode`**
   (`download` | `stream`), `cache_dir`, `output_prefix` (see above).
-* **`reader`** — `pyglacier` (default) | `legacy`; `ntau` for `pyglacier`.
+* **`reader`** — `pyglacier` (default, the only reader); `ntau` sets the τ length.
 * **`model_type`** — `fno` | `causal_fno4d` | `causal_fno4d_tau_eta` |
   `loglo_tau_eta` (causal variants take extra kwargs under `causal_fno4d:`,
   the LOGLO trunk under `loglo_tau_eta:`).

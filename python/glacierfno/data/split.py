@@ -11,7 +11,7 @@ background:
 Such rows are identical until the first droplet deposits.  If the cut falls inside a
 group, the val loss is partly measured on a background the model was trained on.
 :func:`train_split` moves the cut to the nearest position no group spans
-(``group_split: true``, the default), using ``MultiH5Array.row_groups()``.  For HDF5
+(``group_split: true``, the default), using ``EvolutionArray.row_groups()``.  For HDF5
 read with ``lazy: false`` the source is a plain ndarray without it; pass the ``h5=``
 arguments the source was built with and the groups are read from the files (metadata
 only), so the cut is the same as with ``lazy: true``.  ROOT input, and files that share

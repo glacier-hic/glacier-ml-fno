@@ -8,6 +8,7 @@ copying call gives, and float64 data must compute as before.
 """
 
 import os
+import sys
 
 import numpy as np
 import pytest
@@ -81,7 +82,8 @@ def test_round_trip(name):
 @pytest.mark.skipif(not os.path.exists(_H5), reason="sample .h5 not present")
 @pytest.mark.parametrize("name", NAMES)
 def test_real_events_within_ulps(name):
-    from glacierfno.read_3d_hdf5 import MultiH5Array
+    sys.path.insert(0, os.path.dirname(__file__))
+    from _reference_reader import MultiH5Array          # the legacy reader, as a plain reader
     x = MultiH5Array([_H5], global_start=0, global_stop=3)[0:3]
     n = _normalizer(name, x)
     _close32(n.transform(x), n.transform(x.astype(np.float64)))

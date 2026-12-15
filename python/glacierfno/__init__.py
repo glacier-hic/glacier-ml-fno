@@ -6,8 +6,8 @@ Install with ``pip install -e python`` from the repository root (extras: ``[osdf
 Modules
 -------
 data              -- the unified pipeline: build_source, FluidDataset, collate, loaders,
-                     train/val split, event fingerprints
-read_3d_hdf5      -- read glacier / FNO4d evolution HDF5 files lazily (MultiH5Array)
+                     train/val split, event fingerprints; data.evolution_array reads
+                     glacier / FNO4d evolution HDF5 files lazily (EvolutionArray)
 remote            -- training data and outputs on the OSDF (osdf://, default) or Google
                      Cloud Storage (gs://): download into a cache or stream
 gcs_utils         -- Google Cloud Storage upload/download helpers used by remote

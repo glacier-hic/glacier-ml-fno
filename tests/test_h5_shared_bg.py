@@ -4,9 +4,11 @@ on both legs (``h5_key: both``), and the train/val cut that keeps a background w
 js-contrib 66bc85e: under hydro reuse PairH5Writer stores each background once in
 ``arr_bg_store`` (row of its first event), ``arr_bg_rows`` maps every event to its row,
 and ``arr_bg`` is a virtual dataset over the store.  The synthetic files below are built
-the same way, with the vendored ``repad_h5.write_row_view``.
+the same way, with the vendored ``repad_h5.write_row_view``.  They are read with
+EvolutionArray / build_source (formerly with the legacy reader, MultiH5Array, now the oracle in
+tests/_reference_reader.py, against which test_evolution_array.py checks these files).
 
-Needs only h5py and numpy; no data files.
+Needs h5py, numpy and pyglacier; no data files.
 """
 
 import os
@@ -19,11 +21,18 @@ import pytest
 _HERE = os.path.dirname(__file__)
 
 h5py = pytest.importorskip("h5py")
+pytest.importorskip("pyglacier.evolution_layout")
 
-from glacierfno.read_3d_hdf5 import (BOTH_KEYS, MultiH5Array, read_3d_data_hdf5,  # noqa: E402
-                          resolve_keys, resolve_unique_bg, unique_bg_indices)
+from pyglacier.evolution_layout import (BOTH_KEYS, resolve_keys,                  # noqa: E402
+                                        resolve_unique_bg, unique_bg_indices)
+from glacierfno.data.evolution_array import EvolutionArray                       # noqa: E402
+from glacierfno.data.sources import build_source                                 # noqa: E402
 from glacierfno.repad_h5 import repad_to, write_row_view                         # noqa: E402
 from glacierfno.data.split import clean_cuts, snap_cut, train_split              # noqa: E402
+
+# the row view (and the "full" helper layout) is not one tau frame per chunk: EvolutionArray's
+# read-speed note is not under test here
+pytestmark = pytest.mark.filterwarnings("ignore:.*more than one tau frame per chunk")
 
 DIMS = (4, 3, 3, 2)                 # (nFeatures, nx, ny, neta)
 
@@ -72,6 +81,12 @@ def _write_pair(path, n, *, reuse=1, ntau=5, layout="shared", bg_id=True, tag=0)
     return first
 
 
+def _load(paths, **kw):
+    """EvolutionArray(paths, **kw).load(), with the files closed again on return (the
+    array keeps its files open; a later writer, e.g. repad_to, needs them closed)."""
+    return EvolutionArray([str(p) for p in paths], **kw).load()
+
+
 def _vals(a):
     """The constant value of each row's second frame (the first is the shared IC)."""
     return [float(e[0, 0, 0, 0, 1]) for e in np.asarray(a)]
@@ -83,10 +98,10 @@ def test_shared_view_reads_like_full_layout(tmp_path):
     _write_pair(a, 6, reuse=3, layout="shared")
     _write_pair(b, 6, reuse=3, layout="full")
     for ubg in (False, True):
-        sa = MultiH5Array([str(a)], key="arr_bg", unique_bg=ubg).load()
-        sb = MultiH5Array([str(b)], key="arr_bg", unique_bg=ubg).load()
+        sa = EvolutionArray([str(a)], key="arr_bg", unique_bg=ubg).load()
+        sb = EvolutionArray([str(b)], key="arr_bg", unique_bg=ubg).load()
         np.testing.assert_array_equal(sa, sb)
-    assert _vals(MultiH5Array([str(a)], key="arr_bg")) == [-1, -1, -1, -4, -4, -4]
+    assert _vals(EvolutionArray([str(a)], key="arr_bg")) == [-1, -1, -1, -4, -4, -4]
 
 
 def test_unique_bg_falls_back_to_arr_bg_rows(tmp_path):
@@ -94,17 +109,19 @@ def test_unique_bg_falls_back_to_arr_bg_rows(tmp_path):
     _write_pair(p, 6, reuse=2, bg_id=False)
     with h5py.File(p, "r") as f:
         np.testing.assert_array_equal(unique_bg_indices(f, 6), [0, 2, 4])
-    d = read_3d_data_hdf5(str(p), key="arr_bg", lazy=False)
-    assert d["n_dropped_bg"] == 3 and _vals(d["arr"]) == [-1, -3, -5]
+    ea = EvolutionArray([str(p)], key="arr_bg", unique_bg=None)
+    assert ea.n_dropped_bg == 3 and _vals(ea) == [-1, -3, -5]
+    src, _ = build_source([str(p)], h5_key="arr_bg", lazy=False)
+    assert _vals(src) == [-1, -3, -5]
 
 
 def test_store_is_refused_and_not_listed(tmp_path):
     p = tmp_path / "a.h5"
     _write_pair(p, 4, reuse=2)
     with pytest.raises(ValueError, match="store behind the row view 'arr_bg'"):
-        read_3d_data_hdf5(str(p), key="arr_bg_store")
+        EvolutionArray([str(p)], key="arr_bg_store")
     with pytest.raises(KeyError) as e:
-        read_3d_data_hdf5(str(p), key="arr_jet")
+        build_source([str(p)], h5_key="arr_jet")
     assert "arr_bg'" in str(e.value) and "arr_bg_store" not in str(e.value)
 
 
@@ -115,26 +132,28 @@ def test_stale_view_is_refused(tmp_path):
         f["arr_bg_store"].resize(7, axis=5)
         f["arr"].resize(7, axis=5)
     with pytest.raises(ValueError, match="does not match its store"):
-        MultiH5Array([str(p)], key="arr_bg")
+        EvolutionArray([str(p)], key="arr_bg")
 
 
 def test_repad_grows_store_and_rebuilds_view(tmp_path):
     a, b = tmp_path / "a.h5", tmp_path / "b.h5"
     _write_pair(a, 4, reuse=2, ntau=5)
     _write_pair(b, 4, reuse=4, ntau=8, tag=1)
-    with pytest.raises(ValueError, match="repad_h5"):
-        MultiH5Array([str(a), str(b)], key="arr_bg")
-    before = MultiH5Array([str(a)], key="arr_bg").load()
+    # EvolutionArray reads files of different tau length padded with zero frames ...
+    padded = _load([a, b], key="arr_bg")
+    assert padded.shape[-1] == 8
+    before = _load([a], key="arr_bg")
     target, changed = repad_to([str(a), str(b)], verbose=False)
     assert target == 8 and changed == [str(a)]
     with h5py.File(a, "r") as f:
         assert f.attrs["choose_ntau"] == 8 and f["arr_bg"].is_virtual
         assert f["arr_bg"].shape == f["arr_bg_store"].shape == f["arr"].shape
-    m = MultiH5Array([str(a), str(b)], key="arr_bg")
+    m = EvolutionArray([str(a), str(b)], key="arr_bg")
     after = m[0:4]
     np.testing.assert_array_equal(after[..., :5], before)
     assert not after[..., 5:].any()
     assert _vals(m) == [-1, -1, -3, -3] + [-1001] * 4
+    np.testing.assert_array_equal(m.load(), padded)    # ... just as after repadding
     # repadding again is a no-op
     assert repad_to([str(a), str(b)], verbose=False) == (8, [])
 
@@ -160,23 +179,25 @@ def test_both_interleaves_legs_per_event(tmp_path, lazy):
     a, b = tmp_path / "a.h5", tmp_path / "b.h5"
     _write_pair(a, 4, reuse=2)                    # backgrounds owned by 0, 2
     _write_pair(b, 2, reuse=1, tag=1, layout="full", bg_id=False)
-    d = read_3d_data_hdf5([str(a), str(b)], key="both", lazy=lazy)
+    src, _ = build_source([str(a), str(b)], h5_key="both", lazy=lazy)
     # a: bg0 jet0 jet1 bg2 jet2 jet3 | b: bg0 jet0 bg1 jet1
-    assert _vals(d["arr"]) == [-1, 1, 2, -3, 3, 4, -1001, 1001, -1002, 1002]
-    assert list(d["row_keys"]) == ["arr_bg", "arr", "arr", "arr_bg", "arr", "arr",
-                                   "arr_bg", "arr", "arr_bg", "arr"]
-    assert d["h5_key"] == "arr_bg+arr" and d["h5_keys"] == BOTH_KEYS
-    assert d["unique_bg"] == {"arr_bg": True, "arr": False}
-    assert d["n_dropped_bg"] == {"arr_bg": 2, "arr": 0}
+    assert _vals(src) == [-1, 1, 2, -3, 3, 4, -1001, 1001, -1002, 1002]
+    ea = EvolutionArray([str(a), str(b)], key="both", unique_bg=None)
+    assert [k for _, _, k in ea.source_rows()] == ["arr_bg", "arr", "arr", "arr_bg", "arr",
+                                                    "arr", "arr_bg", "arr", "arr_bg", "arr"]
+    assert ea.key == "arr_bg+arr" and ea.keys == BOTH_KEYS
+    assert ea.unique_bg == {"arr_bg": True, "arr": False}
+    assert ea.n_dropped_bg == {"arr_bg": 2, "arr": 0}
     # each row's own freeze-out: bg legs ntau-2 = 3, jet legs 4
-    np.testing.assert_array_equal(d["ntau_freezeout"], [3, 4, 4, 3, 4, 4, 3, 4, 3, 4])
-    assert d["ntau_freezeout"].dtype == np.int32
+    ntau = ea.freezeout()[0]
+    np.testing.assert_array_equal(ntau, [3, 4, 4, 3, 4, 4, 3, 4, 3, 4])
+    assert ntau.dtype == np.int32
 
 
 def test_both_windows_and_rows(tmp_path):
     p = tmp_path / "a.h5"
     _write_pair(p, 4, reuse=2)
-    m = MultiH5Array([str(p)], key="both", unique_bg=None)
+    m = EvolutionArray([str(p)], key="both", unique_bg=None)
     assert len(m) == 6 and m.shape == (6,) + DIMS + (5,)
     assert [(e, k) for _, e, k in m.source_rows()] == [
         (0, "arr_bg"), (0, "arr"), (1, "arr"), (2, "arr_bg"), (2, "arr"), (3, "arr")]
@@ -186,11 +207,11 @@ def test_both_windows_and_rows(tmp_path):
     for i in range(len(m)):
         np.testing.assert_array_equal(m[i], full[i])
     np.testing.assert_array_equal(m[1:5], full[1:5])
-    w = MultiH5Array([str(p)], 2, 5, key="both", unique_bg=None)
+    w = EvolutionArray([str(p)], 2, 5, key="both", unique_bg=None)
     np.testing.assert_array_equal(w.load(), full[2:5])
     np.testing.assert_array_equal(pickle.loads(pickle.dumps(m)).load(), full)
     # one jet per background: both legs of the owning events only
-    u = MultiH5Array([str(p)], key="both", unique_bg=True)
+    u = EvolutionArray([str(p)], key="both", unique_bg=True)
     assert _vals(u) == [-1, 1, -3, 3]
 
 
@@ -210,11 +231,11 @@ def test_row_groups(tmp_path):
     a, b = tmp_path / "a.h5", tmp_path / "b.h5"
     _write_pair(a, 4, reuse=2)
     _write_pair(b, 2, tag=1, layout="full", bg_id=False)
-    assert list(MultiH5Array([str(a), str(b)], key="both", unique_bg=None).row_groups()) == \
+    assert list(EvolutionArray([str(a), str(b)], key="both", unique_bg=None).row_groups()) == \
         [0, 0, 0, 1, 1, 1, 2, 2, 3, 3]
-    assert list(MultiH5Array([str(a), str(b)], key="arr").row_groups()) == \
+    assert list(EvolutionArray([str(a), str(b)], key="arr").row_groups()) == \
         [0, 0, 1, 1, 2, 3]
-    assert list(MultiH5Array([str(a)], key="arr_bg", unique_bg=True).row_groups()) == [0, 1]
+    assert list(EvolutionArray([str(a)], key="arr_bg", unique_bg=True).row_groups()) == [0, 1]
 
 
 def test_clean_cuts_and_snap():
@@ -234,7 +255,7 @@ def test_train_split_keeps_backgrounds_whole(tmp_path):
 
     p = tmp_path / "a.h5"
     _write_pair(p, 10, reuse=5)
-    src = MultiH5Array([str(p)], key="arr")               # groups 0 x5, 1 x5
+    src = EvolutionArray([str(p)], key="arr")               # groups 0 x5, 1 x5
     msgs = []
     assert train_split(src, 10, 0.8, log=msgs.append) == 5
     assert "cut moved 8 -> 5" in msgs[0]
@@ -242,7 +263,7 @@ def test_train_split_keeps_backgrounds_whole(tmp_path):
     assert train_split(DownsampledArrayView(src, spatial_factors=1), 10, 0.8,
                        log=msgs.append) == 5
     assert train_split(np.zeros((10, 1)), 10, 0.8) == 8   # no groups: as before
-    both = MultiH5Array([str(p)], key="both", unique_bg=None)   # 2 x (1 bg + 5 jets)
+    both = EvolutionArray([str(p)], key="both", unique_bg=None)   # 2 x (1 bg + 5 jets)
     assert len(both) == 12 and train_split(both, 12, 0.7, log=msgs.append) == 6
 
 
@@ -251,7 +272,7 @@ def test_build_dataloaders_takes_n_train(tmp_path):
 
     p = tmp_path / "a.h5"
     _write_pair(p, 10, reuse=5)
-    src = MultiH5Array([str(p)], key="arr")
+    src = EvolutionArray([str(p)], key="arr")
     tr, te, _ = build_dataloaders(
         src, n_total=10, train_ratio=0.8, xyslice=slice(None), etaslice=slice(None),
         tauslice=slice(None), norm_cfg={"name": "none"}, grid_params=dict(
@@ -304,17 +325,17 @@ def test_check_overlap_counts_shared_backgrounds_apart(tmp_path, monkeypatch, ca
 def test_train_split_eager_source_reads_groups_from_files(tmp_path):
     p = tmp_path / "a.h5"
     _write_pair(p, 10, reuse=5)
-    d = read_3d_data_hdf5(str(p), key="both", lazy=False)          # a plain ndarray
-    assert isinstance(d["arr"], np.ndarray) and len(d["arr"]) == 12
-    assert train_split(d["arr"], 12, 0.7) == 8                       # no groups: unmoved
+    arr, _ = build_source([str(p)], h5_key="both", lazy=False)    # a plain ndarray
+    assert isinstance(arr, np.ndarray) and len(arr) == 12
+    assert train_split(arr, 12, 0.7) == 8                            # no groups: unmoved
     h5 = dict(paths=[str(p)], start_event=0, nevents=-1, h5_key="both", unique_bg=None)
-    assert train_split(d["arr"], 12, 0.7, h5=h5, log=lambda m: None) == 6
-    lazy = MultiH5Array([str(p)], key="both", unique_bg=None)
+    assert train_split(arr, 12, 0.7, h5=h5, log=lambda m: None) == 6
+    lazy = EvolutionArray([str(p)], key="both", unique_bg=None)
     assert train_split(lazy, 12, 0.7, h5=h5, log=lambda m: None) == 6   # same cut
     # a window: rows 2.. of the file, as build_source(start_event=2) exposes them
-    d2 = read_3d_data_hdf5(str(p), key="arr", start_event=2, lazy=False)
+    arr2, _ = build_source([str(p)], h5_key="arr", start_event=2, lazy=False)
     h5w = dict(paths=[str(p)], start_event=2, nevents=-1, h5_key="arr")
-    assert train_split(d2["arr"], 8, 0.5, h5=h5w, log=lambda m: None) == 3
+    assert train_split(arr2, 8, 0.5, h5=h5w, log=lambda m: None) == 3
     with pytest.raises(ValueError, match="row groups"):
         train_split(np.zeros((20, 1)), 20, 0.5, h5=h5w)
     # ROOT paths: nothing to read, cut as before

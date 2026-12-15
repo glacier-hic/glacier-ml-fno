@@ -48,10 +48,11 @@ resolve relative to the working directory.
 ## Input data
 
 The input is glacier's evolution HDF5 files (ROOT input was removed; tag
-`fno4d-final`). `glacierfno.data.build_source` reads them with `reader: pyglacier`
-(default; `EvolutionArray`, which reads only the slices, fills each batch in place and
-takes files of different τ length, padded with zero frames up to `ntau:`) or
-`reader: legacy` (`MultiH5Array`, via `read_3d_data_hdf5`). Old files with a whole
+`fno4d-final`). `glacierfno.data.build_source` reads them with `EvolutionArray`
+(`reader: pyglacier`, the default), which reads only the slices, fills each batch in place
+and takes files of different τ length, padded with zero frames up to `ntau:`. The legacy
+reader (`reader: legacy`, `MultiH5Array`) was retired; it is in the tag `fno4d-final`, and
+kept in `tests/_reference_reader.py` as the test oracle. Old files with a whole
 event per HDF5 chunk can be rewritten once with
 `python -m pyglacier.rechunk_h5 FILES -o DIR`. The files are on disk
 (`data_source: local`), on the OSDF (`osdf`) or on Google Cloud Storage (`gcs`); see
@@ -76,12 +77,13 @@ spatial and time edges before training.
 
 ### Memory diagnostics during loading
 
-`read_3d_data_hdf5` prints `[Memory tracemalloc]` lines only when `verbose=True`
-(default `False`):
+`build_source(..., verbose=True)` (as the training scripts call it) prints the source and
+the files' τ lengths; `memory_utils.MemoryPrinter` prints the resident memory wherever you
+call it:
 
 ```python
-from glacierfno.read_3d_hdf5 import read_3d_data_hdf5
-arr_data = read_3d_data_hdf5(f'{input_dir}/{f}', nevents=nevents_in, verbose=True)
+from glacierfno.data import build_source
+src, grid = build_source(paths, nevents=nevents_in, verbose=True)
 ```
 
 ---
@@ -98,7 +100,7 @@ file passed via `--config`), which documents every key inline.
 | `data_source` | `osdf` (unset: `local`) | `local` \| `osdf` \| `gcs` (the former `gcs_download` = `gcs`); `remote_mode` `download` \| `stream`, `cache_dir`, `output_prefix` — see [README_train_gcs.md](README_train_gcs.md) |
 | `input_dir` | `osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro` | directory containing the HDF5 files, or a remote URI such as `osdf:///fno4hic/RHIC/AuAu_dijet_viz` |
 | `input_files` | the two test files `AuAu_0_10_glacierfno_test_000{1,2}.h5` | list of HDF5 files to load |
-| `reader` | `pyglacier` | `pyglacier` (`EvolutionArray`) \| `legacy` (`MultiH5Array`); `ntau` sets the τ length for `pyglacier` |
+| `reader` | `pyglacier` | `pyglacier` (`EvolutionArray`), the only reader; `ntau` sets the τ length |
 | `nevents_in` | `-1` | events to load; `-1` = all |
 | `n_epochs` | `1` | number of training epochs |
 | `batch_size` | `1` | events per mini-batch |
@@ -539,7 +541,7 @@ Written by the MLX `Trainer` with the `glacierfno.training_utils` helpers:
 | module | symbol | purpose |
 |--------|--------|---------|
 | `remote` | `resolve_inputs`, `upload_dir` | local / OSDF / GCS inputs; upload of logs and checkpoints |
-| `data` | `build_source` | lazy HDF5 source (`EvolutionArray` or `MultiH5Array`) |
+| `data` | `build_source` | lazy HDF5 source (`EvolutionArray`) |
 | `data` | `build_dataloaders` | split, normaliser fit, `FluidDataset` + collate, DataLoaders |
 | `memory_utils` | `calculate_model_memory` | parameter count and MB footprint |
 | `memory_utils` | `MemoryPrinter` | callable RSS printer for ad-hoc profiling |

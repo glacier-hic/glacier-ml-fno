@@ -3,10 +3,11 @@ glacierfno/data/evolution_array.py -- EvolutionArray: the lazy reader of glacier
 evolution files for training.
 
 One view over the evolutions of one or more HDF5 files (pair files, hydro-only files,
-the FNO4d data files, local or ``osdf://`` / ``gs://``), with the rows ``MultiH5Array``
-exposes -- files in the given order; for ``key="both"`` the legs of each event together
-(bg, jet, bg, jet, ...); events left out by ``unique_bg`` -- so splits and the event
-fingerprints are the same. What a file looks like comes from ``pyglacier.evolution_layout``,
+the FNO4d data files, local or ``osdf://`` / ``gs://``), with the rows of the retired
+legacy reader (``MultiH5Array``, kept as the test oracle in tests/_reference_reader.py) --
+files in the given order; for ``key="both"`` the legs of each event together (bg, jet,
+bg, jet, ...); events left out by ``unique_bg`` -- so splits and the event fingerprints
+are unchanged. What a file looks like comes from ``pyglacier.evolution_layout``,
 which glacier keeps next to its writers. What is new is how it reads:
 
     ea = EvolutionArray(paths, key="arr_bg")
@@ -69,7 +70,7 @@ class EvolutionArray:
     Parameters
     ----------
     paths        : list of paths or URIs, read as one dataset in this order
-    global_start, global_stop : the window of rows exposed (as MultiH5Array's)
+    global_start, global_stop : the window of rows exposed, [start, stop)
     key          : ``"arr"`` (default), ``"arr_bg"``, ``"both"`` or a list of evolutions
     unique_bg    : keep only events that own their background: bool, None (on for
                    arr_bg) or {key: bool}
@@ -335,7 +336,7 @@ class EvolutionArray:
         return self._paths[fi], ev, self.keys[kid]
 
     def source_rows(self):
-        """[(path, file-local event, key)] of every exposed row (as MultiH5Array's)."""
+        """[(path, file-local event, key)] of every exposed row."""
         return [self.row(i) for i in range(self._length)]
 
     def source_events(self):
@@ -379,8 +380,8 @@ class EvolutionArray:
         return np.concatenate(ntau), np.concatenate(tau)
 
     def row_groups(self):
-        """(rows,) int64: rows with the same value share a background (as MultiH5Array's:
-        (file, diag/bg_id) where the file records sharing, else (file, event))."""
+        """(rows,) int64: rows with the same value share a background: (file, diag/bg_id)
+        where the file records sharing, else (file, event)."""
         out, labels = [], {}
         for fi, ev, _kid in self._per_file_rows():
             f = self._open(fi)

@@ -9,8 +9,8 @@ forwards there, so the files' format logic lives in one place.
     python -m glacierfno.repad_h5 run*/*.h5 --dry-run
     python -m pyglacier.repad_h5 ...                           # the same
 
-``reader: pyglacier`` (EvolutionArray) reads files of different tau length without repadding;
-``reader: legacy`` (MultiH5Array) needs one length.
+The training reader (EvolutionArray) reads files of different tau length without repadding;
+repadding is for tools that need one length (and rebuilds stale shared-background views).
 """
 
 from pyglacier.fno_h5_writer import refresh_row_views, repad_to, write_row_view

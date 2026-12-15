@@ -79,8 +79,8 @@ def worker_init_fn(_worker_id):
 class BlockBatchSampler(Sampler):
     """Shuffle contiguous blocks, then emit contiguous batch-size ranges.
 
-    Each yielded batch maps to a single ``MultiH5Array._read_global`` slice (or
-    aligned ROOT TBaskets) instead of scattered single-event reads, trading
+    Each yielded batch maps to a contiguous run of rows (one ``EvolutionArray`` slice)
+    instead of scattered single-event reads, trading
     looser shuffling for sequential I/O.
 
     Partitions ``[0, n)`` into contiguous blocks of ``block`` events, shuffles

@@ -51,7 +51,7 @@ Closed-form cross-checks built into --selftest:
   * pi^mu_mu = 0 and u_mu pi^{mu nu} = 0 on the Milne grid (machine prec.);
   * |pibar(rho -> -inf)| -> sqrt(1/c)  (paper Sec. III asymptotics);
   * analytic Jacobians vs. finite differences;
-  * HDF5 round-trip against the schema of read_3d_hdf5.read_3d_data_hdf5.
+  * HDF5 round-trip through the training reader (glacierfno's EvolutionArray).
 
 Output schema (identical to the project's training files)
 ----------------------------------------------------------
@@ -334,7 +334,7 @@ def sample_params(rng, n,
 
 
 # ----------------------------------------------------------------------------
-# 4. Writers (schema-compatible with read_3d_hdf5.py / read_3d_root.py)
+# 4. Writers (the FNO4d evolution schema, as glacierfno's EvolutionArray reads it)
 # ----------------------------------------------------------------------------
 
 def write_hdf5(path, events, grid, channels, units, param_list):
@@ -488,8 +488,8 @@ def selftest(verbose=True, tmpdir=None):
     pb = abs(float(pibar_fn(-28.0)))
     check('|pibar(rho -> -inf)| vs sqrt(1/c)', abs(pb - np.sqrt(1 / 5.0)), 5e-2)
 
-    # (e) HDF5 schema round-trip against read_3d_hdf5.read_3d_data_hdf5
-    import os, tempfile
+    # (e) HDF5 schema round-trip through the training reader (EvolutionArray)
+    import os, tempfile, warnings
     grid = dict(DEFAULT_GRID, nx=16, ny=16, neta=4, ntau=10)
     params = sample_params(rng, 2)
     events = [make_event(p, grid, DEFAULT_CHANNELS) for p in params]
@@ -498,13 +498,14 @@ def selftest(verbose=True, tmpdir=None):
     h5path = os.path.join(tmpdir, '_gubser_selftest.h5')
     write_hdf5(h5path, events, grid, DEFAULT_CHANNELS, 'fm', params)
     try:
-        # loc_libs is this file's grandparent; the reader lives there.
-        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        from read_3d_hdf5 import read_3d_data_hdf5
-        dat = read_3d_data_hdf5(h5path)
+        # glacierfno's reader (needs pyglacier); vendored copies fall back to h5py below
+        from glacierfno.data.evolution_array import EvolutionArray
+        with warnings.catch_warnings():             # chunk layout: a read-speed note
+            warnings.simplefilter('ignore', RuntimeWarning)
+            arr = EvolutionArray([h5path])
         check('reader round-trip max |arr diff|',
-              float(np.max(np.abs(dat['arr'][0] - events[0][0]))), 1e-12)
-        assert dat['arr'].shape == (2, 4, 16, 16, 4, 10)
+              float(np.max(np.abs(arr[0] - events[0][0]))), 1e-12)
+        assert arr.shape == (2, 4, 16, 16, 4, 10)
     except ImportError:
         print("  [SKIP] project reader not importable here; raw h5py check instead")
         import h5py

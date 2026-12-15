@@ -8,7 +8,7 @@
 #   python train.py [--config config.yaml]
 #
 # Highlights:
-#   * Input is read lazily through glacierfno.data.build_source (MultiH5Array over
+#   * Input is read lazily through glacierfno.data.build_source (EvolutionArray over
 #     the HDF5 files; h5_key picks arr / arr_bg / both of a pair file).
 #   * Datasets, train/val split, normalisation, first-tau windowing and the
 #     DataLoaders are all built by the single build_dataloaders() entry point
@@ -106,7 +106,7 @@ nevents_in      = cfg.get('nevents_in', -1)
 start_event     = cfg.get('start_event', 0)
 h5_key          = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' | 'both' (pair files)
 unique_bg       = cfg.get('unique_bg', None)   # [HDF5] drop reused backgrounds; None = on for arr_bg
-reader          = cfg.get('reader', 'pyglacier') # pyglacier (EvolutionArray) | legacy (MultiH5Array)
+reader          = cfg.get('reader', 'pyglacier') # pyglacier (EvolutionArray), the only reader
 ntau            = cfg.get('ntau', None)         # [pyglacier] tau length; None = the longest file's
 group_split     = cfg.get('group_split', True) # [HDF5] keep a shared background on one side of the cut
 # [HDF5] fingerprint every train/val event, warn about collisions repeated in the inputs

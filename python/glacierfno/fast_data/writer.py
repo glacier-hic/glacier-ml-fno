@@ -9,20 +9,21 @@
     tau_freezeout   (nevents,) float32
 
 with root attributes `nFeatures, nx, ny, neta, x_min, y_min, eta_min, dx, dy, deta, tau_min,
-tau_min_MUSIC, dtau` (loc_libs/read_3d_hdf5.py `_SCALAR_KEYS`) plus `choose_ntau` and `nevents`.
+tau_min_MUSIC, dtau` (pyglacier.evolution_layout.GRID_KEYS) plus `choose_ntau` and `nevents`.
 
 Three details are load-bearing and were checked against data/dAu_25ev_mb.h5:
 
 * The four channels are (energy_density, vx, vy, vz) with CARTESIAN LAB three-velocities.
-* `attrs['nevents']` must equal `arr.shape[0]`: read_3d_data_hdf5 trusts the attribute while
-  MultiH5Array trusts the shape, and they must agree.
+* `attrs['nevents']` must equal `arr.shape[0]`: EvolutionArray trusts the shape while older
+  FNO4d readers (and h5_inspect's check) go by the attribute, and they must agree.
 * Channel 0 must be exactly zero after freeze-out.  loc_libs/data/dataset.py:live_tau_lengths
   derives each event's lifetime from `abs(ev[0]).max(axis=(0,1,2)) > 0`, not from
   `ntau_freezeout`, so a non-zero tail makes every window look alive.  Measured on the real data:
   `ntau_freezeout == (non-zero frames) + 1` and `tau_freezeout == tau_min + (ntau_freezeout-1)*dtau`.
 
-Anything extra written into the root attributes is returned for free by `read_3d_data_hdf5`
-(which returns `dict(hf.attrs)`), which is how fast_data provenance travels to the training side.
+Anything extra written into the root attributes is returned for free by `EvolutionArray.attrs`
+(`dict(hf.attrs)` of the first file), which is how fast_data provenance travels to the training
+side.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ __all__ = ["FnoH5Writer", "write_fno_h5", "FORMAT", "FORMAT_VERSION", "SCALAR_KE
 FORMAT = "fast_data/hydro_evolution"
 FORMAT_VERSION = 1
 
-#: mirrors loc_libs/read_3d_hdf5.py `_SCALAR_KEYS`
+#: the grid attributes, as pyglacier.evolution_layout.GRID_KEYS (FNO4d's `_SCALAR_KEYS`)
 SCALAR_KEYS = ("nFeatures", "nx", "ny", "neta", "x_min", "y_min", "eta_min",
                "dx", "dy", "deta", "tau_min", "tau_min_MUSIC", "dtau")
 

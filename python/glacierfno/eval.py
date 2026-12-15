@@ -50,7 +50,7 @@ def run_inference(model, backend: str, device, data_test, normalizer,
         Target device for the torch path; ignored for MLX.
     data_test  : ArraySource | np.ndarray
         Test events ``(N, C, nx, ny, neta, full_T)``.  Any object the
-        ``FluidDataset`` accepts (ndarray, MultiH5Array, DownsampledArrayView, …).
+        ``FluidDataset`` accepts (ndarray, EvolutionArray, DownsampledArrayView, …).
     normalizer : Normalizer | None
         Applied per batch by the collate; ``None`` (or a ``name == 'none'``
         normalizer) is a no-op and inference runs on raw data.

@@ -1,4 +1,5 @@
-"""EvolutionArray against MultiH5Array: the same rows, arrays, freeze-out vectors, groups and
+"""EvolutionArray against MultiH5Array (the retired legacy reader, kept as the oracle in
+tests/_reference_reader.py): the same rows, arrays, freeze-out vectors, groups and
 fingerprints; plus what is new -- selections, reads into a buffer, live lengths from the
 metadata, the file LRU, fork and pickling.
 """
@@ -18,7 +19,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from test_h5_shared_bg import _write_pair                       # noqa: E402
 
 from glacierfno.data.evolution_array import EvolutionArray      # noqa: E402
-from glacierfno.read_3d_hdf5 import MultiH5Array                # noqa: E402
+from _reference_reader import MultiH5Array                      # noqa: E402
 
 # the pair-file helper writes whole-event chunks; the warning is checked on the dAu files
 pytestmark = pytest.mark.filterwarnings("ignore:.*more than one tau frame per chunk")

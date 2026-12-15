@@ -589,11 +589,11 @@ mx.eval(pred)
 ```python
 from neuralop_mlx.models.fno_tau_eta import make_tau_tensor, make_eta_tensor
 
-# grid params come from read_3d_data_hdf5() or your training config
-from glacierfno.read_3d_hdf5 import read_3d_data_hdf5
-data = read_3d_data_hdf5("path/to/file.h5")
-tau = make_tau_tensor(tau_min=data["tau_min"], dtau=data["dtau"], n_tau=x.shape[-1])
-eta = make_eta_tensor(eta_min=data["eta_min"], deta=data["deta"], n_eta=x.shape[-2])
+# grid params come from build_source() or your training config
+from glacierfno.data import build_source
+_, grid = build_source("path/to/file.h5")
+tau = make_tau_tensor(tau_min=grid["tau_min"], dtau=grid["dtau"], n_tau=x.shape[-1])
+eta = make_eta_tensor(eta_min=grid["eta_min"], deta=grid["deta"], n_eta=x.shape[-2])
 
 pred = model(x, tau=tau, eta=eta)
 mx.eval(pred)

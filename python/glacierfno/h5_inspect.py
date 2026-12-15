@@ -447,7 +447,7 @@ def summary(f: h5py.File, max_events: int, out=sys.stdout):
         p(s)
         if lead is not None and n_attr is not None and int(n_attr) != lead.shape[0]:
             warnings.append(f"attrs['nevents'] = {n_attr} but {lead.name} has {lead.shape[0]} events "
-                            "(read_3d_data_hdf5 trusts the attribute)")
+                            "(FNO4d's older readers trust the attribute)")
         if complete is not None and not bool(complete):
             warnings.append("complete = False: the writer did not finish (crash or still running)")
 

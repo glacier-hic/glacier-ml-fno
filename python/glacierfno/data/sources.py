@@ -1,6 +1,6 @@
 """ArraySource protocol and the source factory of the unified data pipeline.
 
-This module formalises the contract that ``MultiH5Array``,
+This module formalises the contract that ``EvolutionArray``,
 ``DownsampledArrayView`` and a plain ``np.ndarray`` already satisfy, and builds
 the source for a list of HDF5 files (:func:`build_source`).  See
 ``docs/notes/DATA_PIPELINE_PLAN.md`` §4.  The ROOT and Zarr readers were removed
@@ -23,8 +23,7 @@ from typing import Protocol, runtime_checkable
 
 import numpy as np
 
-# Re-export the existing lazy sources so callers have a single import location.
-from ..read_3d_hdf5 import MultiH5Array          # noqa: F401
+# Re-export the lazy sources so callers have a single import location.
 from ..downsample import DownsampledArrayView    # noqa: F401
 
 
@@ -52,39 +51,40 @@ class ArraySource(Protocol):
 _H5_EXTS = ('.h5', '.hdf5')
 
 
-READERS = ('legacy', 'pyglacier')
+READERS = ('pyglacier',)
 
 
 def build_source(paths, *, lazy=True, start_event=0, nevents=-1, verbose=False,
                  h5_key='arr', unique_bg=None, reader='pyglacier', ntau=None):
     """Build the :class:`ArraySource` for one or more HDF5 files.
 
-    ``reader``: ``'legacy'`` (:class:`MultiH5Array`, via ``read_3d_data_hdf5``) or
-    ``'pyglacier'`` (:class:`~glacierfno.data.evolution_array.EvolutionArray`, on
-    ``pyglacier.evolution_layout``): the same rows; the latter reads selections as one
-    HDF5 hyperslab, fills batches in place, takes files of different tau length (padded
-    with zero frames up to ``ntau``, default the longest) and knows each row's live frames
-    without reading data.
+    The source is an :class:`~glacierfno.data.evolution_array.EvolutionArray` (on
+    ``pyglacier.evolution_layout``): it reads selections as one HDF5 hyperslab, fills
+    batches in place, takes files of different tau length (padded with zero frames up to
+    ``ntau``, default the longest) and knows each row's live frames without reading data.
+    ``reader`` stays for configs that name it; ``'pyglacier'`` is the only reader (the
+    legacy ``MultiH5Array`` reader was retired: it is in the ``fno4d-final`` tag).
 
     Parameters
     ----------
     paths       : str | list[str]
-        Local ``.h5`` / ``.hdf5`` path(s), read as one logical dataset.
+        Local ``.h5`` / ``.hdf5`` path(s) or remote URIs, read as one logical dataset.
     lazy        : bool
-        On-demand per-event reads (:class:`MultiH5Array`, True) or load all
-        into a dense ``np.ndarray`` (False).
+        On-demand per-event reads (the EvolutionArray, True) or load all into a dense
+        ``np.ndarray`` (False).
     start_event : int
-        First global event index across the concatenated files.
+        First global row index across the concatenated files.
     nevents     : int
-        Cap on events read (-1 = all).
+        Cap on rows read (-1 = all).
     verbose     : bool
-        Forwarded to ``read_3d_data_hdf5``.
+        Print the source and the files' tau lengths.
     h5_key      : str
-        Evolution dataset to read (``read_3d_data_hdf5(key=)``): ``'arr'``,
-        ``'arr_bg'`` for the background leg of a pair file, or ``'both'``.
+        Evolution dataset to read: ``'arr'``, ``'arr_bg'`` for the background leg of a
+        pair file, or ``'both'`` (the two legs, interleaved event by event).
     unique_bg   : bool | None
-        Drop reused backgrounds (``read_3d_data_hdf5(unique_bg=)``);
-        None = on for ``'arr_bg'``.
+        Drop reused backgrounds; None = on for ``'arr_bg'``.
+    ntau        : int | None
+        The tau length of the source (default: the longest file's).
 
     Returns
     -------
@@ -104,27 +104,20 @@ def build_source(paths, *, lazy=True, start_event=0, nevents=-1, verbose=False,
                 f"Not an HDF5 file: {p!r} (expected {' or '.join(_H5_EXTS)}). ROOT input "
                 "was removed; convert with the fno4d-final tag's read_3d_hdf5.")
 
+    if reader == 'legacy':
+        raise ValueError(
+            "reader: legacy (MultiH5Array) was retired; it is in the fno4d-final tag. "
+            "Drop the reader setting to use the default, 'pyglacier' (EvolutionArray).")
     if reader not in READERS:
         raise ValueError(f"reader must be one of {READERS}, got {reader!r}")
-    if reader == 'pyglacier':
-        from .evolution_array import EvolutionArray
-        stop = None if nevents is None or nevents < 0 else start_event + nevents
-        ea = EvolutionArray(paths, start_event, stop, key=h5_key, unique_bg=unique_bg,
-                            ntau=ntau)
-        if verbose:
-            print(f"{ea!r}; files' tau lengths {sorted(set(ea.file_ntau))}")
-        g = ea.grid
-        grid_params = {k: g[k] for k in
-                       ('tau_min', 'dtau', 'eta_min', 'deta', 'x_min', 'dx', 'y_min', 'dy')
-                       if k in g}
-        return (ea if lazy else ea.load()), grid_params
 
-    from ..read_3d_hdf5 import read_3d_data_hdf5
-    h5_arg = paths if len(paths) > 1 else paths[0]
-    dat = read_3d_data_hdf5(h5_arg, nevents=nevents, start_event=start_event,
-                            lazy=lazy, verbose=verbose, key=h5_key,
-                            unique_bg=unique_bg)
-    grid_params = {k: dat[k] for k in
+    from .evolution_array import EvolutionArray
+    stop = None if nevents is None or nevents < 0 else start_event + nevents
+    ea = EvolutionArray(paths, start_event, stop, key=h5_key, unique_bg=unique_bg, ntau=ntau)
+    if verbose:
+        print(f"{ea!r}; files' tau lengths {sorted(set(ea.file_ntau))}")
+    g = ea.grid
+    grid_params = {k: g[k] for k in
                    ('tau_min', 'dtau', 'eta_min', 'deta', 'x_min', 'dx', 'y_min', 'dy')
-                   if k in dat}
-    return dat['arr'], grid_params
+                   if k in g}
+    return (ea if lazy else ea.load()), grid_params

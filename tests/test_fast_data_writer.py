@@ -9,10 +9,15 @@ import pytest
 
 h5py = pytest.importorskip("h5py")
 
+pytest.importorskip("pyglacier.evolution_layout")
+
 from glacierfno.data.dataset import live_tau_lengths                 # noqa: E402
+from glacierfno.data.evolution_array import EvolutionArray           # noqa: E402
 from glacierfno.data.sources import build_source                     # noqa: E402
 from glacierfno.fast_data import writer                              # noqa: E402
-from glacierfno.read_3d_hdf5 import MultiH5Array, read_3d_data_hdf5  # noqa: E402
+
+# FnoH5Writer stores one event per chunk; EvolutionArray's read-speed note is not under test
+pytestmark = pytest.mark.filterwarnings("ignore:.*more than one tau frame per chunk")
 
 NX = NY = 8
 NZ, NT, NEV = 4, 6, 2
@@ -38,20 +43,21 @@ def _write(path, nev=NEV, **kw):
 
 def test_w1_the_file_loads_through_every_canonical_reader(tmp_path):
     p = _write(tmp_path / "a.h5")
-    d = read_3d_data_hdf5([p])
-    assert d["arr"].shape == (NEV, 4, NX, NY, NZ, NT)
-    assert d["arr"].dtype == np.float32
+    a = EvolutionArray([p])
+    assert a.shape == (NEV, 4, NX, NY, NZ, NT)
+    assert a.dtype == np.float32
     for k in writer.SCALAR_KEYS:
-        assert k in d, f"missing required attribute {k}"
-    assert d["choose_ntau"] == NT and d["nevents"] == NEV
-    a = MultiH5Array([p])
+        assert k in a.attrs, f"missing required attribute {k}"
+    assert a.attrs["choose_ntau"] == NT and a.attrs["nevents"] == NEV
     assert len(a) == NEV and a[0].shape == (4, NX, NY, NZ, NT)
-    assert len(build_source([p])) == NEV
+    src, grid = build_source([p])
+    assert len(src) == NEV and grid["dtau"] == pytest.approx(0.1)
+    assert build_source([p], lazy=False)[0].shape == (NEV, 4, NX, NY, NZ, NT)
 
 
 def test_w2_nevents_attribute_matches_the_dataset_shape(tmp_path):
-    """read_3d_data_hdf5 trusts the attribute, MultiH5Array trusts the shape; a mismatch
-    silently corrupts the per-event metadata slicing."""
+    """EvolutionArray trusts the shape, older FNO4d readers (and h5_inspect's check) the
+    attribute; a mismatch silently corrupts the per-event metadata slicing."""
     p = _write(tmp_path / "b.h5")
     with h5py.File(p) as f:
         assert int(f.attrs["nevents"]) == f["arr"].shape[0]
@@ -62,29 +68,30 @@ def test_w2_nevents_attribute_matches_the_dataset_shape(tmp_path):
 
 def test_w3_live_tau_lengths_agrees_with_ntau_freezeout(tmp_path):
     p = _write(tmp_path / "c.h5")
-    d = read_3d_data_hdf5([p])
-    lt = live_tau_lengths(MultiH5Array([p]))
-    assert list(lt) == [n - 1 for n in d["ntau_freezeout"]]
+    a = EvolutionArray([p])
+    lt = live_tau_lengths(a)
+    assert list(lt) == [n - 1 for n in a.freezeout()[0]]
+    assert list(a.live_lengths()) == list(lt)     # from the metadata, as from the data
 
 
 def test_w4_tau_freezeout_follows_the_measured_relation(tmp_path):
     p = _write(tmp_path / "d.h5")
-    d = read_3d_data_hdf5([p])
-    assert np.allclose(d["tau_freezeout"],
-                       d["tau_min"] + (d["ntau_freezeout"] - 1) * d["dtau"], atol=1e-5)
+    a = EvolutionArray([p])
+    ntau_fo, tau_fo = a.freezeout()
+    assert np.allclose(tau_fo, a.attrs["tau_min"] + (ntau_fo - 1) * a.attrs["dtau"], atol=1e-5)
 
 
 def test_w5_two_files_concatenate(tmp_path):
-    """The multi-file consistency check is on (nFeatures, nx, ny, neta, choose_ntau)."""
+    """The multi-file consistency check is on (nFeatures, nx, ny, neta); tau may differ."""
     p1, p2 = _write(tmp_path / "e1.h5"), _write(tmp_path / "e2.h5")
-    a = MultiH5Array([p1, p2])
-    assert len(a) == 2 * NEV
+    a = EvolutionArray([p1, p2])
+    assert len(a) == 2 * NEV and a.file_ntau == [NT, NT]
 
 
 def test_w6_extra_attributes_survive_the_round_trip(tmp_path):
     p = _write(tmp_path / "f.h5", extra_attrs={"generator": "fast_data", "answer": 42})
-    d = read_3d_data_hdf5([p])
-    assert d["generator"] == "fast_data" and int(d["answer"]) == 42
+    attrs = EvolutionArray([p]).attrs
+    assert attrs["generator"] == "fast_data" and int(attrs["answer"]) == 42
 
 
 def test_w7_source_group_layout(tmp_path):

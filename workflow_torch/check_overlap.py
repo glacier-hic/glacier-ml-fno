@@ -30,14 +30,13 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from glacierfno.data.fingerprint import (h5_rows, row_keys, duplicates, overlap, format_rows,  # noqa: E402
-                              read_manifest, manifest_keys)
-from glacierfno.read_3d_hdf5 import MultiH5Array                                                # noqa: E402
+from glacierfno.data.fingerprint import (h5_rows, h5_view, row_keys, duplicates, overlap,  # noqa: E402
+                                         format_rows, read_manifest, manifest_keys)
 
 
 def _entries(paths, h5_key, unique_bg, groups=None):
     '''Fingerprints of the rows of `paths`; with a list `groups`, appends every row's
-    background group (MultiH5Array.row_groups, unique over the files) to it.'''
+    background group (EvolutionArray.row_groups, unique over the files) to it.'''
     for p in paths:
         if not os.path.exists(p):
             sys.exit(f"check_overlap.py: {p}: not found")
@@ -45,7 +44,7 @@ def _entries(paths, h5_key, unique_bg, groups=None):
     for p in paths:                        # per file: files may differ in shape
         rows += h5_rows([p], h5_key=h5_key, unique_bg=unique_bg)
         if groups is not None:
-            g = MultiH5Array([p], key=h5_key, unique_bg=unique_bg).row_groups()
+            g = h5_view([p], h5_key=h5_key, unique_bg=unique_bg).row_groups()
             off = max(groups) + 1 if groups else 0
             groups.extend(int(x) + off for x in g)
     return row_keys(rows, h5_key, progress=print)

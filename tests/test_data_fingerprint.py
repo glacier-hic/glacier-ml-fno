@@ -16,8 +16,8 @@ sys.path.insert(0, os.path.join(_HERE, "..", "workflow_torch"))
 
 h5py = pytest.importorskip("h5py")
 
-from glacierfno.read_3d_hdf5 import read_3d_data_hdf5  # noqa: E402
 from glacierfno.data import fingerprint as fp  # noqa: E402
+from glacierfno.data.sources import build_source  # noqa: E402
 
 SHAPE = (4, 3, 3, 2, 5)            # (nFeatures, nx, ny, neta, ntau)
 
@@ -56,8 +56,9 @@ def test_rows_follow_build_source(tmp_path):
     b = _write(tmp_path / "b.h5", [5, 6, 7])
     rows = fp.h5_rows([a, b], start_event=2, nevents=4)
     assert rows == [(a, 2), (a, 3), (b, 0), (b, 1)]
-    dat = read_3d_data_hdf5([a, b], start_event=2, nevents=4, lazy=False)
-    firsts = [float(e[0, 0, 0, 0, 0]) for e in dat["arr"]]
+    with pytest.warns(RuntimeWarning, match="tau frame per chunk"):    # whole-event chunks
+        arr, _ = build_source([a, b], start_event=2, nevents=4, lazy=False)
+    firsts = [float(e[0, 0, 0, 0, 0]) for e in arr]
     assert firsts == [3, 4, 5, 6]                     # the same rows, in the same order
     rows = fp.h5_rows([a, b], unique_bg=True)          # a's reused backgrounds dropped
     assert rows == [(a, 0), (a, 2), (b, 0), (b, 1), (b, 2)]

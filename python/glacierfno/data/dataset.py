@@ -43,7 +43,7 @@ class FluidDataset(Dataset):
     Parameters
     ----------
     source   : ArraySource
-        Any object satisfying the ArraySource protocol (ndarray, MultiH5Array,
+        Any object satisfying the ArraySource protocol (ndarray, EvolutionArray,
         DownsampledArrayView, ...).
     indices  : array-like | None
         Global event indices to expose.  None = all events.  Pass

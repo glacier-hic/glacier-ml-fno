@@ -16,7 +16,7 @@ input_files:
   - AuAu_0_10_glacierfno_test_0001.h5
   - AuAu_0_10_glacierfno_test_0002.h5
 cache_dir: ../data/cache   # remote downloads (gitignored)
-reader: pyglacier          # pyglacier (EvolutionArray) | legacy (MultiH5Array)
+reader: pyglacier          # pyglacier (EvolutionArray), the only reader
 # h5_key: arr             # arr (default) | arr_bg | both: the evolution of a pair file
 nevents_in: -1             # -1 = all
 

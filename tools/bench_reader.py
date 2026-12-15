@@ -7,8 +7,8 @@ resident memory of each DataLoader worker and of the main process, the device's 
 allocation, the batch size in GiB, the time to build (fit included) and the batches per
 second.
 
-    python tools/bench_reader.py "/data/AuAu_0_10_hydro/*.h5" --reader pyglacier
-    python tools/bench_reader.py FILES --reader legacy --workers 2 --prefetch 1 --batch 8
+    python tools/bench_reader.py "/data/AuAu_0_10_hydro/*.h5"
+    python tools/bench_reader.py FILES --workers 2 --prefetch 1 --batch 8
     python tools/bench_reader.py FILES --backend mlx --device mps        # on a Mac
     python tools/bench_reader.py FILES --old-tree ~/FNO4d               # the FNO4d code
 
@@ -62,7 +62,6 @@ class _Sampler(threading.Thread):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("files", help="glob or comma list of HDF5 files")
-    ap.add_argument("--reader", default="pyglacier", choices=("legacy", "pyglacier"))
     ap.add_argument("--old-tree", help="an FNO4d checkout to measure instead (its loc_libs)")
     ap.add_argument("--key", default="arr")
     ap.add_argument("--batch", type=int, default=8)
@@ -98,8 +97,8 @@ def main():
         dl_kw = {}
     else:
         from glacierfno.data import build_dataloaders, build_source
-        label = f"glacierfno reader={a.reader}"
-        src_kw = {"reader": a.reader}
+        label = "glacierfno (EvolutionArray)"
+        src_kw = {}
         dl_kw = {}
 
     smp = _Sampler()

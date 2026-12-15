@@ -34,11 +34,11 @@ The four channels are `(energy_density, vx, vy, vz)`: energy density in GeV/fm³
 lab three-velocities**, matching X-SCAPE's `FastRootBulkWriter`. (The `'vη'` label in
 `glacierfno/model_eval.py` is a misnomer for `vz`.) The grid, τ axis and attributes of
 `config_dAu.yaml` match `data/dAu_25ev_mb.h5` exactly, so generated events load in the same
-`MultiH5Array` as the existing MUSIC data:
+`EvolutionArray` as the existing MUSIC data:
 
 ```python
-from glacierfno.read_3d_hdf5 import MultiH5Array
-a = MultiH5Array(['data/dAu_25ev_mb.h5', 'out/fastdata_dAu.h5'])
+from glacierfno.data.evolution_array import EvolutionArray
+a = EvolutionArray(['data/dAu_25ev_mb.h5', 'out/fastdata_dAu.h5'])
 ```
 
 They are **not the same physics**, though — see [Differences from the MUSIC data](#differences-from-the-music-data).
@@ -83,9 +83,9 @@ Centrality, from 3462 sampled min-bias events (`b` ranges by Npart):
 | 30-40% | 7.6 - 9.9 | 117 |
 | 40-50% | 8.6 - 11.1 | 77 |
 
-Set a bin with `initial_state.b: [4.0, 7.0]`. Note that `choose_ntau = 105` means Au+Au files do
-**not** concatenate with the 39-frame d+Au files in one `MultiH5Array` -- the multi-file check
-compares `choose_ntau`. That is a physical difference, not a formatting one.
+Set a bin with `initial_state.b: [4.0, 7.0]`. Note that `choose_ntau = 105` differs from the
+39-frame d+Au files: one `EvolutionArray` over both would pad the d+Au events with zero frames,
+but the difference is a physical one, not a formatting one, so do not mix them.
 
 ## Looking at what you generated
 
@@ -320,8 +320,8 @@ diag/              per-event b, Npart, Ncoll, e_max, steps, v_max, wall time, se
 
 Root attributes carry the full `_SCALAR_KEYS` set plus provenance (`generator`, `eos_desc`,
 `transport_mode`, `source_model`, the liquefier parameters, the master seed and the resolved
-config as JSON). `read_3d_data_hdf5` returns `dict(hf.attrs)`, so all of it is available to the
-training side for free.
+config as JSON). `EvolutionArray.attrs` returns `dict(hf.attrs)`, so all of it is available to
+the training side for free.
 
 `source/S[...,t]` is the source added during the step that produced frame `t`, in **contravariant
 Milne** components with the mostly-plus metric, already integrated over the record interval and

@@ -1,86 +1,44 @@
-'''
-Read glacier / FNO4d evolution HDF5 files lazily.
+"""tests/_reference_reader.py -- the legacy HDF5 reader, kept as a test oracle.
 
-The training schema is ``arr`` (nevents, nFeatures, nx, ny, neta, ntau) plus the
-per-event freeze-out vectors and the grid attributes in ``_SCALAR_KEYS``; a pair
-file adds the background leg ``arr_bg`` (see below).  HDF5 with per-event or
-per-frame chunks gives true random access: ``dataset[10:20]`` decompresses that
-range and nothing more.
+This is the former ``glacierfno.read_3d_hdf5`` reader (``MultiH5Array`` and
+``read_3d_data_hdf5``), retired from the package in favour of
+``glacierfno.data.evolution_array.EvolutionArray`` (the whole module is in the
+``fno4d-final`` tag).  It is kept here only as an independent reference
+implementation that EvolutionArray is checked against (tests/test_evolution_array.py,
+tests/test_reader_equivalence.py, tests/test_data_pipeline.py, ...); nothing in the
+package imports it.
 
-    from glacierfno.read_3d_hdf5 import read_3d_data_hdf5, MultiH5Array
-    dat = read_3d_data_hdf5('AuAu_0_10_jet_seed0001.h5', lazy=True, key='arr_bg')
-    arr = dat['arr']          # MultiH5Array: (nevents, nFeatures, nx, ny, neta, ntau)
+To stay independent of the code under test it keeps its own copies of the layout
+logic (resolve_keys, resolve_unique_bg, freezeout_names, background_ids,
+unique_bg_indices, evolution_names, check_evolution) instead of importing
+``pyglacier.evolution_layout``, which EvolutionArray is built on, and it opens files
+with plain ``h5py`` (local paths only) instead of ``glacierfno.remote``.  Unlike
+EvolutionArray it refuses files of different tau length (repad them first) and
+``read_3d_data_hdf5`` trusts the ``nevents`` root attribute.
 
-The ROOT reader and the ROOT-to-HDF5 converter were removed; they are in the
-``fno4d-final`` tag (loc_libs/read_3d_root.py, read_3d_hdf5.convert_root_to_hdf5).
-'''
+Layout recap (pair files): ``arr`` is the jet leg, ``arr_bg`` the background leg, each
+with its own freeze-out vectors; ``key='both'`` interleaves them event by event within
+each file (bg_0, jet_0, jet_1, ...).  ``diag/bg_id`` names the event owning each
+background (``unique_bg`` keeps only those); a shared-layout file (``bg_layout =
+"shared"``) stores each background once in ``arr_bg_store`` and ``arr_bg`` is a virtual
+row view over it.  ``row_groups()`` labels every row with its background (file, bg_id).
+"""
 
 import os
-import gc
 import tracemalloc
 
 import numpy as np
 
-try:    # registers Blosc & co., so files written with hdf5plugin filters open everywhere
+try:    # registers Blosc & co., so files written with hdf5plugin filters open
     import hdf5plugin  # noqa: F401
 except ImportError:
     pass
 
 
 def _open_h5(path):
-    """h5py.File for a local path or a remote URI (osdf://, gs://): see remote.py."""
-    from .remote import open_h5
-    return open_h5(path)
+    import h5py
+    return h5py.File(path, "r")
 
-
-def h5_compression():
-    """The fast_data.h5_compression module."""
-    from .fast_data import h5_compression as m
-    return m
-
-
-# ---------------------------------------------------------------------------
-# Scalar grid-parameter keys stored in the ROOT file
-# ---------------------------------------------------------------------------
-_SCALAR_KEYS = [
-    'nFeatures', 'nx', 'ny', 'neta',
-    'x_min', 'y_min', 'eta_min',
-    'dx', 'dy', 'deta',
-    'tau_min', 'tau_min_MUSIC', 'dtau',
-]
-
-# Per-axis (spacing, origin, count) key triples and their MUSIC-native mirrors.
-# Note the capitalised X/Y in the mirror names -- that is what the C++ writes.
-
-# ---------------------------------------------------------------------------
-# Choosing the evolution dataset (pair files)
-# ---------------------------------------------------------------------------
-# A background/jet pair file (FastHydro PairedH5Writer, js-contrib PyJetscape
-# PairH5Writer) holds two evolutions in one file:
-#
-#   arr     -- the jet leg: background IC + the jet's energy deposition
-#   arr_bg  -- the background leg: same IC, no jet (pure bulk hydro)
-#
-# each with its own freeze-out vectors, ntau_freezeout{suffix} and
-# tau_freezeout{suffix}.  `key` selects which evolution is read -- one of them,
-# or several ('both' = arr_bg + arr), which are then interleaved event by event
-# within each file: bg_0, jet_0, jet_1, ... so that every background sits next
-# to the jet legs built on it.
-#
-# With X-SCAPE's setReuseHydro, N jet events share one background, so arr_bg
-# holds each background N times.  PyJetscape records diag/bg_id = the (file-
-# local) index of the first event that used that background; `unique_bg`
-# keeps only those events, so a background is trained on once.
-#
-# Since js-contrib 66bc85e such a file can store each background once
-# (root attr bg_layout = "shared"): arr_bg_store holds it in the row of its
-# first event, arr_bg_rows maps every event to its row, and arr_bg is an HDF5
-# virtual dataset over the store that reads exactly like the full layout.
-# Read arr_bg, never the store (its other rows are unwritten zeros).
-#
-# row_groups() labels every row with its background (file, bg_id), so a
-# train/val cut can be kept off a background shared by several rows -- see
-# data/split.py.
 
 DEFAULT_KEY = 'arr'
 #: what ``key='both'`` reads: the background leg, then the jet leg of each event
@@ -215,16 +173,6 @@ def check_evolution(hf, path, key):
                 f"{path}: the row view '{key}' {tuple(ds.shape[1:])} does not match its "
                 f"store '{store}' {tuple(st.shape[1:])}. Rebuild it with "
                 "`python -m glacierfno.repad_h5 FILE` (repad_h5.refresh_row_views).")
-
-
-def _contiguous_runs(idx):
-    '''Split a sorted int array into [(lo, hi), ...] half-open contiguous runs.'''
-    if len(idx) == 0:
-        return []
-    breaks = np.flatnonzero(np.diff(idx) != 1) + 1
-    starts = np.concatenate([[0], breaks])
-    stops  = np.concatenate([breaks, [len(idx)]])
-    return [(int(idx[a]), int(idx[b - 1]) + 1) for a, b in zip(starts, stops)]
 
 
 def _row_runs(ev, kid):
@@ -743,15 +691,3 @@ def read_3d_data_hdf5(hdf5_file_path, nevents=-1, start_event=0,
         dat['nans'] = np.argwhere(np.isnan(dat['arr'])) if num_nan else None
 
     return dat
-
-
-# ---------------------------------------------------------------------------
-
-if __name__ == '__main__':
-    import sys
-
-    if len(sys.argv) < 2:
-        sys.exit("usage: python read_3d_hdf5.py FILE.h5 [arr|arr_bg|both]")
-    dat = read_3d_data_hdf5(sys.argv[1], lazy=True, verbose=True,
-                            key=sys.argv[2] if len(sys.argv) > 2 else DEFAULT_KEY)
-    print('arr:', dat['arr'])

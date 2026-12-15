@@ -78,15 +78,17 @@ entirely from YAML — see [Configuration](#configuration).
 A *source* is anything exposing `.shape`, `.dtype`, `__len__`, and
 `__getitem__` (int → 5-D event `(F, nx, ny, neta, ntau)`; slice → 6-D batch).
 This is the `ArraySource` protocol — structural, no inheritance needed. A plain
-`np.ndarray` already satisfies it. `build_source(paths, reader=...)` builds the lazy
-source for a list of HDF5 files:
+`np.ndarray` already satisfies it. `build_source(paths)` builds the lazy source for a
+list of HDF5 files:
 
 | Source | `reader` | Notes |
 |---|---|---|
 | `np.ndarray` | — | eager; just pass it (`build_source(..., lazy=False)` loads one) |
 | `EvolutionArray` ([`evolution_array.py`](../python/glacierfno/data/evolution_array.py)) | `pyglacier` (default) | on `pyglacier.evolution_layout`: reads only the slices as one HDF5 hyperslab, fills each batch in place, takes files of different τ length (zero frames up to `ntau`), knows each row's live frames without reading data |
-| `MultiH5Array` | `legacy` | per-event reads via `read_3d_data_hdf5` |
 | `DownsampledArrayView` | any | wraps any source; coarsens on read |
+
+The legacy reader (`reader: legacy`, `MultiH5Array`) was retired; it is in the tag
+`fno4d-final`, and kept in `tests/_reference_reader.py` as the test oracle.
 
 Remote files (`data_source: osdf | gcs`) are fetched into `cache_dir` first
 (`remote_mode: download`) or opened as URIs and read by byte range
@@ -133,8 +135,8 @@ YAML keys consumed by `workflow_torch/train.py` (its `config.yaml` documents the
 
 ```yaml
 # --- source ---
-reader: pyglacier            # pyglacier (EvolutionArray) | legacy (MultiH5Array)
-# ntau: null                 # [pyglacier] tau length; null = the longest file's
+reader: pyglacier            # pyglacier (EvolutionArray), the only reader
+# ntau: null                 # tau length; null = the longest file's
 lazy: true
 
 # --- normalisation ---
@@ -194,9 +196,8 @@ A good default for `block` is roughly the HDF5 chunk size.
 h5py file handles must **not** be shared across `fork()`. The pipeline
 handles this two ways (`DATA_PIPELINE_PLAN.md` §9):
 
-1. **pid-keyed handle cache** — `MultiH5Array._open` and `EvolutionArray`
-   key their open handles by `os.getpid()`, so a forked worker transparently
-   reopens its own.
+1. **pid-keyed handle cache** — `EvolutionArray` keys its open handles by
+   `os.getpid()`, so a forked worker transparently reopens its own.
 2. **`worker_init_fn`** (passed automatically) drops any cache a worker
    inherited before its first read, unwrapping `DownsampledArrayView` to reach
    the underlying source.
@@ -207,7 +208,7 @@ which is the mode this design targets — `fork` also avoids re-importing
 sources are additionally pickle-safe (handles excluded from `__getstate__`), so
 they survive `spawn` too if you change the start method yourself.
 
-Verified: `num_workers=4` over a multi-file `MultiH5Array` yields batches
+Verified: `num_workers=4` over a multi-file `EvolutionArray` yields batches
 identical to `num_workers=0`.
 
 ---
@@ -239,8 +240,8 @@ downsampling), one `DataLoader` per entry in `test_batch_sizes`.
 The legacy dataset modules (`fluid_datasets.py` with `FluidDatasetH5` and friends,
 `read_3d_root.py`) and the scripts still built on them (`train_torch/`, `train_gcs/`,
 `train_generic/`) were removed in the glacier-ml-fno cleanup; they are in the tag
-`fno4d-final`. `from glacierfno.read_3d_hdf5 import read_3d_data_hdf5` still works,
-and `reader: legacy` keeps its `MultiH5Array` as the source.
+`fno4d-final`. So is `glacierfno.read_3d_hdf5`, the retired legacy reader (see
+[Sources](#sources--datasourcespy) above).
 
 ---
 
@@ -250,7 +251,8 @@ and `reader: legacy` keeps its `MultiH5Array` as the source.
 §15). Data-backed tests auto-skip when the sample `.h5` files are absent.
 [`tests/test_evolution_array.py`](../tests/test_evolution_array.py) and
 [`tests/test_reader_equivalence.py`](../tests/test_reader_equivalence.py) cover
-`EvolutionArray` and its agreement with `MultiH5Array`.
+`EvolutionArray` and its agreement with the retired legacy reader (the oracle in
+`tests/_reference_reader.py`).
 
 ```bash
 cd tests && python -m pytest test_data_pipeline.py -q

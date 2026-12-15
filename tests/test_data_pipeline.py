@@ -4,7 +4,9 @@
 Covers:
   * BlockBatchSampler — every index exactly once per epoch (§10)
   * build_dataloaders batches == a per-event reference (§8, §15): the batched
-    collate normalises exactly as normalising each event on its own would
+    collate normalises exactly as normalising each event on its own would; the
+    reference reads the events with the retired legacy reader (MultiH5Array,
+    tests/_reference_reader.py), the pipeline with EvolutionArray
   * fork-safety: num_workers=4 batches == num_workers=0 (§9, §15)
   * downsample auto-bind: coarse grid wired without manual recompute (§11)
 
@@ -14,9 +16,12 @@ are not present (CI without the large data artifacts).
 
 import os
 import sys
+import warnings
 
 import numpy as np
 import pytest
+
+sys.path.insert(0, os.path.dirname(__file__))
 
 
 _DATA_DIR = os.path.join(os.path.dirname(__file__), '..', 'data')
@@ -53,8 +58,9 @@ def test_block_sampler_drop_last():
 # ---------------------------------------------------------------------------
 def _reference_batches(norm_cfg, n_total=20, batch_size=4):
     """One event at a time, with no DataLoader: slice, normalise the event alone,
-    x = its first tau repeated T-1 times, y = taus 1..T-1 (trajectory mode)."""
-    from glacierfno.read_3d_hdf5 import MultiH5Array
+    x = its first tau repeated T-1 times, y = taus 1..T-1 (trajectory mode).
+    Read with the legacy reader, the oracle."""
+    from _reference_reader import MultiH5Array
     from glacierfno.norm_utils import build_normalizer
 
     src = MultiH5Array([_H5], global_start=0, global_stop=n_total)
@@ -75,13 +81,21 @@ def _reference_batches(norm_cfg, n_total=20, batch_size=4):
     return batches, norm
 
 
+def _evolution_array(paths, n_total):
+    """The pipeline's reader over the first n_total rows (the dAu files store whole events
+    per chunk: the read-speed warning is not under test here)."""
+    from glacierfno.data.evolution_array import EvolutionArray
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', RuntimeWarning)
+        return EvolutionArray(paths, 0, n_total)
+
+
 def _new_batches(norm_cfg, n_total=20):
-    from glacierfno.read_3d_hdf5 import MultiH5Array
     from glacierfno.norm_utils import build_normalizer
     from glacierfno.data import FluidDataset, make_collate
     from torch.utils.data import DataLoader
 
-    src = MultiH5Array([_H5], global_start=0, global_stop=n_total)
+    src = _evolution_array([_H5], n_total)
     n_train = int(n_total * 0.8)
     norm = build_normalizer(norm_cfg, _GRID)
     if norm.name in ('etau75_eta_3d', 'etau75_eta_shape_3d'):
@@ -111,9 +125,8 @@ def test_loader_matches_per_event_reference(name):
 # §9/§15  fork-safety: multi-worker batches identical to single-process
 # ---------------------------------------------------------------------------
 def _val_batches(num_workers, paths, n_total=30):
-    from glacierfno.read_3d_hdf5 import MultiH5Array
     from glacierfno.data import build_dataloaders
-    src = MultiH5Array(paths, global_start=0, global_stop=n_total)
+    src = _evolution_array(paths, n_total)
     tr, te, norm = build_dataloaders(
         src, n_total=n_total, train_ratio=0.5,
         xyslice=_XY, etaslice=_ETA, tauslice=_TAU,
@@ -141,12 +154,11 @@ def test_fork_safety_multiworker_matches_single():
 # ---------------------------------------------------------------------------
 @pytest.mark.skipif(not os.path.exists(_H5), reason='sample .h5 not present')
 def test_downsample_autobind_shapes_and_grid():
-    from glacierfno.read_3d_hdf5 import MultiH5Array
     from glacierfno.downsample import downsampled_grid_params, parse_downsample_cfg
     from glacierfno.data import build_dataloaders
 
     n_total = 16
-    src = MultiH5Array([_H5], global_start=0, global_stop=n_total)
+    src = _evolution_array([_H5], n_total)
     dcfg = {'spatial_factor': 2, 'tau_stride': 2}
     tr, te, norm = build_dataloaders(
         src, n_total=n_total, train_ratio=0.75,

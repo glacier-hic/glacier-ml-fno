@@ -16,7 +16,15 @@ h5py = pytest.importorskip("h5py")
 from glacierfno.data.dataset import live_tau_lengths                 # noqa: E402
 from glacierfno.fast_data import h5_compression as h5c               # noqa: E402
 from glacierfno.fast_data import writer                              # noqa: E402
-from glacierfno.read_3d_hdf5 import MultiH5Array, read_3d_data_hdf5  # noqa: E402
+
+
+def _readers():
+    """build_source and EvolutionArray (they need pyglacier; the spec tests do not)."""
+    pytest.importorskip("pyglacier.evolution_layout")
+    from glacierfno.data.evolution_array import EvolutionArray
+    from glacierfno.data.sources import build_source
+    return build_source, EvolutionArray
+
 
 needs_plugin = pytest.mark.skipif(not h5c.HAVE_HDF5PLUGIN, reason="hdf5plugin not installed")
 
@@ -133,28 +141,32 @@ def test_round_mantissa_noop():
 
 # ───────────────────────────────────────────────────────────────── writer
 
+@pytest.mark.filterwarnings("ignore:.*more than one tau frame per chunk")
 @pytest.mark.parametrize("spec", [
     "lzf", "gzip", None,
     pytest.param("blosc-zstd", marks=needs_plugin),
     pytest.param("blosc-lz4", marks=needs_plugin),
 ])
 def test_lossless_specs_round_trip_through_the_readers(tmp_path, spec):
+    build_source, EvolutionArray = _readers()
     p, ref = _write(tmp_path / "a.h5", compression=spec)
-    assert np.array_equal(read_3d_data_hdf5([p])["arr"], ref)
-    assert np.array_equal(MultiH5Array([p])[0:NEV], ref)
+    assert np.array_equal(build_source([p], lazy=False)[0], ref)
+    assert np.array_equal(EvolutionArray([p])[0:NEV], ref)
     with h5py.File(p) as f:
         assert f["arr"].attrs["compression"] == h5c.h5_filter_kwargs(spec)[1]
         assert "keep_mantissa_bits" not in f["arr"].attrs
 
 
 @needs_plugin
+@pytest.mark.filterwarnings("ignore:.*more than one tau frame per chunk")
 def test_keep_bits_is_lossy_within_bound_and_keeps_the_schema(tmp_path):
+    build_source, EvolutionArray = _readers()
     p, ref = _write(tmp_path / "k.h5", compression="blosc-zstd", keep_bits=12)
-    got = read_3d_data_hdf5([p])["arr"]
+    got = build_source([p], lazy=False)[0]
     live = ref != 0
     assert (got[~live] == 0).all(), "exact zeros after freeze-out are load-bearing"
     assert (np.abs(got[live] - ref[live]) / np.abs(ref[live])).max() <= 2.0 ** -13
-    assert list(live_tau_lengths(MultiH5Array([p]))) == [3, 4]
+    assert list(live_tau_lengths(EvolutionArray([p]))) == [3, 4]
     with h5py.File(p) as f:
         assert int(f["arr"].attrs["keep_mantissa_bits"]) == 12
         assert f["arr"].attrs["max_rel_error"] == pytest.approx(2.0 ** -13)
@@ -199,3 +211,10 @@ def test_downsample_writes_the_requested_filter(tmp_path):
         assert f["arr"].attrs["compression"] == "blosc-lz4:5+bitshuffle"
         assert int(f["arr"].attrs["keep_mantissa_bits"]) == 12
         assert f["arr"].shape[2:5] == (NX // 2, NY // 2, NZ // 2)
+        np.testing.assert_array_equal(f["ntau_freezeout"][:], [4, 5])     # tau_stride 1
+    build_source, _ = _readers()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        back, grid = build_source([dst], lazy=False)
+    assert back.shape == (NEV, 4, NX // 2, NY // 2, NZ // 2, NT)
+    assert grid["dx"] == pytest.approx(1.0)                              # 0.5 x factor 2

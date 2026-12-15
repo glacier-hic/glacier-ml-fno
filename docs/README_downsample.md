@@ -51,8 +51,8 @@ block-mean — trilinear sampling does not average and so does not anti-alias.
 
 ## Tensor layout
 
-All functions assume the array shape returned by `read_3d_data_hdf5` (and by the
-`glacierfno.data` sources):
+All functions assume the array shape returned by the `glacierfno.data` sources
+(`build_source`, `EvolutionArray`):
 
 ```
 arr.shape = (nevents, nFeatures, nx, ny, neta, ntau)
@@ -93,7 +93,7 @@ write_downsampled_h5('data/dAu_25ev_mb.h5', 'data/dAu_ds2.h5',
 ```
 
 The output is a **drop-in** for everything that reads the standard format
-(`read_3d_data_hdf5`, `MultiH5Array`, `glacierfno.data`, the eval tools), just at
+(`build_source`, `EvolutionArray`, `glacierfno.data`, the eval tools), just at
 the coarser resolution. The writer streams `chunk_events` at a time, so peak RAM
 is one chunk regardless of dataset size.
 
@@ -176,7 +176,7 @@ if downsample_kw:
 ```
 
 `DownsampledArrayView` wraps any base exposing `len`/`shape`/`dtype`/`__getitem__`
-(an ndarray, a `MultiH5Array` or an `EvolutionArray`) and downsamples on read, so it
+(an ndarray or an `EvolutionArray`) and downsamples on read, so it
 plugs straight into `glacierfno.data.FluidDataset` without materialising a second copy — `view[i]`
 reads exactly event *i* from disk and returns it coarse. Updating `grid_params`
 keeps a data-driven Normalizer consistent (`deta`/`eta_min`/`dtau` change;
@@ -226,7 +226,7 @@ For a spatial axis of length `L`, spacing `d`, origin `min`, factor `f`
 ## Notes
 
 - **Input and output are HDF5** (see [`README_h5_data.md`](README_h5_data.md) /
-  `glacierfno/read_3d_hdf5.py`); ROOT input was removed (tag `fno4d-final`).
+  `glacierfno/data/evolution_array.py`); ROOT input was removed (tag `fno4d-final`).
 - **τ padding is preserved.** Events shorter than `choose_ntau` are zero-padded
   along τ; spatial block-mean of zeros stays zero and τ striding keeps the
   alignment, so the freeze-out bookkeeping (`ntau_freezeout`) stays correct.

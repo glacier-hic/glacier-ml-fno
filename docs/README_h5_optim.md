@@ -147,7 +147,8 @@ Verified on these three files:
 - The lzf and Blosc files hold bit-identical data.
 - The `--keep-bits 12` file equals `round_mantissa(lossless, 12)` exactly, with maximum
   relative error 1.2e-4 and every zero preserved.
-- Reading one event through `MultiH5Array` took 690 / 600 / 525 MB/s respectively.
+- Reading one event through the (since retired) legacy training reader took 690 / 600 /
+  525 MB/s respectively.
 - Writing takes about 1 s of the ~39 s job, so the filter does not change the job time.
 
 ## Using it
@@ -207,7 +208,7 @@ python run_prod_jet.py --events 10 --seed 1 --compression lzf   # the old files
 - The filters must be registered before the first read. These imports do it:
   - `jetscape`
   - `fast_data`, `fasthydro`
-  - glacier-ml-fno `glacierfno.read_3d_hdf5` (all training reads go through it),
+  - glacier-ml-fno `glacierfno.remote.open_h5` (all training reads go through it),
     `glacierfno.downsample`, `glacierfno.repad_h5`, `glacierfno.h5_inspect`
   - `Visualization/wake_pyvista.py`
   - the notebooks: `prod_AuAu_0_10/check_output.ipynb` and `prod_AuAu_0_10_jet/jet_wake.ipynb`
@@ -227,7 +228,7 @@ python run_prod_jet.py --events 10 --seed 1 --compression lzf   # the old files
 - **Threads:** with whole-event chunks, `BLOSC_NTHREADS=4..8` roughly doubles read
   speed. In a PyTorch `DataLoader` with several workers, leave it unset (1 thread), so
   that workers × threads do not oversubscribe the cores.
-- Files written with different filters can be mixed in one `MultiH5Array`. The filter is
+- Files written with different filters can be mixed in one `EvolutionArray`. The filter is
   per dataset, and HDF5 decodes it transparently.
 - `repad_h5` is unchanged; resizing needs no decompression. Its standalone copy is now
   three files: `fno_h5_writer.py`, `repad_h5.py` and `h5_compression.py`.

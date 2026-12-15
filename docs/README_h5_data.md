@@ -4,10 +4,10 @@ This covers the kinds of HDF5 file the FNO4d loaders read, how to pick what a tr
 run reads from them, and how the tau axis is padded, both on disk and once the data is
 in memory.
 
-- Loaders: [`glacierfno/data/evolution_array.py`](../python/glacierfno/data/evolution_array.py)
-  (`EvolutionArray`, `reader: pyglacier`, the default) and
-  [`glacierfno/read_3d_hdf5.py`](../python/glacierfno/read_3d_hdf5.py) (`read_3d_data_hdf5`,
-  `MultiH5Array`, `reader: legacy`).
+- Loader: [`glacierfno/data/evolution_array.py`](../python/glacierfno/data/evolution_array.py)
+  (`EvolutionArray`, `reader: pyglacier`, the default and only reader). The legacy reader
+  (`reader: legacy`, `MultiH5Array`) was retired; it is in the tag `fno4d-final`, and kept in
+  `tests/_reference_reader.py` as the test oracle.
 - Pipeline built on top of it: [README_data_pipeline.md](README_data_pipeline.md).
 - Tools, all in `glacierfno` and needing only h5py + numpy (and pyglacier):
   - [`repad_h5.py`](../python/glacierfno/repad_h5.py) gives files a common tau length (§6).
@@ -46,11 +46,11 @@ root attrs      nFeatures nx ny neta x_min y_min eta_min dx dy deta
   three-velocities.
 - `arr` is rectangular: every event has the same tau length, `choose_ntau`. An event
   that freezes out earlier is **exactly zero** from its last frame onward.
-- `attrs['nevents']` must equal `arr.shape[0]`. The loader raises an error if they
-  differ.
+- `attrs['nevents']` must equal `arr.shape[0]`. The loader takes the count from the
+  shape; `h5_inspect` warns if they differ.
 - `arr` may be compressed with lzf (older files) or Blosc (the default since
   `h5_optim`), and may be mantissa-rounded (`arr.attrs['keep_mantissa_bits']`). Reading
-  Blosc needs `hdf5plugin`, which `read_3d_hdf5` imports. See
+  Blosc needs `hdf5plugin`, which the reader (`glacierfno.remote.open_h5`) imports. See
   [README_h5_optim.md](README_h5_optim.md).
 
 ## 2. Data types
@@ -152,7 +152,7 @@ group_split: true   # keep every shared background on one side of the train/val 
   `eta_profile_precheck.py`). The two legs of an event, and the jet legs on one reused
   background, are identical until the first droplet deposits. The cut at
   `int(n_total * train_ratio)` is therefore moved to the nearest row where no background
-  has rows on both sides (`data/split.py`, `MultiH5Array.row_groups()`), and the log says
+  has rows on both sides (`data/split.py`, `EvolutionArray.row_groups()`), and the log says
   `group_split: train/val cut moved A -> B`. The move is less than one group (16 rows
   with `both` and `--reuse 15`). `lazy: true` and `lazy: false` give the same cut (for
   an eager ndarray the groups are read from the files' metadata). Files that share
@@ -173,19 +173,20 @@ group_split: true   # keep every shared background on one side of the train/val 
 ## 4. How the data is read
 
 ```python
-from read_3d_hdf5 import read_3d_data_hdf5, MultiH5Array
+from glacierfno.data import build_source
+from glacierfno.data.evolution_array import EvolutionArray
 
-dat = read_3d_data_hdf5(files, key="arr_bg")          # lazy by default
-dat["arr"]              # MultiH5Array, shape (n, 4, nx, ny, neta, choose_ntau)
-dat["ntau_freezeout"]   # from ntau_freezeout_bg, for the kept events
-dat["h5_key"], dat["unique_bg"], dat["n_dropped_bg"]
+src, grid = build_source(files, h5_key="arr_bg")      # lazy by default; unique_bg on for arr_bg
+src                     # EvolutionArray, shape (n, 4, nx, ny, neta, ntau)
+src.freezeout()         # (ntau, tau) from ntau_freezeout_bg / tau_freezeout_bg, kept events
+src.key, src.unique_bg, src.n_dropped_bg
 
-m = MultiH5Array(files, key="arr_bg", unique_bg=True)
+m = EvolutionArray(files, key="arr_bg", unique_bg=True)
 m[0:8]                  # reads 8 events; dropped events are skipped
 m.source_events()       # [(file, file-local index), ...] per row
                         #   -> look up droplets / showers / diag of a training event
 
-b = MultiH5Array(files, key="both", unique_bg=None)   # arr_bg unique, every arr
+b = EvolutionArray(files, key="both", unique_bg=None)  # arr_bg unique, every arr
 b.source_rows()         # [(file, file-local index, 'arr_bg' | 'arr'), ...]
 b.freezeout()           # (ntau, tau) per row, from the row's own leg
 b.row_groups()          # (n,) background label per row -> data.split.train_split
@@ -194,9 +195,8 @@ b.row_groups()          # (n,) background label per row -> data.split.train_spli
 - A list of files is treated as **one** logical dataset, concatenated in order.
 - `lazy=True` (the default) reads only the events a batch indexes. `lazy=False` loads
   everything at once.
-- All files must agree on `nFeatures, nx, ny, neta, choose_ntau`, and on the shape of
-  the selected dataset. If only the tau length differs, the error tells you to repad
-  (§6).
+- All files must agree on `nFeatures, nx, ny, neta`, and on the shape of the selected
+  dataset apart from tau. Files of different tau length are padded with zero frames (§6).
 - In the pipeline: `build_source(paths, h5_key=..., unique_bg=...)` → `FluidDataset` →
   collate. See [README_data_pipeline.md](README_data_pipeline.md).
 
@@ -232,17 +232,10 @@ the length.
 ## 6. Repadding across files
 
 Files from different jobs pad to **their own** longest event, so their `choose_ntau`
-differs. `reader: pyglacier` (the default) reads them as they are: the array is as long
-as the longest file (or `ntau:`), and frames past a file's end read as 0. `reader: legacy`
-(`MultiH5Array`) refuses to concatenate them:
-
-```
-ValueError: Dimension mismatch for 'choose_ntau': a.h5 has 95, b.h5 has 106.
-  The files have different tau extents; grow them to one with
-  `python -m glacierfno.repad_h5 FILES...` ...
-```
-
-Fix it once per campaign with [`glacierfno/repad_h5.py`](../python/glacierfno/repad_h5.py):
+differs. The reader (`EvolutionArray`) reads them as they are: the array is as long as the
+longest file (or `ntau:`), and frames past a file's end read as 0. Tools that need one
+length on disk (and a model that should see one `choose_ntau`, below) can have it once per
+campaign with [`glacierfno/repad_h5.py`](../python/glacierfno/repad_h5.py):
 
 ```bash
 python -m glacierfno.repad_h5 run*/*.h5                   # to the largest extent
@@ -275,8 +268,8 @@ It exits with `error: ...` and changes nothing if the files cannot be reconciled
   `PairH5Writer`, FastHydro `PairedH5Writer`, `glacierfno.fast_data`. Pinned, so the
   file must be rewritten: files from the removed `convert_root_to_hdf5` and
   `root2hdf5/root_to_hdf5.py`, which create `arr` without a `maxshape`, and
-  `H5BulkWriter(choose_ntau=N>0)`. `repad_to` says so. (Such files need no repad with
-  `reader: pyglacier`.)
+  `H5BulkWriter(choose_ntau=N>0)`. `repad_to` says so. (Such files need no repad for
+  training: the reader pads.)
 
 **Pick one `choose_ntau` per model.** A trajectory-mode FNO takes a spectral transform
 over tau, and padding extends that domain rather than refining it. Train and evaluate a
@@ -292,8 +285,8 @@ only memory and compute, as described in §5.
    log line that shows how many reused backgrounds were removed, and the
    `group_split` line that shows where the train/val cut went.
 3. `python -m glacierfno.repad_h5 FILES --choose-ntau N`: bring every file of the run
-   to one `choose_ntau` (and keep that number for evaluation). With `reader: pyglacier`
-   setting `ntau: N` in the config does the same without touching the files.
+   to one `choose_ntau` (and keep that number for evaluation). Setting `ntau: N` in the
+   config does the same without touching the files.
 4. For windowed training, keep `skip_freezeout: true`, so windows targeting padding
    are dropped.
 5. `python workflow_torch/check_overlap.py TEST_FILES --against TRAIN_FILES`: data made with

@@ -70,7 +70,7 @@ conda env with `--conda`), keeps the torch it finds or installs the CUDA build t
 driver, then installs `python/` editable — the `glacierfno` package and `neuralop_mlx`, with the
 dependencies and extras of [python/pyproject.toml](python/pyproject.toml) (`osdf`; `mlx` on
 macOS; `gcs` with `--gcs`) — and the vendored `external/neuraloperator-4d-2.0.0`. pyglacier must
-provide `pyglacier.evolution_layout`: a glacier checkout on the branch `evolution-layout` does;
+provide `pyglacier.evolution_layout`: a glacier checkout of `main` does (since glacier PR #13);
 otherwise the script installs glacier's `python/` at the commit it pins.
 
 - `tools/install/install_full.sh`: a fully isolated venv or conda env (`--torch VERSION` pins torch).
@@ -89,13 +89,15 @@ Training data are GLACIER's hydro-evolution HDF5 files: hydro-only files from
 jet-wake productions, each `(events, 4, nx, ny, neta, ntau)` with channels (e, vx, vy, vz). The
 format is glacier's: `pyglacier.evolution_layout`, and [docs/README_h5_data.md](docs/README_h5_data.md).
 
-**Reader.** `reader: pyglacier` (the default) reads through `EvolutionArray`
+**Reader.** `reader: pyglacier` (the default, and the only one) reads through `EvolutionArray`
 ([python/glacierfno/data/evolution_array.py](python/glacierfno/data/evolution_array.py)): every
 slice of a sample (crop, τ range, channels) is one HDF5 read, a batch is read straight into one
 buffer (in a DataLoader worker, in shared memory), frames after freeze-out are not read, and files
 of different τ length — each production job writes its own — are padded with zero frames (`ntau:`
 sets the length). `h5_key: arr | arr_bg | both` picks the evolution of a pair file, `unique_bg`
-keeps a reused background once. `reader: legacy` is the previous `MultiH5Array`.
+keeps a reused background once. The legacy reader (`reader: legacy`, `MultiH5Array`) was
+retired; it is in the tag `fno4d-final`, and kept in `tests/_reference_reader.py` as the test
+oracle.
 
 **Where the files are** (`data_source`, [python/glacierfno/remote.py](python/glacierfno/remote.py)):
 
@@ -357,8 +359,10 @@ model = FNO(n_modes=(32, 32, 16, 16), hidden_channels=16,
 python -m pytest -q          # from the repository root
 ```
 
-On the GB10: 442 passed, 45 skipped (the MLX tests, without mlx), 3 expected failures (the
-lab-frame deposit tests of `fast_data`, see `tests/test_fast_data_deposit.py`). Some tests use the
+On the GB10: 451 passed, 45 skipped (the MLX tests, without mlx), 1 expected failure (the
+four-momentum conservation of the `fast_data` deposit in the Bjorken-flow frame, an open
+problem; see `tests/test_fast_data_deposit.py`). `tests/_reference_reader.py` is the retired
+legacy reader, kept as the independent reference the reader tests compare against. Some tests use the
 FNO4d sample files in `data/` or the GLACIER test production
 (`osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro`, downloaded to
 `~/prod/glacierfno_test/AuAu_0_10_hydro`) and skip without them.
@@ -525,7 +529,6 @@ python/
     data/                   build_source, EvolutionArray, FluidDataset, collate, loaders, split,
                             event fingerprints
     remote.py               OSDF / GCS data and uploads
-    read_3d_hdf5.py         MultiH5Array (reader: legacy)
     norm_utils.py, NormFn3d.py, NormFn.py, envelope_basis.py    normalisation
     LossFn.py, training_utils.py, rollout.py, eval.py, model_eval.py, memory_utils.py,
     parse_training_log.py, downsample.py, repad_h5.py, h5_inspect.py, gcs_utils.py,
