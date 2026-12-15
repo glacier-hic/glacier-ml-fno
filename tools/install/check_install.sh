@@ -71,25 +71,33 @@ TORCH_IMPORTED=""
 TORCH_CUDA=""
 FSSPEC_VER=""
 
-TORCH_IMPORTED=$(python3 -c "
+# The interpreter install.sh builds on: the active conda env's own (on macOS `python3` can
+# be Homebrew's even inside a conda env), else python3.
+if [[ -n "${CONDA_PREFIX:-}" && -x "$CONDA_PREFIX/bin/python" ]]; then
+    BASE_PY="$CONDA_PREFIX/bin/python"
+else
+    BASE_PY="$(command -v python3)"
+fi
+
+TORCH_IMPORTED=$("$BASE_PY" -c "
 import torch, sys
 print(torch.__version__)
 " 2>/dev/null || true)
 
 if [[ -n "$TORCH_IMPORTED" ]]; then
-    TORCH_CUDA=$(python3 -c "
+    TORCH_CUDA=$("$BASE_PY" -c "
 import torch
 print(torch.cuda.is_available())
 " 2>/dev/null || true)
 fi
 
-FSSPEC_VER=$(python3 -c "import fsspec; print(fsspec.__version__)" 2>/dev/null || true)
+FSSPEC_VER=$("$BASE_PY" -c "import fsspec; print(fsspec.__version__)" 2>/dev/null || true)
 
 # ── summary header ────────────────────────────────────────────────────────────
 echo ""
 echo "${BOLD}FNO4d install.sh pre-flight check (system-site-packages)${NC}"
 echo "  Platform : $OS $ARCH  (→ ${PLATFORM} install path)"
-echo "  Python   : $(python3 --version 2>&1)"
+echo "  Python   : $("$BASE_PY" --version 2>&1)"
 if [[ "$USE_CONDA" == true ]]; then
     echo "  Mode     : --conda (active env: ${CONDA_DEFAULT_ENV:-not set})"
 else
@@ -130,7 +138,7 @@ else
     else
         pass "No existing venv/ — install.sh will create it"
     fi
-    if python3 -m venv --help &>/dev/null 2>&1; then
+    if "$BASE_PY" -m venv --help &>/dev/null 2>&1; then
         pass "python3 venv module available"
     else
         fail "python3 venv module not found (install python3-venv / python3-devel)"
@@ -151,7 +159,7 @@ if [[ "$USE_CONDA" == true ]]; then
 else
     # Mirror install.sh: create a --system-site-packages venv so the probe sees
     # all packages already present in the parent environment.
-    if ! python3 -m venv "$PROBE_DIR/venv" --system-site-packages &>/dev/null 2>&1; then
+    if ! "$BASE_PY" -m venv "$PROBE_DIR/venv" --system-site-packages &>/dev/null 2>&1; then
         die "Cannot create probe venv — fix the venv issue first."
     fi
     PPIP="$PROBE_DIR/venv/bin/python3 -m pip"
@@ -285,7 +293,7 @@ if [[ -n "$TORCH_IMPORTED" ]]; then
     pass "torch ${TORCH_IMPORTED} already importable — install.sh will skip torch install"
     chk  "      torch.cuda.is_available() = $TORCH_CUDA"
     # Verify the importable torch is from the expected location
-    TORCH_LOC=$(python3 -c "import torch, os; print(os.path.dirname(torch.__file__))" 2>/dev/null || true)
+    TORCH_LOC=$("$BASE_PY" -c "import torch, os; print(os.path.dirname(torch.__file__))" 2>/dev/null || true)
     chk "      location: $TORCH_LOC"
 else
     if [[ "$PLATFORM" == "mac" ]]; then
@@ -353,7 +361,7 @@ _shadow_ok=true
 for _pkg_import in "neuralop:external/neuraloperator-4d-2.0.0" "glacierfno:python"; do
     _import="${_pkg_import%%:*}"
     _local="${_pkg_import##*:}"
-    _loc=$(python3 -c "
+    _loc=$("$BASE_PY" -c "
 import importlib.util, sys
 spec = importlib.util.find_spec('$_import')
 print(spec.origin if spec else 'NOT FOUND')

@@ -388,7 +388,7 @@ if [[ "$INSTALL_GCS" == true ]]; then
     [[ "$INSTALL_GCS" == true ]] && { log "Pre-installing gcsfs ..."; $PIP install gcsfs; }
 
     # Capture resolved versions to prevent re-resolution during full requirements install
-    python3 -c "
+    python -c "
 try:
     import fsspec; print('fsspec=='+fsspec.__version__)
 except ImportError: pass
@@ -414,8 +414,8 @@ fi
 # installed one if it has it, else glacier at PYGLACIER_PIN (main, with evolution_layout) until a
 # glacier release carries it.
 PYGLACIER_PIN="fdc8570f487976c65582ac453db4c8731b928ddf"
-if python3 -c "import pyglacier.evolution_layout" 2>/dev/null; then
-    log "pyglacier with evolution_layout found: $(python3 -c 'import pyglacier, os; print(os.path.dirname(pyglacier.__file__))')"
+if python -c "import pyglacier.evolution_layout" 2>/dev/null; then
+    log "pyglacier with evolution_layout found: $(python -c 'import pyglacier, os; print(os.path.dirname(pyglacier.__file__))')"
 else
     log "Installing pyglacier from glacier@${PYGLACIER_PIN:0:7} (python/) ..."
     PIP_INSTALL_PYGLACIER="pyglacier @ git+https://github.com/glacier-hic/glacier@${PYGLACIER_PIN}#subdirectory=python"

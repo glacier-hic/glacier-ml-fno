@@ -73,6 +73,15 @@ else
 fi
 
 # ── set up environment ────────────────────────────────────────────────────────
+# The interpreter to build on: the active conda env's own (on macOS `python3` can be
+# Homebrew's even inside a conda env, and a venv built on it misses the env's packages),
+# else python3.
+if [[ -n "${CONDA_PREFIX:-}" && -x "$CONDA_PREFIX/bin/python" ]]; then
+    BASE_PY="$CONDA_PREFIX/bin/python"
+else
+    BASE_PY="$(command -v python3)"
+fi
+
 USING_CONDA=false
 
 if [[ "$USE_CONDA_FLAG" == true ]]; then
@@ -98,7 +107,7 @@ else
         log "Existing virtualenv found at $VENV_DIR — reusing it."
     else
         log "Creating virtualenv at $VENV_DIR (--system-site-packages) ..."
-        python3 -m venv "$VENV_DIR" --system-site-packages
+        "$BASE_PY" -m venv "$VENV_DIR" --system-site-packages
     fi
     # shellcheck disable=SC1091
     source "$VENV_DIR/bin/activate"
@@ -110,7 +119,7 @@ $PIP install --upgrade pip --quiet
 
 # ── Linux: torch detection and CUDA-aware install ────────────────────────────
 install_torch_linux() {
-    if python3 -c "import torch" 2>/dev/null; then
+    if python -c "import torch" 2>/dev/null; then
         log "torch already importable — skipping torch install."
         return
     fi
@@ -188,7 +197,7 @@ install_torch_linux() {
 # upgrading it during any install step below.  This avoids breaking packages
 # like datasets or lightning that cap fsspec at a particular version.
 _FSSPEC_CONSTRAINTS=""
-_FSSPEC_VER=$(python3 -c "import fsspec; print(fsspec.__version__)" 2>/dev/null || true)
+_FSSPEC_VER=$(python -c "import fsspec; print(fsspec.__version__)" 2>/dev/null || true)
 if [[ -n "$_FSSPEC_VER" ]]; then
     _FSSPEC_CONSTRAINTS=$(mktemp /tmp/fno4d_fsspec.XXXXXX)
     printf 'fsspec==%s\n' "$_FSSPEC_VER" > "$_FSSPEC_CONSTRAINTS"
@@ -225,7 +234,7 @@ if [[ "$INSTALL_GCS" == true ]]; then
         # No existing fsspec — pre-install the driver(s) first to lock botocore
         # before boto3 arrives, then record the resolved version as a constraint.
         [[ "$INSTALL_GCS" == true ]] && pip_install gcsfs
-        python3 -c "
+        python -c "
 import sys
 try:
     import fsspec; print('fsspec=='+fsspec.__version__)
@@ -253,8 +262,8 @@ fi
 # installed one if it has it, else glacier at PYGLACIER_PIN (main, with evolution_layout) until a
 # glacier release carries it.
 PYGLACIER_PIN="fdc8570f487976c65582ac453db4c8731b928ddf"
-if python3 -c "import pyglacier.evolution_layout" 2>/dev/null; then
-    log "pyglacier with evolution_layout found: $(python3 -c 'import pyglacier, os; print(os.path.dirname(pyglacier.__file__))')"
+if python -c "import pyglacier.evolution_layout" 2>/dev/null; then
+    log "pyglacier with evolution_layout found: $(python -c 'import pyglacier, os; print(os.path.dirname(pyglacier.__file__))')"
 else
     log "Installing pyglacier from glacier@${PYGLACIER_PIN:0:7} (python/) ..."
     PIP_INSTALL_PYGLACIER="pyglacier @ git+https://github.com/glacier-hic/glacier@${PYGLACIER_PIN}#subdirectory=python"
@@ -301,7 +310,7 @@ fi
 log "  python -c \"import glacierfno.data, glacierfno.remote; print('glacierfno OK')\""
 echo ""
 log "Checking neuralop and glacierfno resolve to this checkout ..."
-python3 -c "
+python -c "
 import neuralop, glacierfno, os
 repo = os.path.abspath('$REPO_ROOT')
 no_path  = os.path.abspath(neuralop.__file__)
