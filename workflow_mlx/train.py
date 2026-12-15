@@ -39,8 +39,8 @@ args = parser.parse_args()
 with open(args.config) as f:
     cfg = yaml.safe_load(f)
 
-import mlx.optimizers as optim_mlx
 from neuralop_mlx import Trainer, LpLoss, H1Loss, AdamW
+from neuralop_mlx.training import cosine_annealing
 from neuralop_mlx.models import FNO
 from neuralop_mlx.utils import count_model_params
 
@@ -203,7 +203,9 @@ model = FNO(in_channels=4, out_channels=4, n_modes=n_modes,
 log(f'Model memory usage: {calculate_model_memory(model, count_fn=count_model_params):.2f} MB')
 
 optimizer = AdamW(lr=lr, weight_decay=weight_decay)
-scheduler = optim_mlx.cosine_decay(lr, 30)
+# per epoch, as workflow_torch's CosineAnnealingLR(T_max=30); mlx.optimizers.cosine_decay
+# would count batches, not epochs (neuralop_mlx.training.schedules)
+scheduler = cosine_annealing(lr, 30)
 l2loss, h1loss = LpLoss(d=4, p=2), H1Loss(d=4)
 
 trainer = Trainer(model=model, n_epochs=n_epochs, device='gpu', wandb_log=False,

@@ -63,9 +63,28 @@ class Trainer:
         save_dir: Union[str, Path] = "./ckpt",
         save_best: Optional[str] = None,
         min_save_epoch: int = 0,
+        start_epoch: int = 0,
         **kwargs,
     ):
+        """Train for ``n_epochs`` epochs.
+
+        ``scheduler``: the learning-rate schedule, stepped once per epoch as in PyTorch.
+        Either a callable ``epoch -> lr`` (e.g. ``neuralop_mlx.training.cosine_annealing``),
+        evaluated at the start of every epoch and written into ``optimizer.learning_rate``,
+        or an object with ``.step()``, called after every epoch. ``None`` keeps the
+        optimizer's rate. ``start_epoch``: the epoch the schedule starts from (a resumed
+        run continues it).
+        """
         from neuralop_mlx.training.losses import LpLoss
+
+        if scheduler is not None and not (callable(scheduler) or hasattr(scheduler, "step")):
+            raise TypeError(
+                f"scheduler must be a callable epoch -> lr or have .step(), got "
+                f"{type(scheduler).__name__}")
+        if callable(scheduler) and getattr(optimizer, "_schedulers", None):
+            raise ValueError(
+                "the optimizer already has a learning-rate schedule (learning_rate=callable, "
+                "stepped per update) and a scheduler= was given too; use one of them")
 
         if training_loss is None:
             training_loss = LpLoss(d=2, p=2)
@@ -81,14 +100,19 @@ class Trainer:
         for epoch in range(self.n_epochs):
             if hasattr(self, 'on_epoch_start'):
                 self.on_epoch_start(epoch)
+            if callable(scheduler) and not hasattr(scheduler, "step"):
+                optimizer.learning_rate = float(scheduler(start_epoch + epoch))
+            lr = float(optimizer.learning_rate)
             t0 = time.perf_counter()
             train_err, avg_loss = self._train_one_epoch(
                 epoch, train_loader, training_loss, optimizer, scheduler
             )
             epoch_time = time.perf_counter() - t0
+            if hasattr(scheduler, "step"):
+                scheduler.step()
 
             if self.verbose:
-                self.log_training(epoch, epoch_time, avg_loss, train_err)
+                self.log_training(epoch, epoch_time, avg_loss, train_err, lr=lr)
 
             epoch_metrics = {"train_err": train_err, "avg_loss": avg_loss}
 
@@ -125,6 +149,7 @@ class Trainer:
         self.log_fn(
             f"Epoch {epoch:4d} | train_err={train_err:.6f} | "
             f"avg_loss={avg_loss:.6f} | time={time:.2f}s"
+            + (f" | lr={lr:.3e}" if lr is not None else "")
         )
 
     def log_eval(self, epoch, eval_metrics):

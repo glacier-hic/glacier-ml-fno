@@ -89,6 +89,8 @@ def patch_trainer_logging(trainer, log_fn, history=None):
     def _log_training(self, epoch, time, avg_loss, train_err,
                       avg_lasso_loss=None, lr=None):
         msg = f"[{epoch}] time={time:.2f}, avg_loss={avg_loss:.4f}, train_err={train_err:.4f}"
+        if lr is not None:
+            msg += f", lr={float(lr):.3e}"
         if avg_lasso_loss is not None:
             msg += f", avg_lasso={avg_lasso_loss:.4f}"
         log_fn(msg)

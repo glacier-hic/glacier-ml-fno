@@ -145,6 +145,8 @@ Preserve exactly, since they are documented traps:
 
 ### 3.4 MLX Trainer: step the LR schedule
 
+> Done (2026-12, branch fix-from-website): option 2, per epoch, with `neuralop_mlx.training.cosine_annealing` equal to torch's `CosineAnnealingLR`; `workflow_mlx/train.py` uses it. `mlx.optimizers.cosine_decay` counts updates, so option 1 as written (`cosine_decay(lr, steps)` with `steps` = epochs) would have zeroed the rate after that many batches.
+
 `python/neuralop_mlx/training/trainer.py:59` accepts `scheduler` and never calls it —
 it is threaded into `_train_one_epoch` (`:86,168`) and dropped. The torch
 workflow runs `CosineAnnealingLR(optimizer, T_max=30)` (`train.py:335`), so an

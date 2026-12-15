@@ -244,3 +244,97 @@ class Test4DModelTraining:
             after = model(x)
             mx.eval(after)
             assert float(mx.max(mx.abs(before - after))) < 1e-6, name
+
+
+# ---------------------------------------------------------------------------
+# learning-rate schedule: stepped once per epoch, as the PyTorch Trainer does
+# ---------------------------------------------------------------------------
+
+def _tiny_setup(n_batches=5):
+    import numpy as np
+    import mlx.core as mx
+    import mlx.nn as nn
+
+    class _M(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.l = nn.Linear(4, 4)
+
+        def __call__(self, x):
+            return self.l(x)
+
+    rng = np.random.default_rng(0)
+    batches = [{"x": rng.normal(size=(2, 4)).astype("float32"),
+                "y": rng.normal(size=(2, 4)).astype("float32")} for _ in range(n_batches)]
+    return _M(), batches, (lambda a, b: mx.mean((a - b) ** 2))
+
+
+def test_cosine_annealing_matches_torch_per_epoch(tmp_path):
+    """The MLX Trainer runs epoch k at the rate torch's CosineAnnealingLR(T_max) gives epoch k,
+    past T_max too; before, the scheduler was accepted and never used (constant rate)."""
+    torch = pytest.importorskip("torch")
+    from neuralop_mlx import Trainer, AdamW
+    from neuralop_mlx.training import cosine_annealing
+    lr0, T_max, n = 8e-3, 4, 10
+    p = torch.nn.Parameter(torch.zeros(1))
+    topt = torch.optim.SGD([p], lr=lr0)
+    tsched = torch.optim.lr_scheduler.CosineAnnealingLR(topt, T_max=T_max)
+    want = []
+    for _ in range(n):
+        want.append(topt.param_groups[0]["lr"])
+        topt.step()
+        tsched.step()
+    model, batches, loss = _tiny_setup()
+    opt = AdamW(lr=lr0)
+    trainer = Trainer(model=model, n_epochs=n, verbose=False)
+    seen = []
+    trainer.on_epoch_start = lambda epoch: None
+    orig = trainer._train_one_epoch
+
+    def spy(epoch, *a, **k):
+        seen.append(float(opt.learning_rate))
+        return orig(epoch, *a, **k)
+
+    trainer._train_one_epoch = spy
+    trainer.train(batches, {}, opt, scheduler=cosine_annealing(lr0, T_max),
+                  training_loss=loss, eval_losses={}, save_dir=tmp_path)
+    assert seen == pytest.approx(want, rel=1e-6, abs=1e-12)
+    assert seen[0] == pytest.approx(lr0) and seen[T_max] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_schedule_resumes_from_start_epoch(tmp_path):
+    from neuralop_mlx import Trainer, AdamW
+    from neuralop_mlx.training import cosine_annealing
+    model, batches, loss = _tiny_setup()
+    opt = AdamW(lr=1.0)
+    sched = cosine_annealing(1.0, 10)
+    Trainer(model=model, n_epochs=1, verbose=False).train(
+        batches, {}, opt, scheduler=sched, training_loss=loss, eval_losses={},
+        save_dir=tmp_path, start_epoch=5)
+    assert float(opt.learning_rate) == pytest.approx(sched(5))
+
+
+def test_step_objects_and_bad_schedulers(tmp_path):
+    import mlx.optimizers as optim
+    from neuralop_mlx import Trainer, AdamW
+
+    class Stepper:
+        n = 0
+
+        def step(self):
+            Stepper.n += 1
+
+    model, batches, loss = _tiny_setup()
+    Trainer(model=model, n_epochs=3, verbose=False).train(
+        batches, {}, AdamW(lr=1e-3), scheduler=Stepper(), training_loss=loss,
+        eval_losses={}, save_dir=tmp_path)
+    assert Stepper.n == 3
+    with pytest.raises(TypeError):
+        Trainer(model=model, n_epochs=1, verbose=False).train(
+            batches, {}, AdamW(lr=1e-3), scheduler=0.5, training_loss=loss,
+            eval_losses={}, save_dir=tmp_path)
+    with pytest.raises(ValueError, match="already has a learning-rate schedule"):
+        Trainer(model=model, n_epochs=1, verbose=False).train(
+            batches, {}, optim.AdamW(learning_rate=optim.cosine_decay(1e-3, 30)),
+            scheduler=lambda e: 1e-3, training_loss=loss, eval_losses={},
+            save_dir=tmp_path)
