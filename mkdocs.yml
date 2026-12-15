@@ -1,4 +1,4 @@
-site_name: glacier-ml-fno
+site_name: GLACIER FNO
 site_description: >-
   Fourier neural operators for GLACIER's 3+1D hydrodynamic evolutions: the models and why they
   were extended, normalization, lazy data from the OSDF, training and evaluation in PyTorch and MLX.

@@ -3,10 +3,18 @@ hide:
   - navigation
 ---
 
-# glacier-ml-fno { .glacier-title }
+# GLACIER FNO { .glacier-title }
 
 **Fourier neural operators that learn the 3+1D hydrodynamic evolution of heavy-ion collisions,
 trained on GLACIER's productions.**
+
+!!! danger "3+1D is work in progress"
+    The 3+1D models on this site are in development: none is validated or published, and the
+    results here are tests, not physics. The published work is the 2+1D, boost-invariant FNO
+    surrogate of MUSIC hydro by
+    [D. Stewart and J. Putschke, Phys. Rev. C 113, 014904 (2026)](https://doi.org/10.1103/jsh8-6tm7)
+    ([arXiv:2507.23598](https://arxiv.org/abs/2507.23598)); its trained models are on
+    [Zenodo](https://doi.org/10.5281/zenodo.16647726) and run in GLACIER through `PyFNOHydro`.
 
 glacier-ml-fno trains surrogates of the viscous hydrodynamics in a heavy-ion event: given the
 initial state at $\tau_0$, a 4D Fourier neural operator (FNO) predicts the energy density and the
