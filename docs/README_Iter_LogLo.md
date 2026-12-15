@@ -417,7 +417,7 @@ subtracting the two on the same events does. That difference **is** the exposure
 bias, and `rollout_gap` reports it per τ.
 
 ```python
-from rollout import rollout_from_ic
+from glacierfno.rollout import rollout_from_ic
 
 pred = rollout_from_ic(model, ic, n_steps=37, normalizer=nz, device=dev,
                        tau_min=0.58, dtau=0.1)      # ic: (N, 4, X, Y, Z, 1)
