@@ -35,6 +35,135 @@ Python and the configs: [Remote data](../data/remote.md).
 | `glacier-osdf` | glacier's `js_osdf.py`: `login`, `ls`, `download`, `upload`, `du`, `rm` on the OSDF |
 | `pelican` | the Pelican CLI: `pelican object get/put`, the last resort |
 
+## How it works
+
+The image holds everything a run needs except your data and your results: the code at one
+commit, Python with PyTorch for one CUDA version, and the tools to move data. You start it with
+your run directory mounted at `/work`; every command works there, so the configs, the data
+cache, the checkpoints and the logs stay in your directory after the container exits. Nothing
+is installed on the host besides Docker (with the NVIDIA container toolkit) or Apptainer.
+
+## Step by step: a first run
+
+The same steps on a Lambda instance, a cluster node (with Apptainer, below) or the GB10.
+
+**1. Choose the image.** `cu126` for V100 … H100 and GH200; `cu130` for Blackwell (B200,
+GB200, RTX 50xx) and the GB10. On the host:
+
+```bash
+IMAGE=ghcr.io/glacier-hic/glacier-ml-fno:cu130     # or :cu126
+docker pull "$IMAGE"
+```
+
+Before the images are published, or to test a branch, build one instead (a few minutes; from a
+clone of the repository, in `packaging/container`):
+
+```bash
+docker build -t glacier-ml-fno:cu130-local -f Dockerfile.train \
+    --build-arg CUDA_VERSION=13.0.2 --build-arg TORCH_CUDA=cu130 --build-arg FNO_REF=main .
+IMAGE=glacier-ml-fno:cu130-local
+```
+
+**2. Make a run directory** and, to reuse an OSDF login the host already has, the folder for it:
+
+```bash
+mkdir -p ~/fno-runs/test01/.config && cd ~/fno-runs/test01
+mkdir -p ~/.config/js_osdf
+```
+
+**3. Start the container** with a shell in it:
+
+```bash
+docker run --rm -it --gpus all --ipc=host --user "$(id -u):$(id -g)" \
+    -v "$PWD:/work" -v "$HOME/.config/js_osdf:/work/.config/js_osdf" "$IMAGE"
+```
+
+`--gpus all` gives it the GPUs, `--ipc=host` the shared memory the DataLoader workers need,
+`--user` keeps the files yours, `-v "$PWD:/work"` mounts the run directory, and the second `-v`
+shares the OSDF login with the host (leave it out to log in inside the container; the login
+then stays in this run directory's `.config/`). The prompt is now inside, in `/work`.
+
+**4. Copy the configs** into the run directory:
+
+```bash
+glacier-fno-init
+```
+
+`config.yaml` (training), `config_resume.yaml` and `config_eval.yaml` appear; their data cache is
+`./data/cache`. They train on GLACIER's public Au+Au test production, as they are.
+
+**5. Check the machine:**
+
+```bash
+glacier-fno-check
+```
+
+It prints the build (commits, torch, CUDA), the GPU, `/dev/shm`, and the size of a test file on
+the OSDF, and ends with `All checks passed.` A `PROBLEM:` line says what to change (the other
+image, `--ipc=host`, `--gpus all`).
+
+**6. Train one epoch:**
+
+```bash
+fno-train
+```
+
+The first run downloads the two test files (1.2 GB) into `data/cache/`. Look for
+`Using device: cuda:0` and a line `[0] time=…, avg_loss=…, lr=…` (about 36 s on the GB10). The
+checkpoints are in `checkpoints/` (about 7 GB for the default 4D FNO), the log and curves in
+`out/`.
+
+**7. Evaluate** on the held-out events:
+
+```bash
+fno-evaluate
+```
+
+It prints the metric tables and writes `out_eval/` (`metrics_eval.json`, figures).
+
+**8. The OSDF by hand.** Reading `/fno4hic` needs no login:
+
+```bash
+glacier-osdf ls test/glacierfno/AuAu_0_10_hydro
+glacier-osdf download 'test/glacierfno/AuAu_0_10_hydro/*_0001.json' --to osdf-test   # a small file; *.h5 for the data
+```
+
+Writing needs a login with write access to `/fno4hic` (with the mount of step 3, the host's
+login is used if there is one):
+
+```bash
+glacier-osdf status                  # logged in? which scopes, until when
+glacier-osdf login                   # if not: open the link it prints, in any browser
+T=test/container-check/$(date +%Y%m%d-%H%M)
+glacier-osdf upload out --prefix "$T" --as logs --dry-run    # what it would do
+glacier-osdf upload out --prefix "$T" --as logs              # -> osdf:///fno4hic/$T/logs/
+glacier-osdf ls "$T/logs"
+glacier-osdf download "$T/logs" --to roundtrip && diff -r out roundtrip/logs && echo "same files"
+glacier-osdf rm -r "$T" --dry-run && glacier-osdf rm -r "$T"  # clean up; asks first
+```
+
+The Pelican CLI is the fallback if `glacier-osdf` fails:
+
+```bash
+pelican object get osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro/AuAu_0_10_glacierfno_test_0001.json osdf-test/
+```
+
+**9. Upload from the workflow.** Set `output_prefix` in `config.yaml`, e.g.
+`output_prefix: osdf:///fno4hic/test/container-check/run01`, and train again: at the end
+`fno-train` uploads `out/` to `…/run01/logs/` and `checkpoints/` to `…/run01/checkpoints/`
+(about 7 GB with the default model). Remove the test with `glacier-osdf rm -r
+test/container-check/run01`.
+
+**10. Leave** with `exit`. Everything is in `~/fno-runs/test01`. For a real run, edit
+`config.yaml` (your `data_source`, `input_dir`, `input_files`, the model, `n_epochs`), and start
+it detached so it outlives the shell:
+
+```bash
+docker run -d --name test01 --gpus all --ipc=host --user "$(id -u):$(id -g)" \
+    -v "$PWD:/work" -v "$HOME/.config/js_osdf:/work/.config/js_osdf" "$IMAGE" fno-train
+docker logs -f test01
+```
+
 ## Docker: a cloud instance (Lambda, ...)
 
 The NVIDIA container toolkit must be on the host (Lambda's images have it).

@@ -102,10 +102,19 @@ GB10), amd64 and arm64, with Docker or Apptainer, the OSDF tools included
 [the website](https://glacier-hic.github.io/glacier-ml-fno/start/container/)):
 
 ```bash
-docker run --rm -it --gpus all --ipc=host --user "$(id -u):$(id -g)" -v "$PWD:/work" \
-    ghcr.io/glacier-hic/glacier-ml-fno:cu126
-glacier-fno-init && glacier-fno-check && fno-train      # inside: configs, checks, one epoch
+IMAGE=ghcr.io/glacier-hic/glacier-ml-fno:cu126          # 1. cu130 for Blackwell and the GB10
+mkdir -p ~/fno-runs/test01/.config ~/.config/js_osdf && cd ~/fno-runs/test01   # 2. a run dir (/work)
+docker run --rm -it --gpus all --ipc=host --user "$(id -u):$(id -g)" \
+    -v "$PWD:/work" -v "$HOME/.config/js_osdf:/work/.config/js_osdf" "$IMAGE"   # 3. a shell inside
+glacier-fno-init                                        # 4. the configs, into /work
+glacier-fno-check                                       # 5. GPU, shared memory, the OSDF
+fno-train                                               # 6. one epoch on the public test production
+fno-evaluate                                            # 7. the held-out events
+glacier-osdf ls test/glacierfno/AuAu_0_10_hydro         # 8. the OSDF by hand (login, upload, download)
 ```
+
+Each step explained, the OSDF upload test, Apptainer and SLURM, and building the image yourself
+(before it is published, or for a branch): [the website's Container page](https://glacier-hic.github.io/glacier-ml-fno/start/container/#step-by-step-a-first-run).
 
 ---
 
