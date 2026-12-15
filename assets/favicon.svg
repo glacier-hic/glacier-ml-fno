@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="507 222 481 481">
+  <title>GLACIER</title>
+  <polygon points="747.5,236 516,672 979,672" fill="#F2F6F9" stroke="#F2F6F9" stroke-width="20" stroke-linejoin="round"/>
+  <polygon points="747.5,258 530,666 965,666" fill="#183C5E" stroke="#183C5E" stroke-width="4" stroke-linejoin="round"/>
+  <polygon points="747.5,267 698,353 797,353" fill="#FFFFFF"/>
+  <polygon points="722,354 772,354 801.5,664 693.5,664" fill="#78CCEE"/>
+  <path d="M729.5 406 c6.0 -7 12.0 -7 18.0 0 s12.0 7 18.0 0" fill="none" stroke="#287DAF" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M726.5 458 c7.0 -7 14.0 -7 21.0 0 s14.0 7 21.0 0" fill="none" stroke="#287DAF" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M723.5 510 c8.0 -7 16.0 -7 24.0 0 s16.0 7 24.0 0" fill="none" stroke="#287DAF" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M720.5 562 c9.0 -7 18.0 -7 27.0 0 s18.0 7 27.0 0" fill="none" stroke="#287DAF" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M717.5 614 c10.0 -7 20.0 -7 30.0 0 s20.0 7 30.0 0" fill="none" stroke="#287DAF" stroke-width="2.6" stroke-linecap="round"/>
+</svg>

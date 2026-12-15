@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="490 248 1020 436" role="img" aria-label="GLACIER">
+  <title>GLACIER</title>
+  <!-- GLACIER's mark: the near-side jet (0) with its liquefied stripe, the away-side wake (pi) -->
+  <path d="M497 666 H1503 M747.5 666 V679 M1236 666 V679" stroke="#A0B4C8" stroke-width="4" fill="none"/>
+  <polygon points="747.5,258 530,666 965,666" fill="#5A86B2" stroke="#5A86B2" stroke-width="4" stroke-linejoin="round"/>
+  <polygon points="747.5,267 698,353 797,353" fill="#FFFFFF"/>
+  <polygon points="722,354 772,354 801.5,664 693.5,664" fill="#78CCEE"/>
+  <path d="M729.5 406 c6.0 -7 12.0 -7 18.0 0 s12.0 7 18.0 0" fill="none" stroke="#287DAF" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M726.5 458 c7.0 -7 14.0 -7 21.0 0 s14.0 7 21.0 0" fill="none" stroke="#287DAF" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M723.5 510 c8.0 -7 16.0 -7 24.0 0 s16.0 7 24.0 0" fill="none" stroke="#287DAF" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M720.5 562 c9.0 -7 18.0 -7 27.0 0 s18.0 7 27.0 0" fill="none" stroke="#287DAF" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M717.5 614 c10.0 -7 20.0 -7 30.0 0 s20.0 7 30.0 0" fill="none" stroke="#287DAF" stroke-width="2.6" stroke-linecap="round"/>
+  <polygon points="1002,666 1135.5,432 1217,573 1254,573 1335.5,432 1469,666" fill="#5A86B2" stroke="#5A86B2" stroke-width="4" stroke-linejoin="round"/>
+  <polygon points="1135.5,440 1111,480 1160,480" fill="#FFFFFF"/>
+  <polygon points="1335.5,440 1311,480 1360,480" fill="#FFFFFF"/>
+</svg>
