@@ -49,7 +49,7 @@ Options:
                   Example: --torch 2.5.1
                   The matching torchvision is resolved automatically.
   --gcs           Install Google Cloud Storage backend (gcsfs, google-cloud-storage).
-                  Enables gs:// URIs in read_3d_root.py / read_3d_hdf5.py.
+                  Enables gs:// URIs in glacierfno.remote (training data).
   -h, --help      Show this message and exit.
 
 Flags may be combined, e.g.:
@@ -411,9 +411,9 @@ fi
 
 # ── local editable installs (both platforms) ──────────────────────────────────
 # glacier's pyglacier with evolution_layout (the reader's file layout): a checkout's or the
-# installed one if it has it, else glacier at PYGLACIER_PIN (branch evolution-layout) until a
+# installed one if it has it, else glacier at PYGLACIER_PIN (main, with evolution_layout) until a
 # glacier release carries it.
-PYGLACIER_PIN="4551ad3aff036f24c1bef945a005bbe54361f8ac"
+PYGLACIER_PIN="fdc8570f487976c65582ac453db4c8731b928ddf"
 if python3 -c "import pyglacier.evolution_layout" 2>/dev/null; then
     log "pyglacier with evolution_layout found: $(python3 -c 'import pyglacier, os; print(os.path.dirname(pyglacier.__file__))')"
 else
