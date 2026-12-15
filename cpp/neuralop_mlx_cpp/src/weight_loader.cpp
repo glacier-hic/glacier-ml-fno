@@ -232,7 +232,7 @@ static WeightMap strip_prefix(const WeightMap& W, const std::string& prefix) {
   WeightMap out;
   for (const auto& [k, v] : W) {
     if (k.size() > prefix.size() && k.substr(0, prefix.size()) == prefix)
-      out[k.substr(prefix.size())] = v;
+      out.insert_or_assign(k.substr(prefix.size()), v);   // mx::array has no default constructor
   }
   return out;
 }
@@ -241,9 +241,9 @@ void load_weights_from_map(FNOTauEta& model, const WeightMap& W,
                             bool is_pt_format) {
   // Load tau_max / eta_max scalars if present.
   if (auto it = W.find("_tau_max"); it != W.end())
-    model.tau_max = mx::item<float>(it->second);
+    model.tau_max = it->second.item<float>();
   if (auto it = W.find("_eta_max"); it != W.end())
-    model.eta_max = mx::item<float>(it->second);
+    model.eta_max = it->second.item<float>();
 
   // Strip the FNO sub-model prefix and delegate to the existing FNO loader.
   // MLX format uses "_fno." prefix; PyTorch format uses "fno." prefix.

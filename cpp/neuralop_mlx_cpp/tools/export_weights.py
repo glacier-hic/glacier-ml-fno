@@ -65,7 +65,8 @@ def _resolve_fno_params(cfg: dict) -> dict:
         "n_layers":                 fno.get("n_layers", 4),
         "lifting_channel_ratio":    float(fno.get("lifting_channel_ratio",    2.0)),
         "projection_channel_ratio": float(fno.get("projection_channel_ratio", 2.0)),
-        "positional_embedding":     bool( fno.get("positional_embedding",     True)),
+        # neuralop's "grid" (or true) adds the coordinate channels; null / false / "none" not
+        "positional_embedding":     fno.get("positional_embedding", "grid") not in (None, False, "none", "None"),
         "use_channel_mlp":          bool( fno.get("use_channel_mlp",          True)),
         "channel_mlp_expansion":    float(fno.get("channel_mlp_expansion",    0.5)),
         "fno_skip":                       fno.get("fno_skip",          "linear"),
@@ -75,8 +76,15 @@ def _resolve_fno_params(cfg: dict) -> dict:
 
 
 def _build_mlx_model(params: dict):
-    """Construct an MLX FNO model with the given hyper-parameters."""
+    """Construct an MLX FNO model with the given hyper-parameters.
+
+    neuralop_mlx's FNO takes ``positional_embedding="grid"`` or ``None`` (a bool would
+    silently build no embedding) and has no ``fft_norm``: its FFTs are neuralop's default,
+    "forward". The JSON for the C++ library keeps the bool and fft_norm.
+    """
     from neuralop_mlx.models.fno import FNO
+    if params.get("fft_norm", "forward") != "forward":
+        raise ValueError(f"fft_norm={params['fft_norm']!r}: neuralop_mlx supports 'forward' only")
     return FNO(
         n_modes=params["n_modes"],
         in_channels=params["in_channels"],
@@ -85,12 +93,11 @@ def _build_mlx_model(params: dict):
         n_layers=params["n_layers"],
         lifting_channel_ratio=params["lifting_channel_ratio"],
         projection_channel_ratio=params["projection_channel_ratio"],
-        positional_embedding=params.get("positional_embedding", True),
+        positional_embedding="grid" if params.get("positional_embedding", True) else None,
         use_channel_mlp=params.get("use_channel_mlp", True),
         channel_mlp_expansion=params.get("channel_mlp_expansion", 0.5),
         fno_skip=params.get("fno_skip", "linear"),
         channel_mlp_skip=params.get("channel_mlp_skip", "soft-gating"),
-        fft_norm=params.get("fft_norm", "forward"),
     )
 
 

@@ -42,6 +42,7 @@ add_library(neuralop_mlx_cpp STATIC
   src/fno_blocks.cpp
   src/fno.cpp
   src/weight_loader.cpp
+  src/fno_tau_eta.cpp
 )
 
 target_include_directories(neuralop_mlx_cpp
@@ -118,4 +119,4 @@ target_compile_options(fno_infer PRIVATE ${MLX_CXX_FLAGS})
 # ── Quick build instructions printed at configure time ───────────────────────
 message(STATUS "")
 message(STATUS "Build: cmake --build . --target fno_infer")
-message(STATUS "Usage: ./fno_infer <weights.safetensors> <config.json> <B> <d0> [d1 ...]")
+message(STATUS "Usage: ./fno_infer [--cpu] [--seed N] [--input x.safetensors] [--output y.safetensors] <weights.safetensors> <config.(json|yaml)> <B> <d0> [d1 ...]")

@@ -1,18 +1,28 @@
 // examples/infer.cpp — minimal inference demo for neuralop_mlx_cpp
 //
 // Usage:
-//   ./fno_infer [--cpu] <weights.safetensors> <config.(json|yaml)> <B> <d0> [d1 d2 …]
+//   ./fno_infer [flags] <weights.safetensors> <config.(json|yaml)> <B> <d0> [d1 d2 …]
+//   ./fno_infer [flags] --input x.safetensors <weights.safetensors> <config.(json|yaml)>
 //
 // Flags:
-//   --cpu   Force CPU matmul path even in Metal builds (useful for benchmarking)
+//   --cpu, --matmul   the reshape + batched-matmul spectral contraction instead of the Metal
+//                     kernel. It still runs on MLX's default device (the GPU on a Mac), not on
+//                     the CPU: use it to compare the two contractions.
+//   --seed N          seed of the random input (default 0), so runs can be compared
+//   --input FILE      read the input from FILE.safetensors (key "x", float32,
+//                     (B, C, d0, d1, …)) instead of a random one; B and the dims then come
+//                     from the file
+//   --output FILE     write the input and the output to FILE.safetensors (keys "x", "y")
 //
 // Examples:
 //   ./fno_infer weights.safetensors model_config.json 1 50 50 50 10
 //   ./fno_infer --cpu weights.safetensors config_test_train.yaml 1 50 50 50 10
+//   ./fno_infer --input x.safetensors --output y.safetensors weights.safetensors config.yaml
 
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -29,32 +39,60 @@ using namespace neuralop;
 int main(int argc, char* argv[]) {
   // ── Parse flags ────────────────────────────────────────────────────────────
   bool force_cpu = false;
+  uint64_t seed = 0;
+  std::string input_path, output_path;
   std::vector<const char*> pos_args;
   for (int i = 1; i < argc; ++i) {
-    if (std::string(argv[i]) == "--cpu") force_cpu = true;
+    const std::string a = argv[i];
+    const bool has_value = i + 1 < argc;
+    if (a == "--cpu" || a == "--matmul") force_cpu = true;
+    else if (a == "--seed" && has_value) seed = std::strtoull(argv[++i], nullptr, 10);
+    else if (a == "--input" && has_value) input_path = argv[++i];
+    else if (a == "--output" && has_value) output_path = argv[++i];
     else pos_args.push_back(argv[i]);
   }
 
-  if (pos_args.size() < 4) {
+  const size_t n_required = input_path.empty() ? 4 : 2;
+  if (pos_args.size() < n_required) {
     std::cerr << "Usage: " << argv[0]
-              << " [--cpu] <weights.safetensors> <config.(json|yaml)>"
-                 " <batch> <d0> [d1 d2 …]\n";
+              << " [--cpu] [--seed N] [--output y.safetensors]"
+                 " <weights.safetensors> <config.(json|yaml)> <batch> <d0> [d1 d2 …]\n"
+              << "       " << argv[0]
+              << " [--cpu] --input x.safetensors [--output y.safetensors]"
+                 " <weights.safetensors> <config.(json|yaml)>\n";
     return 1;
   }
 
   if (force_cpu) {
     neuralop::spectral_contract_force_cpu(true);
-    std::cout << "[Mode] CPU matmul (--cpu flag set)\n";
+    std::cout << "[Mode] matmul contraction (--cpu), on MLX's default device\n";
   } else {
-    std::cout << "[Mode] Metal kernel (default)\n";
+    std::cout << "[Mode] Metal kernel if built, else the matmul contraction\n";
   }
 
   const std::string weights_path = pos_args[0];
   const std::string config_path  = pos_args[1];
-  const int         batch        = std::atoi(pos_args[2]);
 
+  // The input: from --input, or random (seeded) with the shape on the command line.
+  std::optional<mx::array> file_input;
+  int batch = 0;
   std::vector<int> spatial;
-  for (size_t i = 3; i < pos_args.size(); ++i) spatial.push_back(std::atoi(pos_args[i]));
+  if (!input_path.empty()) {
+    try {
+      auto loaded = mx::load_safetensors(input_path).first;
+      auto it = loaded.find("x");
+      if (it == loaded.end()) throw std::runtime_error("no key \"x\" in " + input_path);
+      file_input = mx::astype(it->second, mx::float32);
+    } catch (const std::exception& e) {
+      std::cerr << "Failed to read the input: " << e.what() << "\n";
+      return 1;
+    }
+    batch = file_input->shape(0);
+    for (int i = 2; i < file_input->ndim(); ++i) spatial.push_back(file_input->shape(i));
+  } else {
+    batch = std::atoi(pos_args[2]);
+    for (size_t i = 3; i < pos_args.size(); ++i) spatial.push_back(std::atoi(pos_args[i]));
+  }
 
   if (spatial.empty()) {
     std::cerr << "Error: provide at least one spatial dimension\n";
@@ -127,7 +165,13 @@ int main(int argc, char* argv[]) {
   }
   std::cout << "]\n";
 
-  auto input = mx::random::normal(input_shape);
+  if (file_input && file_input->shape(1) != cfg.in_channels) {
+    std::cerr << "Error: the input has " << file_input->shape(1)
+              << " channels, the model " << cfg.in_channels << "\n";
+    return 1;
+  }
+  mx::random::seed(seed);
+  auto input = file_input ? *file_input : mx::random::normal(input_shape);
   mx::eval(input);  // realise input before timing
 
   // ── Warm-up + inference ────────────────────────────────────────────────────
@@ -164,5 +208,9 @@ int main(int argc, char* argv[]) {
   }
   std::cout << "\n";
 
+  if (!output_path.empty()) {
+    mx::save_safetensors(output_path, {{"x", input}, {"y", output}});
+    std::cout << "Input and output written to " << output_path << "\n";
+  }
   return 0;
 }
