@@ -109,6 +109,7 @@ log_directly    = cfg.get('log_directly', True)
 norm_cfg        = cfg.get('normalization', {'name': 'none'})
 norm_chunk_size = cfg.get('norm_chunk_size', 64)
 downsample_cfg  = cfg.get('downsample')
+seed            = cfg.get('seed', None)   # int: same init, shuffle and losses run to run
 
 loader_cfg      = cfg.get('loader', {}) or {}
 num_workers     = loader_cfg.get('num_workers', 0)
@@ -144,9 +145,18 @@ log(f'num_workers:      {num_workers}')
 if _nw_note:
     log(_nw_note)
 log(f'normalization:    {norm_cfg}')
+log(f'seed:             {seed}')
 log(f'model_dir:        {model_dir}')
 if output_prefix:
     log(f'output_prefix:    {output_prefix}')
+
+if seed is not None:
+    import mlx.core as mx
+    import numpy as np
+    import torch
+    mx.random.seed(seed)        # model init
+    torch.manual_seed(seed)     # the DataLoader shuffle
+    np.random.seed(seed)
 
 # ---------------------------------------------------------------------------
 # data
