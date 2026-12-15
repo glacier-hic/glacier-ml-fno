@@ -9,6 +9,8 @@ build*/
 *.code-workspace
 train/*.json
 *.svg
+# ... except the website's logo and favicon
+!docs/site/assets/**/*.svg
 train*/*/
 train*/*.pt
 train*/*.pkl
