@@ -23,13 +23,22 @@ for r in "${runs[@]}"; do
   [ -n "${N_EPOCHS:-}" ] && sed -i "s#^n_epochs: .*#n_epochs: $N_EPOCHS#" "$cfg"
   {
     echo "run: $name   started: $(date -Is)   host: $(hostname)"
-    echo "git: $(git -C "$repo" rev-parse HEAD)  branch: $(git -C "$repo" rev-parse --abbrev-ref HEAD)"
-    git -C "$repo" status --short
+    # a clone has git; a copy made with `git archive` carries the commit in .git_commit
+    commit=$(git -C "$repo" rev-parse HEAD 2>/dev/null || cat "$repo/.git_commit" 2>/dev/null || echo n/a)
+    echo "git: $commit  branch: $(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null || echo n/a)"
+    git -C "$repo" status --short 2>/dev/null || true
     python -c "import torch, neuralop, glacierfno; print('torch', torch.__version__, 'cuda', torch.version.cuda, 'neuralop', neuralop.__file__, 'glacierfno', glacierfno.__file__)"
     nvidia-smi -L 2>/dev/null || true
+    cat /opt/glacier-ml-fno/BUILD_INFO.txt 2>/dev/null || true
   } > "$rd/provenance.txt"
   echo "[$name] training ($(date +%H:%M))"
-  /usr/bin/time -v python train.py --config "$cfg" > "$rd/train.stdout" 2> "$rd/train.time"
+  t0=$(date +%s)
+  if [ -x /usr/bin/time ]; then
+    /usr/bin/time -v python train.py --config "$cfg" > "$rd/train.stdout" 2> "$rd/train.time"
+  else
+    python train.py --config "$cfg" > "$rd/train.stdout" 2> "$rd/train.stderr"
+    echo "Elapsed (wall clock) time (h:mm:ss or m:ss): 0:$(( $(date +%s) - t0 ))" > "$rd/train.time"
+  fi
   sed -e "s#RUNDIR#./$rd#g" "$here/eval.yaml" > "$rd/eval.yaml"
   echo "[$name] evaluating ($(date +%H:%M))"
   python evaluate.py --config "$rd/eval.yaml" > "$rd/eval.stdout" 2>&1
