@@ -337,7 +337,7 @@ fi
 hdr "Local editable packages"
 # ══════════════════════════════════════════════════════════════════════════════
 
-for _pkg in "python" "neuraloperator-4d-2.0.0"; do
+for _pkg in "python" "external/neuraloperator-4d-2.0.0"; do
     _dir="$REPO_ROOT/$_pkg"
     if [[ -f "$_dir/pyproject.toml" || -f "$_dir/setup.py" ]]; then
         pass "$_pkg  — source present"
@@ -350,7 +350,7 @@ done
 # ── shadow check: warn if system packages would shadow local ones ─────────────
 hdr "Shadowing check (system vs. local editable)"
 _shadow_ok=true
-for _pkg_import in "neuralop:neuraloperator-4d-2.0.0" "glacierfno:python"; do
+for _pkg_import in "neuralop:external/neuraloperator-4d-2.0.0" "glacierfno:python"; do
     _import="${_pkg_import%%:*}"
     _local="${_pkg_import##*:}"
     _loc=$(python3 -c "

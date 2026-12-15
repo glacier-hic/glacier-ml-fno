@@ -1,6 +1,6 @@
 """MLX LogLoTauEta — mirrors the torch spec tests.
 
-Companion to ``neuraloperator-4d-2.0.0/neuralop/models/tests/test_loglo_tau_eta.py``.
+Companion to ``external/neuraloperator-4d-2.0.0/neuralop/models/tests/test_loglo_tau_eta.py``.
 The gates that matter most here are the Markovian contract (every τ slice
 independent) and the two mode-accounting traps: the local branch must keep every
 mode inside its patch, and the η band must equal a 4D FNO's for the same entry.

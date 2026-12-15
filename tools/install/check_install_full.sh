@@ -336,7 +336,7 @@ fi
 # ══════════════════════════════════════════════════════════════════════════════
 hdr "Local editable packages"
 # ══════════════════════════════════════════════════════════════════════════════
-for _pkg in "python" "neuraloperator-4d-2.0.0"; do
+for _pkg in "python" "external/neuraloperator-4d-2.0.0"; do
     _dir="$REPO_ROOT/$_pkg"
     if [[ -f "$_dir/pyproject.toml" || -f "$_dir/setup.py" ]]; then
         pass "$_pkg  — source present"

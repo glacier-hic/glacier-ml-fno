@@ -1,7 +1,7 @@
 """LOGLO block primitives (MLX) — global + local + HFP spatial branches.
 
 MLX transcription of the helper classes in
-``neuraloperator-4d-2.0.0/neuralop/models/loglo_tau_eta.py`` (arXiv:2504.04260
+``external/neuraloperator-4d-2.0.0/neuralop/models/loglo_tau_eta.py`` (arXiv:2504.04260
 Eq. 2).  Kept in ``layers/`` rather than inlined in the model so the layer-level
 parity tests can run on their own.
 

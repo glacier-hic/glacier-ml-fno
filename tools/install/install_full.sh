@@ -413,8 +413,8 @@ fi
 log "Installing glacierfno + neuralop_mlx (editable, python/[$EXTRAS]) ..."
 $PIP install -e "$REPO_ROOT/python[$EXTRAS]"
 
-NEURALOP_DIR="$REPO_ROOT/neuraloperator-4d-2.0.0"
-log "Installing neuraloperator-4d-2.0.0 (editable) ..."
+NEURALOP_DIR="$REPO_ROOT/external/neuraloperator-4d-2.0.0"
+log "Installing external/neuraloperator-4d-2.0.0 (editable) ..."
 $PIP install -e "$NEURALOP_DIR"
 
 # ── nbstripout git hook ───────────────────────────────────────────────────────

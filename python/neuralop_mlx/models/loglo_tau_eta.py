@@ -1,6 +1,6 @@
 """LOGLO-FNO with τ/η coordinate conditioning (MLX) — a **spatial** 3+1D operator.
 
-MLX transcription of ``neuraloperator-4d-2.0.0/neuralop/models/loglo_tau_eta.py``.
+MLX transcription of ``external/neuraloperator-4d-2.0.0/neuralop/models/loglo_tau_eta.py``.
 See that file for the full argument; the short version:
 
 I/O stays ``(B, C, X, Y, Z, T)`` for collate/loss compatibility, but **T is purely

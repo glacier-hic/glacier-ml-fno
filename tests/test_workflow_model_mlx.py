@@ -119,7 +119,7 @@ class TestTauGridOrigin:
     def test_agrees_with_the_torch_factory(self):
         """The two backends must not label the same data differently."""
         try:
-            sys.path.insert(0, str(_ROOT / "neuraloperator-4d-2.0.0"))
+            sys.path.insert(0, str(_ROOT / "external" / "neuraloperator-4d-2.0.0"))
             torch_model = _load_module(
                 "workflow_torch_model", _ROOT / "workflow_torch" / "_model.py")
         except Exception as exc:                      # pragma: no cover

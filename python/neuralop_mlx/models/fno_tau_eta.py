@@ -1,6 +1,6 @@
 """FNOTauEta (MLX) — FNO extended with sinusoidal τ/η positional embeddings.
 
-Mirrors neuraloperator-4d-2.0.0/neuralop/models/fno_tau_eta.py in the MLX
+Mirrors external/neuraloperator-4d-2.0.0/neuralop/models/fno_tau_eta.py in the MLX
 backend. See that file for full design notes.
 
 Tensor layout: (B, C, X, Y, Z, T)

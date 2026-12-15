@@ -1,6 +1,6 @@
 """causal_fno_4d (MLX) — 4D FNO with a structurally causal time axis.
 
-MLX transcription of ``neuraloperator-4d-2.0.0/neuralop/models/causal_fno_4d.py``.
+MLX transcription of ``external/neuraloperator-4d-2.0.0/neuralop/models/causal_fno_4d.py``.
 See that file for the full design notes; the physics argument in one paragraph:
 
 The standard FNO applies a single FFT-based spectral convolution jointly over all
