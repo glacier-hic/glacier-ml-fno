@@ -1,0 +1,130 @@
+---
+hide:
+  - navigation
+---
+
+# glacier-ml-fno { .glacier-title }
+
+**Fourier neural operators that learn the 3+1D hydrodynamic evolution of heavy-ion collisions,
+trained on GLACIER's productions.**
+
+glacier-ml-fno trains surrogates of the viscous hydrodynamics in a heavy-ion event: given the
+initial state at $\tau_0$, a 4D Fourier neural operator (FNO) predicts the energy density and the
+flow velocity on the whole $(x, y, \eta_s, \tau)$ grid of the evolution, in one forward pass. The
+training data are the hydro evolutions that [GLACIER](https://glacier-hic.github.io/glacier/)'s
+productions write (MUSIC 3+1D, Au+Au and Pb+Pb, with and without jets); trained models run back
+inside X-SCAPE through glacier-contrib.
+
+The repository extends the 4D FNO of a minimal fork of
+[neuraloperator](https://github.com/neuraloperator/neuraloperator) with the structure of the
+problem: τ and η coordinates as input channels, causality in τ, a trunk that knows the
+Bjorken-like expansion, and normalizations that take out the orders of magnitude the energy
+density falls over. It reads the production files lazily, from disk or from the OSDF, so a
+unified-memory GPU holds the model and not copies of the data.
+
+![One Au+Au 0-10 % event of the test production: the energy density at mid-rapidity at four times, and along eta_s and tau at x = y = 0](assets/img/auau_hydro_evolution.png)
+
+*One Au+Au 0–10 % event at 200 GeV from the GLACIER test production: the energy density at
+$\eta_s = 0$ at four times, and at $x = y = 0$ along $\eta_s$ and $\tau$ (log scale). The
+fluctuating initial state smooths and expands while $e$ falls from about 55 to 0.3 GeV/fm³:
+the range the [normalization](norm/index.md) has to tame. Read with
+`glacierfno.data.evolution_array.EvolutionArray` from `AuAu_0_10_glacierfno_test_0001.h5`.*
+
+<div class="grid cards" markdown>
+
+-   :material-function-variant:{ .lg .middle } **Models**
+
+    ---
+
+    The 4D FNO and what the fork changes, the τ/η embedding, the causal FNO and the LOGLO
+    trunk: why each was added, how it is built and when to use it.
+
+    [:octicons-arrow-right-24: Models](models/index.md)
+
+-   :material-scale-balance:{ .lg .middle } **Normalization**
+
+    ---
+
+    The energy density spans orders of magnitude and falls roughly like $\tau^{-4/3}$. The
+    etau75 family divides that out, analytically or from the training data.
+
+    [:octicons-arrow-right-24: Normalization](norm/index.md)
+
+-   :material-database-arrow-down:{ .lg .middle } **Data from the productions**
+
+    ---
+
+    GLACIER's HDF5 evolutions, read slice by slice into one shared-memory buffer per batch;
+    local, streamed or cached from the OSDF.
+
+    [:octicons-arrow-right-24: Data pipeline](data/index.md)
+
+-   :material-school:{ .lg .middle } **Train and evaluate**
+
+    ---
+
+    `workflow_torch`: train, resume and evaluate from one YAML config, with fingerprints that
+    keep trained events out of the test.
+
+    [:octicons-arrow-right-24: Train and evaluate](train/index.md)
+
+-   :material-apple:{ .lg .middle } **MLX and C++**
+
+    ---
+
+    An MLX port of the models for Apple silicon, a training test on Metal, and an experimental
+    C++ inference library.
+
+    [:octicons-arrow-right-24: MLX and C++](mlx/index.md)
+
+-   :material-snowflake:{ .lg .middle } **Part of GLACIER**
+
+    ---
+
+    GLACIER writes the files, `pyglacier.evolution_layout` describes them, glacier-ml-fno
+    trains on them, glacier-contrib runs the models in X-SCAPE.
+
+    [:octicons-arrow-right-24: How it fits](about/glacier.md)
+
+</div>
+
+## Quick start
+
+!!! warning "Container and macOS wheel: in the works"
+    A container image and a macOS wheel for glacier-ml-fno, as GLACIER has them, are being
+    prepared. Until then, install from a clone with `tools/install/install.sh` into a conda
+    environment, as below and in [Install](start/install.md).
+
+On a Linux machine with an NVIDIA GPU, in GLACIER's `js_fno` conda environment:
+
+```bash
+git clone https://github.com/glacier-hic/glacier-ml-fno.git
+cd glacier-ml-fno
+conda activate js_fno
+bash tools/install/install.sh            # venv/ on top of the env
+source venv/bin/activate
+
+cd workflow_torch
+python train.py    --config config.yaml       # 10 test events from the OSDF, one epoch on the GPU
+python evaluate.py --config config_eval.yaml  # metrics and figures on held-out events
+```
+
+The default configuration downloads two files of the test production (10 events of
+64×64×32×112) from the OSDF into `data/cache/` and trains a plain FNO for one epoch, about a
+minute on an NVIDIA GB10. [Get started](start/index.md) covers the Mac, the options and what the
+outputs are.
+
+## The repository
+
+| Directory | What is in it |
+|---|---|
+| `python/glacierfno` | the package: data pipeline, normalization, losses, evaluation, remote data |
+| `python/neuralop_mlx` | the MLX port of the models |
+| `external/neuraloperator-4d-2.0.0` | the PyTorch FNO: a minimal fork of neuraloperator (MIT) |
+| `cpp/neuralop_mlx_cpp` | C++/Metal inference (experimental) |
+| `workflow_torch`, `workflow_mlx` | the training, resume and evaluation scripts and their configs |
+| `tools/` | install scripts, `bench_reader.py` |
+
+glacier-ml-fno is the former FNO4d; its last state is the tag `fno4d-final`
+([history](reference/history.md)). It is distributed under the GPL-3.0-or-later; the vendored
+neuraloperator fork keeps its MIT license ([credits](about/credits.md)).

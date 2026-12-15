@@ -1,0 +1,197 @@
+site_name: glacier-ml-fno
+site_description: >-
+  Fourier neural operators for GLACIER's 3+1D hydrodynamic evolutions: the models and why they
+  were extended, normalization, lazy data from the OSDF, training and evaluation in PyTorch and MLX.
+site_author: Joern Putschke and the GLACIER contributors
+site_url: https://glacier-hic.github.io/glacier-ml-fno/
+repo_url: https://github.com/glacier-hic/glacier-ml-fno
+repo_name: glacier-hic/glacier-ml-fno
+edit_uri: edit/main/docs/site/
+copyright: >-
+  glacier-ml-fno is distributed under the GNU General Public License v3.0 (GPLv3 or later);
+  the vendored neuraloperator fork keeps its MIT license.
+
+docs_dir: docs/site
+site_dir: _site
+
+exclude_docs: |
+  README.md
+  _tools/
+  __pycache__/
+
+theme:
+  name: material
+  custom_dir: docs/overrides     # partials/logo.html: the GLACIER mark, light and dark
+  icon:
+    repo: fontawesome/brands/github
+  favicon: assets/favicon.svg
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.indexes
+    - navigation.footer
+    - navigation.instant
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+    - content.action.edit
+    - toc.follow
+    - search.suggest
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom          # GLACIER's colours: assets/extra.css
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - md_in_html
+  - footnotes
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.highlight:
+      anchor_linenums: true
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+extra_css:
+  - assets/extra.css
+  - assets/api.css            # the Python API pages only (mkdocstrings markup)
+
+extra_javascript:
+  - assets/mathjax.js
+  - https://unpkg.com/mathjax@3.2.2/es5/tex-mml-chtml.js
+  - assets/diagram-zoom.js
+  - assets/api-signatures.js  # the Python API pages: module path muted, the name bold
+
+plugins:
+  - search
+  - glightbox:
+      skip_classes: [skip-lightbox]
+      touchNavigation: true
+      loop: false
+      effect: zoom
+      zoomable: true
+      draggable: true
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          paths: [python]
+          options:
+            extensions:
+              - docs/site/_tools/griffe_sphinx_roles.py   # :meth:`x` in docstrings -> `x`
+            allow_inspection: false
+            docstring_style: numpy
+            docstring_options:
+              warn_unknown_params: false
+              warn_missing_types: false
+            show_root_heading: true
+            show_root_full_path: true
+            heading_level: 3
+            show_source: false
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+            show_labels: false
+            members_order: source
+            filters: ["!^_"]
+            merge_init_into_class: true
+            separate_signature: false
+            docstring_section_style: list
+            show_signature_annotations: true
+            signature_crossrefs: true
+            line_length: 88
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/glacier-hic/glacier-ml-fno
+    - icon: material/snowflake
+      link: https://glacier-hic.github.io/glacier/
+      name: GLACIER, which writes the training data
+
+nav:
+  - Home: index.md
+  - About:
+      - about/index.md
+      - Why a neural-operator surrogate: about/why.md
+      - How it fits with GLACIER: about/glacier.md
+      - Credits and citing: about/credits.md
+  - Get started:
+      - start/index.md
+      - Install: start/install.md
+      - "Quick start: train on the test production": start/quickstart.md
+      - The data: start/data.md
+  - Models:
+      - models/index.md
+      - "The 4D FNO and what the fork changes": models/fno4d.md
+      - "τ/η positional embedding: FNOTauEta": models/tau-eta.md
+      - "Causal FNO: CausalFNO4D": models/causal.md
+      - "LOGLO trunk: LogLoTauEta": models/loglo.md
+      - Trajectory or autoregressive: models/trajectory.md
+      - Choosing a model: models/choosing.md
+  - Normalization:
+      - norm/index.md
+      - "The etau75 family": norm/etau75.md
+      - Data-driven references: norm/data-driven.md
+      - Losses: norm/losses.md
+  - Train and evaluate:
+      - train/index.md
+      - "Training: workflow_torch": train/training.md
+      - Windowing: train/windowing.md
+      - Evaluation and metrics: train/evaluation.md
+      - Train, test and overlap: train/overlap.md
+      - Memory on unified-memory GPUs: train/memory.md
+  - Data pipeline:
+      - data/index.md
+      - "The reader: EvolutionArray": data/reader.md
+      - "Remote data: OSDF and GCS": data/remote.md
+      - Downsampling, repadding, rechunking: data/tools.md
+  - MLX and C++:
+      - mlx/index.md
+      - "MLX training (test)": mlx/training.md
+      - C++ inference: mlx/cpp.md
+      - Porting status: mlx/porting.md
+  - Python API:
+      - api/index.md
+      - glacierfno.data: api/data.md
+      - Normalization and losses: api/norm.md
+      - Evaluation: api/eval.md
+      - glacierfno.remote: api/remote.md
+  - Reference:
+      - reference/index.md
+      - Config keys: reference/config.md
+      - Repository layout: reference/layout.md
+      - From FNO4d to glacier-ml-fno: reference/history.md
