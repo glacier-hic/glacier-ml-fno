@@ -76,7 +76,15 @@ fi
 echo ""
 echo "${BOLD}FNO4d install_full.sh pre-flight check${NC}"
 echo "  Platform : $OS $ARCH  (→ ${PLATFORM} install path)"
-echo "  Python   : $(python3 --version 2>&1)"
+# The interpreter install.sh builds on: the active conda env's own (on macOS `python3` can
+# be Homebrew's even inside a conda env), else python3.
+if [[ -n "${CONDA_PREFIX:-}" && -x "$CONDA_PREFIX/bin/python" ]]; then
+    BASE_PY="$CONDA_PREFIX/bin/python"
+else
+    BASE_PY="$(command -v python3)"
+fi
+
+echo "  Python   : $("$BASE_PY" --version 2>&1)"
 echo "  Env type : $ENV_TYPE  →  $ENV_NAME"
 [[ -n "$TORCH_VERSION" ]] && echo "  torch    : pinned to $TORCH_VERSION" \
                            || echo "  torch    : latest available"

@@ -58,7 +58,7 @@ On the GB10 and similar machines, in the `js_fno` conda env that GLACIER sets up
 for the GPU and pyglacier from a glacier checkout):
 
 ```bash
-git clone -b glacierfno https://github.com/glacier-hic/glacier-ml-fno.git
+git clone https://github.com/glacier-hic/glacier-ml-fno.git
 cd glacier-ml-fno
 conda activate js_fno
 bash tools/install/install.sh            # venv/ on top of the env; --gcs adds Google Cloud Storage
