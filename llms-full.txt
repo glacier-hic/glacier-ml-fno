@@ -797,9 +797,9 @@ The training files are GLACIER productions: X-SCAPE with MUSIC on the GPU, a 3D 
 
 ## How to cite glacier-ml-fno
 
-glacier-ml-fno has no paper and no DOI of its own. Cite:
+glacier-ml-fno has no paper of its own. Cite:
 
-1. **the repository**, <https://github.com/glacier-hic/glacier-ml-fno>, with the commit or tag you ran (the FNO4d code is the tag `fno4d-final`);
+1. **the release you used**, tagged `glacier-vX.Y.Z` (the first is `glacier-v0.1.0`), from <https://github.com/glacier-hic/glacier-ml-fno>: GitHub's *Cite this repository* gives the entry from [`CITATION.cff`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/CITATION.cff); with the commit if you ran one between releases (the FNO4d code is the tag `fno4d-final`);
 1. **the neuraloperator papers** above, if you used the PyTorch FNO;
 1. **the method papers** of the models you used, from the table above;
 1. **GLACIER and its modules** for the training data.
@@ -6012,7 +6012,7 @@ glacier-ml-fno was **FNO4d**. On 2026-12-14 the repository moved to the glacier-
 | 2026-10 – 11 | Codeberg                                              | shared-background pair files, training on `arr`, `arr_bg` or both legs (#28); the `fast_data` liquefier in the Bjorken frame (#29, #30)                                                                                                                                                                                   |
 | 2026-11-07   | Codeberg and the private GitHub repository `FNO4dDev` | the last FNO4d commit, tagged `fno4d-final`                                                                                                                                                                                                                                                                               |
 | 2026-12-14   | GitHub, `glacier-hic/glacier-ml-fno`                  | the private repository transferred to glacier-hic; cleanup, the `glacierfno` package, the reader on `pyglacier.evolution_layout`; public                                                                                                                                                                                  |
-| 2026-12-15   |                                                       | training on the full grid by default; fixes found while writing this site (below)                                                                                                                                                                                                                                         |
+| 2026-12-15   |                                                       | training on the full grid by default; fixes found while writing this site (below); the first release, `glacier-v0.1.0` ([CHANGELOG](https://github.com/glacier-hic/glacier-ml-fno/blob/main/CHANGELOG.md))                                                                                                                |
 
 ## What changed in the move
 
