@@ -83,15 +83,35 @@ def _cache_dir():
     return Path(d) if d else Path.home() / ".cache" / "fno4d" / "event_keys"
 
 
+def _is_remote(path):
+    return "://" in str(path) and not str(path).startswith("file://")
+
+
+def _open(path):
+    """h5py.File for a local path or a remote URI (osdf://, gs://): see remote.py."""
+    try:
+        from remote import open_h5
+    except ImportError:
+        from loc_libs.remote import open_h5
+    return open_h5(path)
+
+
 def _cache_file(path, h5_key):
     d = _cache_dir()
     if d is None:
         return None
-    tag = hashlib.sha1(f"{os.path.abspath(path)}|{h5_key}".encode()).hexdigest()[:20]
+    where = str(path) if _is_remote(path) else os.path.abspath(path)
+    tag = hashlib.sha1(f"{where}|{h5_key}".encode()).hexdigest()[:20]
     return d / f"{tag}.json"
 
 
 def _stamp(path):
+    if _is_remote(path):
+        try:
+            from remote import stat
+        except ImportError:
+            from loc_libs.remote import stat
+        return stat(path)
     st = os.stat(path)
     return {"path": os.path.abspath(path), "size": st.st_size, "mtime_ns": st.st_mtime_ns}
 
@@ -136,7 +156,7 @@ def file_event_keys(path, h5_key="arr", events=None, *, progress=None):
                 cached = {int(e): tuple(v) for e, v in c["keys"].items()}
         except (OSError, ValueError, KeyError):
             cached = {}
-    with h5py.File(path, "r") as f:
+    with _open(path) as f:
         ds = f[h5_key]
         n = ds.shape[0]
         want = range(n) if events is None else sorted({int(e) for e in events})
@@ -254,7 +274,7 @@ def _file_info(path):
     info = _stamp(path)
     info["name"] = os.path.basename(path)
     try:
-        with h5py.File(path, "r") as f:
+        with _open(path) as f:
             info["attrs"] = {k: _attr(f, k) for k in
                              ("nevents", "prod", "prod_seed", "prod_seed_source", "prod_campaign",
                               "prod_reuse", "master_seed", "file_uuid") if k in f.attrs}
@@ -277,7 +297,8 @@ def write_manifest(path, *, train, val, settings, previous=None):
         "format": MANIFEST_FORMAT, "version": MANIFEST_VERSION,
         "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "settings": settings,
-        "files": [_file_info(p) if os.path.exists(p) else {"path": p} for p in files],
+        "files": [_file_info(p) if _is_remote(p) or os.path.exists(p) else {"path": p}
+                  for p in files],
         "splits": {"train": train, "val": val},
         "history": (previous or {}).get("history", []) + [
             {"date": time.strftime("%Y-%m-%dT%H:%M:%S"), "settings": settings,

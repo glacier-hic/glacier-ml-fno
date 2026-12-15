@@ -101,14 +101,12 @@ downsample_cfg = cfg.get('downsample')
 odir = Path(args.odir if args.odir else cfg.get('odir', './out_precheck'))
 odir.mkdir(parents=True, exist_ok=True)
 
-if cfg.get('data_source', 'local') != 'local':
-    raise SystemExit("eta_profile_precheck only supports data_source 'local' — "
-                     "point --config at a config whose files are on disk.")
-
-source_paths = [str(Path(input_dir) / f) for f in input_files]
-for p in source_paths:
-    if not Path(p).exists():
-        raise FileNotFoundError(f'Input file not found: {p}')
+from remote import resolve_inputs                                   # noqa: E402
+source_paths = resolve_inputs(
+    input_files, data_source=cfg.get('data_source', 'local'), input_dir=input_dir,
+    remote_mode=cfg.get('remote_mode', 'download'),
+    cache_dir=cfg.get('cache_dir', cfg.get('local_data_dir', './data')),
+    gcs_key_file=cfg.get('gcs_key_file'))
 
 # ---------------------------------------------------------------------------
 # source + effective grid (mirrors build_dataloaders' own ordering)
@@ -181,8 +179,7 @@ print(f'tau: [{tau[0]:.3f} .. {tau[-1]:.3f}] ({n_tau} bins)   '
 # padded cell has ed == 0, so the reference floors it at eps and log(eps) =
 # -13.8 — an outlier no smooth basis can follow, and one that would otherwise
 # dominate the residual and drag every coefficient with it.  Liveness is derived
-# from the profiles themselves rather than from `ntau_freezeout`, so this works
-# for ROOT sources too.
+# from the profiles themselves rather than from `ntau_freezeout`.
 live = per_event.max(axis=1) > 0                       # (n_events, n_tau)
 n_live = live.sum(axis=0)
 live_frac = n_live / len(per_event)

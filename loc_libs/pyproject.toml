@@ -18,6 +18,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# OSDF: osdf:// training data (the default remote source) and uploads via glacier's js_osdf.py
+osdf = [
+    "pelicanfs>=1.4",
+    "aiowebdav2<1",
+]
 # GCS: download helper and checkpoint upload (data_source: gcs)
 #   pip install -e './loc_libs[gcs]'
 #   or: pip install -r requirements-gcs.txt

@@ -15,6 +15,8 @@
 # training_utils    – training helpers (enable_log_tee, patch_trainer_checkpoint)
 # parse_training_log – parse and plot neuralop training logs
 # NormFn / NormFn3d  – 3-D+1 normalisation functions (see loc_libs/README_NormFn3d.md)
-# gcs_utils         – Google Cloud Storage helpers (streaming via fsspec, file download)
+# remote            – training data and outputs on the OSDF (osdf://, default) or
+#                     Google Cloud Storage (gs://): download into a cache or stream
+# gcs_utils         – Google Cloud Storage upload/download helpers used by remote
 #                     Optional: requires  pip install -e './loc_libs[gcs]'
 #                               or:       pip install -r requirements-gcs.txt

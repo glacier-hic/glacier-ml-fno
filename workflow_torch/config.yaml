@@ -3,52 +3,55 @@
 #
 #   python train.py --config config.yaml
 #
-# Input type is inferred from the file extension: .h5/.hdf5 -> HDF5 source,
-# .root -> ROOT source (see config_root.yaml).  Everything else is shared.
+# Input: glacier / FNO4d evolution HDF5 files (pair files: see h5_key), on disk,
+# on the OSDF or on Google Cloud Storage (loc_libs/remote.py).
 #
-# Keys marked [local]    are read only when data_source is local.
-# Keys marked [download] are read only when data_source is gcs_download.
+# Keys marked [remote] are read only when data_source is osdf or gcs.
 # ---------------------------------------------------------------------------
 
 # --- mode selection --------------------------------------------------------
-data_source: local        # local | gcs_download | gcs_stream
-                          # gcs_stream is ROOT-only (h5py needs local paths)
+data_source: local        # local | osdf | gcs
+# remote_mode: download   # [remote] download (once, into cache_dir) | stream (h5py
+                          #   reads byte ranges over HTTP; no local copy)
 
 # --- output ----------------------------------------------------------------
 odir:      ./out          # logs, metrics, training curves
 model_dir: ./checkpoints  # best_model + normalizer.npz + periodic checkpoints
 
 # --- input data ------------------------------------------------------------
-input_dir: ../data        # [local] directory prepended to each input file
-input_files:              # all the same type; concatenated in order
+input_dir: ../data        # prepended to each input file: a directory, or for a
+                          #   remote source its URI, e.g. osdf:///fno4hic/RHIC/AuAu_dijet_viz
+                          #   or gs://bucket/path
+input_files:              # concatenated in order; a full URI is taken as it is
   - dAu_25ev_mb.h5
-  # - dAu_25ev_mb_2.h5                 # [local]    add more files
-  # - gs://test_fno/dAu_25ev_mb.h5     # [download] use full gs:// URIs
+  # - dAu_25ev_mb_2.h5
 
 nevents_in:  10           # events to use (-1 = all across all files)
-start_event:  0           # [HDF5] first global event index
-# h5_key: arr             # [HDF5] evolution to train on. Pair files (FastHydro /
+start_event:  0           # first global event index
+# h5_key: arr             # evolution to train on. Pair files (FastHydro /
                           #   PyJetscape PairH5Writer): arr = jet leg (bkg + deposition),
                           #   arr_bg = background leg (pure hydro), both = the two legs
                           #   as separate rows ([arr_bg, arr], interleaved per event)
-# unique_bg: null         # [HDF5] drop events that reuse an earlier background
+# unique_bg: null         # drop events that reuse an earlier background
                           #   (diag/bg_id); null = on for arr_bg, off for arr (also per
                           #   key under both); or per key: {arr_bg: true, arr: true}
-# group_split: true       # [HDF5] move the train/val cut so no background is on both
+# group_split: true       # move the train/val cut so no background is on both
                           #   sides (jets on a reused background, both legs of an event)
-# duplicate_check: warn   # [HDF5] fingerprint every train/val event, warn about collisions
+# duplicate_check: warn   # fingerprint every train/val event, warn about collisions
                           #   repeated in the inputs, write model_dir/data_manifest.json
                           #   (evaluate.py checks test events against it):
                           #   warn | error (stop on a train/val leak) | off.
-                          #   README_data_overlap.md
+                          #   docs/README_data_overlap.md
 lazy: true                # true = MultiH5Array, read per-batch (low RAM)
 
-# --- GCS [download] --------------------------------------------------------
-gcs_key_file: ./fnotest-wayne-gcs.json
-local_data_dir:    ../data
-overwrite_cache:   false
-gcs_show_progress: false
-# gcs_output_prefix: gs://test_fno/runs/run01   # upload odir+checkpoints after run
+# --- remote data and outputs [remote] --------------------------------------
+cache_dir:         ../data   # remote_mode download: files land in cache_dir/<osdf|gs>/<path>
+overwrite_cache:   false     # fetch again even if the cached copy has the remote size
+# gcs_key_file: ./my-gcs-key.json       # [gcs] service-account key
+# gcs_show_progress: false
+# output_prefix: osdf:///fno4hic/runs/run01   # upload odir (logs/) + model_dir (checkpoints/)
+                          #   after the run: osdf:///<namespace>/... (glacier's js_osdf.py,
+                          #   after js_osdf.py login) or gs://bucket/...
 
 # --- normalisation ---------------------------------------------------------
 normalization:

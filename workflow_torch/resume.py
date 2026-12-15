@@ -2,7 +2,7 @@
 
 # ---------------------------------------------------------------------------
 # workflow_torch/resume.py — resume PyTorch FNO training from a checkpoint.
-# Same data pipeline and model selector as train.py; HDF5 *or* ROOT input.
+# Same data pipeline, data sources and model selector as train.py.
 #
 # Usage:
 #   python resume.py [--config config_resume.yaml]
@@ -17,10 +17,11 @@
 #
 #   total_epochs        : 200
 #       Final epoch target.  remaining = total_epochs − resume_epoch.
-#   resume_model_source : local | gcs_download
-#   resume_model_dir    : ./checkpoints | gs://bucket/run/checkpoints
+#   resume_model_source : local | remote             (gcs_download = remote)
+#   resume_model_dir    : ./checkpoints | osdf:///fno4hic/runs/run01/checkpoints
+#                         | gs://bucket/run/checkpoints
 #       Directory holding the saved checkpoint.  Defaults to model_dir.
-#   local_model_cache   : ./cache/checkpoints        [gcs_download only]
+#   local_model_cache   : ./cache/checkpoints        [remote only]
 #   checkpoint_type     : last | periodic
 #       'last'     — last_model.pt (model + optimizer + scheduler + epoch).
 #       'periodic' — checkpoint_N/ subdir written by checkpoint_freq
@@ -54,10 +55,8 @@ args = parser.parse_args()
 with open(args.config) as f:
     cfg = yaml.safe_load(f)
 
-data_source = cfg.get('data_source', 'local')   # local | gcs_download | gcs_stream
-if data_source not in ('local', 'gcs_download', 'gcs_stream'):
-    raise ValueError(
-        f"data_source must be 'local', 'gcs_download', or 'gcs_stream', got: {data_source!r}")
+data_source = cfg.get('data_source', 'local')     # local | osdf | gcs
+remote_mode = cfg.get('remote_mode', 'download')  # download | stream (remote sources)
 
 # --- resume-specific config ------------------------------------------------
 resume_model_source = cfg.get('resume_model_source', 'local')
@@ -65,9 +64,11 @@ checkpoint_type     = cfg.get('checkpoint_type', 'last')
 checkpoint_epoch    = cfg.get('checkpoint_epoch', None)
 total_epochs        = int(cfg['total_epochs'])
 
-if resume_model_source not in ('local', 'gcs_download'):
+if resume_model_source == 'gcs_download':          # the former name
+    resume_model_source = 'remote'
+if resume_model_source not in ('local', 'remote'):
     raise ValueError(
-        f"resume_model_source must be 'local' or 'gcs_download', got: {resume_model_source!r}")
+        f"resume_model_source must be 'local' or 'remote', got: {resume_model_source!r}")
 if checkpoint_type not in ('last', 'periodic'):
     raise ValueError(f"checkpoint_type must be 'last' or 'periodic', got: {checkpoint_type!r}")
 if checkpoint_type == 'periodic' and checkpoint_epoch is None:
@@ -97,27 +98,16 @@ from data import build_source, build_dataloaders, validate_windowing, train_spli
 from data.fingerprint import record_training_data
 from _model import build_model, tau_grid_origin
 
+from remote import parse_source, resolve_inputs, upload_dir, fetch_dir, configure
+
 # ---------------------------------------------------------------------------
-# GCS imports
+# remote data and outputs (loc_libs/remote.py)
 # ---------------------------------------------------------------------------
+data_source, remote_mode = parse_source(data_source, remote_mode)
 gcs_key_file      = cfg.get('gcs_key_file', None)
-gcs_output_prefix = cfg.get('gcs_output_prefix', None)
 gcs_show_progress = cfg.get('gcs_show_progress', None)
-
-_needs_gcs_data  = data_source in ('gcs_download', 'gcs_stream')
-_needs_gcs_model = resume_model_source == 'gcs_download'
-
-if _needs_gcs_data or _needs_gcs_model or gcs_output_prefix:
-    from gcs_utils import check_gcs_dependencies
-    check_gcs_dependencies(require_storage=(data_source != 'gcs_stream'))
-if data_source == 'gcs_download':
-    from gcs_utils import download_gcs_files
-if data_source == 'gcs_stream':
-    from gcs_utils import get_gcs_storage_options
-if gcs_output_prefix:
-    from gcs_utils import upload_gcs_dir
-if _needs_gcs_model:
-    from gcs_utils import download_gcs_dir
+output_prefix     = cfg.get('output_prefix', cfg.get('gcs_output_prefix', None))
+configure(gcs_key_file)
 
 # ---------------------------------------------------------------------------
 # config
@@ -135,9 +125,8 @@ start_event       = cfg.get('start_event', 0)
 h5_key            = cfg.get('h5_key', 'arr')      # [HDF5] 'arr' | 'arr_bg' | 'both' (pair files)
 unique_bg         = cfg.get('unique_bg', None)   # [HDF5] drop reused backgrounds; None = on for arr_bg
 group_split       = cfg.get('group_split', True) # [HDF5] as train.py: no background on both sides
-choose_ntau       = cfg.get('choose_ntau', None)
 duplicate_check   = cfg.get('duplicate_check', 'warn')   # as train.py: warn | error | off
-local_data_dir    = cfg.get('local_data_dir',   './data')
+cache_dir         = cfg.get('cache_dir', cfg.get('local_data_dir', './data'))  # remote downloads
 local_model_cache = cfg.get('local_model_cache', './cache/checkpoints')
 overwrite_cache   = cfg.get('overwrite_cache', False)
 batch_size        = cfg['batch_size']
@@ -209,38 +198,18 @@ if not Path(model_dir).exists():
 t0 = perf_counter()
 
 # ---------------------------------------------------------------------------
-# resolve input paths + classify type
+# resolve input paths: local files, remote files fetched into cache_dir, or URIs
 # ---------------------------------------------------------------------------
-if not input_files:
-    raise ValueError("input_files is empty — set at least one file in the YAML config.")
-
-_is_h5 = all(str(f).lower().endswith(('.h5', '.hdf5')) for f in input_files)
-if data_source == 'gcs_stream' and _is_h5:
-    raise ValueError("data_source 'gcs_stream' is ROOT-only — use 'gcs_download' for HDF5.")
-
-storage_options = None
-if data_source == 'local':
-    source_paths = [str(Path(input_dir) / f) for f in input_files]
-    for p in source_paths:
-        if not Path(p).exists():
-            raise FileNotFoundError(f"Input file not found: {p}")
-elif data_source == 'gcs_download':
-    log(f'Downloading {len(input_files)} file(s) from GCS ...')
-    _t_dl = perf_counter()
-    source_paths = download_gcs_files(input_files, local_data_dir, gcs_key_file,
-                                      overwrite=overwrite_cache, show_progress=gcs_show_progress)
-    log(f'Download complete in {perf_counter() - _t_dl:.1f}s')
-else:  # gcs_stream (ROOT)
-    storage_options = get_gcs_storage_options(gcs_key_file)
-    source_paths = list(input_files)
+source_paths = resolve_inputs(input_files, data_source=data_source, input_dir=input_dir,
+                              remote_mode=remote_mode, cache_dir=cache_dir,
+                              overwrite=overwrite_cache, gcs_key_file=gcs_key_file, log=log)
 
 # ---------------------------------------------------------------------------
 # configuration summary
 # ---------------------------------------------------------------------------
 log(f'config:              {args.config}')
 log(f'backend:             torch')
-log(f'data_source:         {data_source}')
-log(f'input type:          {"HDF5" if _is_h5 else "ROOT"}')
+log(f'data_source:         {data_source}' + ('' if data_source == 'local' else f'  ({remote_mode})'))
 log(f'input_files:         {input_files}')
 log(f'lazy:                {lazy}')
 log(f'nevents_in:          {nevents_in}')
@@ -260,25 +229,16 @@ if checkpoint_type == 'periodic':
     log(f'checkpoint_epoch:    {checkpoint_epoch}')
 
 # ---------------------------------------------------------------------------
-# resolve checkpoint directory (download from GCS if needed)
+# resolve checkpoint directory (fetch from the OSDF or GCS if remote)
 # ---------------------------------------------------------------------------
-if resume_model_source == 'gcs_download':
-    if not gcs_key_file:
-        raise ValueError("gcs_key_file is required when resume_model_source is 'gcs_download'")
+if resume_model_source == 'remote':
+    _remote = str(_resume_model_dir_raw).rstrip('/')
     _cache = Path(local_model_cache)
-    _cache.mkdir(parents=True, exist_ok=True)
     if checkpoint_type == 'periodic':
-        gs_ckpt   = f"{str(_resume_model_dir_raw).rstrip('/')}/checkpoint_{checkpoint_epoch}"
-        local_sub = _cache / f'checkpoint_{checkpoint_epoch}'
-        log(f'Downloading periodic checkpoint from GCS: {gs_ckpt}')
-        download_gcs_dir(gs_ckpt, str(local_sub), gcs_key_file,
-                         overwrite=overwrite_cache, show_progress=gcs_show_progress)
-        ckpt_dir = local_sub
-    else:
-        log(f'Downloading checkpoint directory from GCS: {_resume_model_dir_raw}')
-        download_gcs_dir(str(_resume_model_dir_raw), str(_cache), gcs_key_file,
-                         overwrite=overwrite_cache, show_progress=gcs_show_progress)
-        ckpt_dir = _cache
+        _remote = f'{_remote}/checkpoint_{checkpoint_epoch}'
+        _cache = _cache / f'checkpoint_{checkpoint_epoch}'
+    log(f'Fetching checkpoint directory {_remote} → {_cache}')
+    ckpt_dir = fetch_dir(_remote, _cache, overwrite=overwrite_cache, log=log)
 else:  # local
     ckpt_dir = (Path(_resume_model_dir_raw) / f'checkpoint_{checkpoint_epoch}'
                 if checkpoint_type == 'periodic' else Path(_resume_model_dir_raw))
@@ -487,9 +447,11 @@ del train_loader
 test_loaders.clear()
 gc.collect()
 
-_title_parts = [f'FNO Resume ({model_type}, {"HDF5" if _is_h5 else "ROOT"})']
+_title_parts = [f'FNO Resume ({model_type})']
 if lazy:
     _title_parts.append('lazy')
+if data_source != 'local':
+    _title_parts.append(f'{data_source} {remote_mode}')
 _title = _title_parts[0] + (f' ({", ".join(_title_parts[1:])})' if len(_title_parts) > 1 else '')
 
 history.save(f'{odir}/metrics_resume.json')
@@ -499,10 +461,10 @@ log(f'curves    → {odir}/training_curves_resume.svg')
 log(f'total time: {perf_counter() - t0:.1f}s')
 
 # ---------------------------------------------------------------------------
-# upload outputs to GCS (optional)
+# upload outputs (optional): OSDF or GCS
 # ---------------------------------------------------------------------------
-if gcs_output_prefix:
-    log(f'Uploading outputs to GCS: {gcs_output_prefix}')
+if output_prefix:
+    log(f'Uploading outputs to {output_prefix}')
     if log._f:
         log._f.flush()
     for _fname in ['optimizer.pt', 'scheduler.pt', 'regularizer.pt']:
@@ -510,6 +472,8 @@ if gcs_output_prefix:
         if _p.exists():
             _p.unlink()
             log(f'Removed {_fname} from {model_dir} before upload (redundant: resume state is in last_model.pt)')
-    upload_gcs_dir(odir, f'{gcs_output_prefix}/logs', gcs_key_file, show_progress=gcs_show_progress)
-    upload_gcs_dir(model_dir, f'{gcs_output_prefix}/checkpoints', gcs_key_file, show_progress=gcs_show_progress)
-    log(f'GCS upload complete → {gcs_output_prefix}')
+    upload_dir(odir, f'{output_prefix}/logs', gcs_key_file=gcs_key_file,
+               show_progress=gcs_show_progress, log=log)
+    upload_dir(model_dir, f'{output_prefix}/checkpoints', gcs_key_file=gcs_key_file,
+               show_progress=gcs_show_progress, log=log)
+    log(f'Upload complete → {output_prefix}')

@@ -17,7 +17,8 @@
 #
 # Reused building blocks:
 #   loc_libs/eval.py   run_inference, compute_grid_coords, load_torch_model
-#   loc_libs/data      build_source (HDF5 or ROOT)
+#   loc_libs/data      build_source (HDF5)
+#   loc_libs/remote.py resolve_inputs (local, OSDF or GCS)
 #   _model.py          build_model (same selector as train.py/resume.py)
 #   model_eval.py      ModelEval (metric suite + dashboard)
 #
@@ -27,9 +28,12 @@
 #   model_dir        : checkpoint directory (default: train_config's model_dir/odir).
 #   checkpoint_type  : best | last | checkpoint_N
 #   checkpoint_epoch : N                         [checkpoint_N only]
-#   data_source      : local | gcs_download
+#   data_source      : local | osdf | gcs   (default: the training run's when
+#                      scoring its files, else local; gcs_download = gcs)
+#   remote_mode      : download | stream    (likewise)
+#   cache_dir        : where remote files are fetched (likewise; local_data_dir)
 #   eval_input_files : optional override file list (else train_config's inputs)
-#   eval_input_dir   : directory for eval_input_files (local)
+#   eval_input_dir   : directory (or remote URI) for eval_input_files
 #   use_train_split  : true → score the held-out val split of the training files
 #   nevents          : cap on events read (-1 = all)
 #   active_threshold : ε mask (GeV/fm³) for normalized metrics; default 0.3,
@@ -72,9 +76,10 @@ if not _train_cfg_path.exists():
 with open(_train_cfg_path) as f:
     train_cfg = yaml.safe_load(f)
 
-data_source = eval_cfg.get('data_source', 'local')
-if data_source not in ('local', 'gcs_download'):
-    raise ValueError(f"data_source must be 'local' or 'gcs_download', got: {data_source!r}")
+# the training run's data source is the default when its files are scored
+_src_cfg    = train_cfg if not eval_cfg.get('eval_input_files') else {}
+data_source = eval_cfg.get('data_source', _src_cfg.get('data_source', 'local'))
+remote_mode = eval_cfg.get('remote_mode', _src_cfg.get('remote_mode', 'download'))
 
 # ---------------------------------------------------------------------------
 # torch + loc_libs imports
@@ -97,11 +102,10 @@ from data import validate_windowing
 from rollout import growing_prefix_rollout, teacher_forced, rollout_gap
 from _model import build_model, tau_grid_origin
 
-gcs_key_file      = eval_cfg.get('gcs_key_file', None)
-gcs_show_progress = eval_cfg.get('gcs_show_progress', None)
-if data_source == 'gcs_download':
-    from gcs_utils import download_gcs_files, check_gcs_dependencies
-    check_gcs_dependencies(require_storage=True)
+from remote import parse_source, resolve_inputs
+
+data_source, remote_mode = parse_source(data_source, remote_mode)
+gcs_key_file = eval_cfg.get('gcs_key_file', _src_cfg.get('gcs_key_file'))
 
 # ---------------------------------------------------------------------------
 # config
@@ -163,7 +167,8 @@ do_rollout       = bool(rollout_cfg.get('enabled', False))
 rollout_events   = int(rollout_cfg.get('n_events', 4))
 rollout_steps    = rollout_cfg.get('n_steps')
 rollout_batch    = int(rollout_cfg.get('batch_size', 1))
-local_data_dir   = eval_cfg.get('local_data_dir', './cache/eval_data')
+cache_dir        = eval_cfg.get('cache_dir', eval_cfg.get('local_data_dir',
+                   _src_cfg.get('cache_dir', _src_cfg.get('local_data_dir', './cache/eval_data'))))
 overwrite_cache  = eval_cfg.get('overwrite_cache', False)
 
 # data source: separate eval files, or the training files (+ held-out split)
@@ -191,16 +196,10 @@ print(f'use_train_split: {use_train_split}')
 # ---------------------------------------------------------------------------
 # resolve input paths
 # ---------------------------------------------------------------------------
-_is_h5 = all(str(f).lower().endswith(('.h5', '.hdf5')) for f in input_files)
-if data_source == 'local':
-    source_paths = [str(Path(input_dir) / f) for f in input_files]
-    for p in source_paths:
-        if not Path(p).exists():
-            raise FileNotFoundError(f"Input file not found: {p}")
-else:  # gcs_download
-    print(f'Downloading {len(input_files)} file(s) from GCS ...')
-    source_paths = download_gcs_files(input_files, local_data_dir, gcs_key_file,
-                                      overwrite=overwrite_cache, show_progress=gcs_show_progress)
+print(f'data_source:     {data_source}' + ('' if data_source == 'local' else f'  ({remote_mode})'))
+source_paths = resolve_inputs(input_files, data_source=data_source, input_dir=input_dir,
+                              remote_mode=remote_mode, cache_dir=cache_dir,
+                              overwrite=overwrite_cache, gcs_key_file=gcs_key_file)
 
 # ---------------------------------------------------------------------------
 # build source, apply downsample, materialise the test split

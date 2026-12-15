@@ -8,6 +8,11 @@ numpy>=1.25
 h5py
 hdf5plugin
 
+# Remote data: the OSDF (osdf://, the default remote source; loc_libs/remote.py).
+# aiowebdav2 1.0 breaks pelicanfs 1.5's listing (as pinned in glacier's pyproject).
+pelicanfs>=1.4
+aiowebdav2<1
+
 # Scientific computing
 opt-einsum
 tensorly

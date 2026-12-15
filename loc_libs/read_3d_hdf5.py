@@ -27,6 +27,15 @@ except ImportError:
     pass
 
 
+def _open_h5(path):
+    """h5py.File for a local path or a remote URI (osdf://, gs://): see remote.py."""
+    try:
+        from remote import open_h5
+    except ImportError:
+        from loc_libs.remote import open_h5
+    return open_h5(path)
+
+
 def h5_compression():
     """The fast_data.h5_compression module, however loc_libs was imported."""
     try:
@@ -300,7 +309,7 @@ class MultiH5Array:
                           else dict(zip(self.keys, self.unique_bg_by_key)))
 
         # read shape / dtype from first file; validate rest
-        with _h5py.File(self._paths[0], 'r') as f:
+        with _open_h5(self._paths[0]) as f:
             check_evolution(f, self._paths[0], self.keys[0])
             ds0 = f[self.keys[0]]
             self._dtype      = ds0.dtype
@@ -312,7 +321,7 @@ class MultiH5Array:
         self._rows = []
         self._n_dropped = [0] * len(self.keys)
         for p in self._paths:
-            with _h5py.File(p, 'r') as f:
+            with _open_h5(p) as f:
                 # dimension check
                 for k, ref in ref_dims.items():
                     if k in f.attrs and f.attrs[k] != ref:
@@ -484,7 +493,7 @@ class MultiH5Array:
             self._handles = {}
         cache = self._handles.setdefault(os.getpid(), {})
         if fi not in cache:
-            cache[fi] = self._h5py.File(self._paths[fi], 'r')
+            cache[fi] = _open_h5(self._paths[fi])
         return cache[fi]
 
     def reset_handles(self):
@@ -645,7 +654,7 @@ def read_3d_data_hdf5(hdf5_file_path, nevents=-1, start_event=0,
         file_paths = [str(p) for p in hdf5_file_path]
 
     for p in file_paths:
-        if not os.path.exists(p):
+        if '://' not in p and not os.path.exists(p):
             raise FileNotFoundError(f"File not found: {p}")
 
     multi = len(file_paths) > 1
@@ -654,7 +663,7 @@ def read_3d_data_hdf5(hdf5_file_path, nevents=-1, start_event=0,
     _DIM_KEYS = ('nFeatures', 'nx', 'ny', 'neta', 'choose_ntau')
     all_attrs = []
     for p in file_paths:
-        with h5py.File(p, 'r') as hf:
+        with _open_h5(p) as hf:
             n = int(hf.attrs['nevents'])
             for k in keys:
                 check_evolution(hf, p, k)

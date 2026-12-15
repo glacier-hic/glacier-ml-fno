@@ -10,11 +10,11 @@
 
 # --- resume control --------------------------------------------------------
 total_epochs: 5                 # final epoch target; remaining = total - resume_epoch
-resume_model_source: local      # local | gcs_download
+resume_model_source: local      # local | remote (resume_model_dir an osdf:// or gs:// URI)
 resume_model_dir:  ./checkpoints  # dir holding the saved checkpoint (default: model_dir)
 checkpoint_type:   last         # last | periodic
 # checkpoint_epoch: 50          # [periodic] epoch N of checkpoint_N/ subdir
-# local_model_cache: ./cache/checkpoints   # [gcs_download] download target
+# local_model_cache: ./cache/checkpoints   # [remote] download target
 
 # --- mode selection (must match the original run) --------------------------
 data_source: local
