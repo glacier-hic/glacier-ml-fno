@@ -135,7 +135,10 @@ python resume.py   --config config_resume.yaml    # continue from last_model.pt 
 python evaluate.py --config config_eval.yaml      # metrics and figures on held-out events
 ```
 
-Each `config*.yaml` documents its keys. The main ones: the data (`data_source`, `input_dir`,
+The configs train on the GLACIER AuAu 0–10% hydro test production on the OSDF (2 files, 10
+events, a public namespace: no login needed), downloaded once into `../data/cache`; point
+`data_source`, `input_dir` and `input_files` at your own files. Each `config*.yaml` documents
+its keys. The main ones: the data (`data_source`, `input_dir`,
 `input_files`, `h5_key`, `reader`), the slices (`xyslice`, `etaslice`, `tauslice`), `downsample`,
 `normalization` (`none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d`),
 `model_type` (`fno`, `causal_fno4d`, `causal_fno4d_tau_eta`, `loglo_tau_eta`), `windowing`

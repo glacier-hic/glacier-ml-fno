@@ -10,8 +10,8 @@
 # ---------------------------------------------------------------------------
 
 # --- mode selection --------------------------------------------------------
-data_source: local        # local | osdf | gcs
-# remote_mode: download   # [remote] download (once, into cache_dir) | stream (h5py
+data_source: osdf         # local | osdf | gcs
+remote_mode: download     # [remote] download (once, into cache_dir) | stream (h5py
                           #   reads byte ranges over HTTP; no local copy)
 
 # --- output ----------------------------------------------------------------
@@ -19,14 +19,22 @@ odir:      ./out          # logs, metrics, training curves
 model_dir: ./checkpoints  # best_model + normalizer.npz + periodic checkpoints
 
 # --- input data ------------------------------------------------------------
-input_dir: ../data        # prepended to each input file: a directory, or for a
+# Default: the GLACIER AuAu 0-10% hydro test production (2 files, 10 events of
+# 64x64x32x112; a public OSDF namespace, no login needed to read).
+input_dir: osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro
+                          # prepended to each input file: a directory, or for a
                           #   remote source its URI, e.g. osdf:///fno4hic/RHIC/AuAu_dijet_viz
                           #   or gs://bucket/path
 input_files:              # concatenated in order; a full URI is taken as it is
-  - dAu_25ev_mb.h5
-  # - dAu_25ev_mb_2.h5
+  - AuAu_0_10_glacierfno_test_0001.h5
+  - AuAu_0_10_glacierfno_test_0002.h5
+# Local files instead:
+# data_source: local
+# input_dir: ../data
+# input_files:
+#   - dAu_25ev_mb.h5
 
-nevents_in:  10           # events to use (-1 = all across all files)
+nevents_in:  -1           # events to use (-1 = all across all files)
 start_event:  0           # first global event index
 # h5_key: arr             # evolution to train on. Pair files (FastHydro /
                           #   PyJetscape PairH5Writer): arr = jet leg (bkg + deposition),
@@ -49,7 +57,7 @@ reader: pyglacier         # pyglacier = EvolutionArray (pyglacier's evolution_la
 # ntau: null              # [pyglacier] tau length of the array; null = the longest file's
 
 # --- remote data and outputs [remote] --------------------------------------
-cache_dir:         ../data   # remote_mode download: files land in cache_dir/<osdf|gs>/<path>
+cache_dir:         ../data/cache   # remote_mode download: files land in cache_dir/<osdf|gs>/<path>
 overwrite_cache:   false     # fetch again even if the cached copy has the remote size
 # gcs_key_file: ./my-gcs-key.json       # [gcs] service-account key
 # gcs_show_progress: false

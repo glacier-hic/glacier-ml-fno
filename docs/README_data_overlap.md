@@ -8,7 +8,7 @@ A generator seed fixes the collision. Data sets made with the same seeds repeat 
   stream, so a 250-event run starts with the 25-event run of the same seed.
 
 A model trained on one of them and scored on the other is scored on events it has memorised.
-This happens in this repository: `data/dAu_25ev_mb.h5`, the default training file, is **bit for bit
+This happened in this repository: `data/dAu_25ev_mb.h5`, FNO4d's default training file, is **bit for bit
 events 0–24 of `FNO_Hydro_Data/flat/dAu_250ev_mb.h5`**. Training on one and testing on the other
 gives a test score measured on training events. Nothing in the file names or attributes shows it;
 the old dAu files record no seed at all.

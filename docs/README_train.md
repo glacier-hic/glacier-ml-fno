@@ -95,11 +95,11 @@ file passed via `--config`), which documents every key inline.
 |-----------|---------|-------------|
 | `odir` | `./out` | output directory for logs, metrics, and training curves (created if missing) |
 | `model_dir` | `./checkpoints` | output directory for the best model, `normalizer.npz` and checkpoints (created if missing) |
-| `data_source` | `local` | `local` \| `osdf` \| `gcs` (the former `gcs_download` = `gcs`); `remote_mode` `download` \| `stream`, `cache_dir`, `output_prefix` — see [README_train_gcs.md](README_train_gcs.md) |
-| `input_dir` | `../data` | directory containing the HDF5 files, or a remote URI such as `osdf:///fno4hic/RHIC/AuAu_dijet_viz` |
-| `input_files` | `['dAu_25ev_mb.h5']` | list of HDF5 files to load |
+| `data_source` | `osdf` (unset: `local`) | `local` \| `osdf` \| `gcs` (the former `gcs_download` = `gcs`); `remote_mode` `download` \| `stream`, `cache_dir`, `output_prefix` — see [README_train_gcs.md](README_train_gcs.md) |
+| `input_dir` | `osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro` | directory containing the HDF5 files, or a remote URI such as `osdf:///fno4hic/RHIC/AuAu_dijet_viz` |
+| `input_files` | the two test files `AuAu_0_10_glacierfno_test_000{1,2}.h5` | list of HDF5 files to load |
 | `reader` | `pyglacier` | `pyglacier` (`EvolutionArray`) \| `legacy` (`MultiH5Array`); `ntau` sets the τ length for `pyglacier` |
-| `nevents_in` | `10` | events to load; `-1` = all |
+| `nevents_in` | `-1` | events to load; `-1` = all |
 | `n_epochs` | `1` | number of training epochs |
 | `batch_size` | `1` | events per mini-batch |
 | `train_ratio` | `0.8` | fraction of events used for training |
