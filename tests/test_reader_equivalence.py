@@ -64,3 +64,27 @@ def test_same_batches_on_glacier_files_with_workers():
     a, b = _compare(_PROD[:2], workers=2)
     ds_a, ds_b = a[0].dataset, b[0].dataset
     np.testing.assert_array_equal(live_tau_lengths(ds_a), live_tau_lengths(ds_b))
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="pinning needs CUDA")
+@pytest.mark.skipif(not os.path.exists(_DAU), reason="dAu sample file not present")
+def test_pinned_loader_as_on_a_discrete_gpu():
+    """pin_memory cannot pin the stride-0 trajectory input: a pinned loader gets it dense,
+    pinned, and the same batches as an unpinned one (which keeps the view)."""
+    def run(pin):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            src, grid = build_source([_DAU], nevents=8, reader="pyglacier")
+        tr, _, _ = build_dataloaders(
+            src, n_total=len(src), train_ratio=0.75, xyslice=slice(None), etaslice=slice(None),
+            tauslice=slice(None), norm_cfg={"name": "etau75_3d"}, grid_params=grid,
+            backend="torch", batch_size=3, test_batch_sizes=[2], num_workers=2, pin_memory=pin)
+        torch.manual_seed(0)
+        out = []
+        for b in tr:
+            assert b["x"].is_pinned() == pin and (b["x"].stride()[-1] == 0) == (not pin)
+            out.append({k: v.contiguous().numpy().copy() for k, v in b.items()})
+        return out
+    for a, b in zip(run(False), run(True)):
+        for k in a:
+            np.testing.assert_array_equal(a[k], b[k])

@@ -294,6 +294,7 @@ class _Collate:
 
     def __init__(self, normalizer, time_steps, backend, *,
                  win=None, grid_params=None, seed=0):
+        self.expand_input = True      # trajectory x as a stride-0 view (not with pin_memory)
         self.normalizer = normalizer
         self.T = int(time_steps)
         self.backend = backend
@@ -357,8 +358,12 @@ class _Collate:
     def __call__(self, items):
         T = self.T
         # Tier 2 hands over (event, start) tuples; Tier 1 hands over bare events.
-        if isinstance(items, np.ndarray):                      # FluidDataset.__getitems__:
-            batch, starts = items, None                        # already one batch array
+        shared = None
+        whole = getattr(items, 'whole', None)                  # FluidDataset.__getitems__:
+        if isinstance(whole, torch.Tensor):                    # one batch array already;
+            shared, batch, starts = whole, whole.numpy(), None # in a worker, shared memory
+        elif isinstance(whole, np.ndarray):
+            batch, starts = whole, None
         elif isinstance(items[0], tuple):
             events, starts = zip(*items)
             starts = np.asarray(starts, dtype=np.intp)
@@ -367,7 +372,7 @@ class _Collate:
             starts = None
             batch = np.stack(items, axis=0)                    # (B, F, nx, ny, neta, ntau)
         if batch.dtype != np.float32:
-            batch = batch.astype(np.float32)
+            batch, shared = batch.astype(np.float32), None
         if self.apply_norm:
             # one vectorised call, in place: the stacked batch is ours
             batch = self.normalizer.transform(batch, inplace=True)
@@ -378,9 +383,12 @@ class _Collate:
             if self.is_torch:
                 # No host copies: x is frame 0 expanded along tau (a stride-0 view, 1/T of
                 # the batch) and y a view of the batch; the device copy makes them dense.
-                b = torch.from_numpy(batch)
+                # A pinned loader cannot pin a stride-0 view, so there x is materialised
+                # (build_dataloaders sets expand_input from pin_memory).
+                b = shared if shared is not None else torch.from_numpy(batch)
                 x = torch.from_numpy(np.ascontiguousarray(batch[..., :1]))
-                return {'x': x.expand(*batch.shape[:-1], T - 1), 'y': b[..., 1:T]}
+                x = x.expand(*batch.shape[:-1], T - 1)
+                return {'x': x if self.expand_input else x.contiguous(), 'y': b[..., 1:T]}
             x = np.repeat(batch[..., :1], T - 1, axis=-1)      # first-tau repeat, batched
             y = batch[..., 1:T]
             return {'x': self._to_backend(x), 'y': self._to_backend(y)}

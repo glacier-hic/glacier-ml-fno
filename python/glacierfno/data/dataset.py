@@ -14,6 +14,27 @@ import numpy as np
 from torch.utils.data import Dataset
 
 
+class BatchRows(list):
+    """What ``FluidDataset.__getitems__`` returns: a list of the batch's rows -- so any
+    collate (torch's default one too) can stack them -- that are views into one array,
+    ``self.whole`` ``(B, ...)``, which glacierfno's collate takes as it is."""
+
+    def __init__(self, whole):
+        super().__init__(whole[i] for i in range(len(whole)))
+        self.whole = whole
+
+
+def _shared_buffer(shape):
+    """In a DataLoader worker: a float32 torch tensor in shared memory to read a batch into.
+    The worker hands tensors to the main process through shared memory and copies any
+    that are not there yet (``share_memory_``), which held each batch twice; read into
+    one that is, the hand-over copies nothing. None outside a worker (no hand-over)."""
+    import torch
+    if torch.utils.data.get_worker_info() is None:
+        return None
+    return torch.empty(shape, dtype=torch.float32).share_memory_()
+
+
 class FluidDataset(Dataset):
     """Index/slice view over an ArraySource that returns raw numpy events.
 
@@ -70,8 +91,13 @@ class FluidDataset(Dataset):
         ``(B, F, nx, ny, neta, ntau)`` array, each row read straight into its slot (no
         list of events, no ``np.stack``); otherwise the list of events."""
         if hasattr(self.source, 'read_batch'):
-            return self.source.read_batch([self._row(i) for i in idxs], tau=self.tau,
-                                          xy=self.xy, eta=self.eta, live_only=True)
+            rows = [self._row(i) for i in idxs]
+            sel = dict(tau=self.tau, xy=self.xy, eta=self.eta, live_only=True)
+            buf = _shared_buffer((len(rows),) + self.shape_out)
+            if buf is None:
+                return BatchRows(self.source.read_batch(rows, **sel))
+            self.source.read_batch(rows, out=buf.numpy(), **sel)
+            return BatchRows(buf)
         return [self[i] for i in idxs]
 
 

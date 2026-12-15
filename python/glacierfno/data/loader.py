@@ -247,6 +247,7 @@ def build_dataloaders(source, *, n_total, train_ratio, xyslice, etaslice, tausli
           f'up to ~{in_flight * batch_size * ev_bytes / 2**30:.1f} GiB of batches in host '
           f'memory ({nw} workers x prefetch {prefetch_factor if nw > 0 else 0} + 2); '
           f'pin_memory={pin}')
+    collate.expand_input = not pin      # a pinned loader cannot pin a stride-0 view
     common = dict(collate_fn=collate, num_workers=nw,
                   pin_memory=pin,
                   persistent_workers=(nw > 0),
