@@ -2,9 +2,9 @@
 
 glacier-ml-fno installs on top of a conda environment that already has Python and, on Linux, PyTorch for the GPU. `tools/install/install.sh` makes a virtual environment `venv/` on the active conda environment's Python with `--system-site-packages`, so it sees everything the conda environment has, and adds only what is missing: PyTorch if it is not there, `pyglacier` if it lacks `pyglacier.evolution_layout`, and the repository's own packages, editable. On the GB10 and other Linux machines with an NVIDIA GPU, build on GLACIER's `js_fno` environment; on a Mac, on an environment with MLX.
 
-Container and macOS wheel: in the works
+macOS wheel: in the works
 
-A container image and a macOS wheel for glacier-ml-fno, as GLACIER has them, are being prepared. Until then, install from a clone with `tools/install/install.sh` into a conda environment, as described here.
+For clusters and cloud GPUs (Lambda, ...) the training image needs no install: [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md). A macOS wheel, as GLACIER has one, is being prepared; until then, install from a clone with `tools/install/install.sh` into a conda environment, as described here.
 
 ## 1. Install
 

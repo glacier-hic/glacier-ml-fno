@@ -15,7 +15,7 @@
         <link rel="prev" href="../">
       
       
-        <link rel="next" href="../quickstart/">
+        <link rel="next" href="../container/">
       
       
         
@@ -706,6 +706,8 @@
       
         
       
+        
+      
     
     
     
@@ -899,6 +901,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../container/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Container: clusters and cloud GPUs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2451,10 +2481,11 @@ environment has, and adds only what is missing: PyTorch if it is not there, <cod
 Linux machines with an NVIDIA GPU, build on GLACIER's <code>js_fno</code> environment; on a Mac, on an
 environment with MLX.</p>
 <div class="admonition warning">
-<p class="admonition-title">Container and macOS wheel: in the works</p>
-<p>A container image and a macOS wheel for glacier-ml-fno, as GLACIER has them, are being
-prepared. Until then, install from a clone with <code>tools/install/install.sh</code> into a conda
-environment, as described here.</p>
+<p class="admonition-title">macOS wheel: in the works</p>
+<p>For clusters and cloud GPUs (Lambda, ...) the training image needs no install:
+<a href="../container/">Container</a>. A macOS wheel, as GLACIER has one, is being prepared; until
+then, install from a clone with <code>tools/install/install.sh</code> into a conda environment, as
+described here.</p>
 </div>
 <h2 id="1-install">1. Install<a class="headerlink" href="#1-install" title="Permanent link">¶</a></h2>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"><input id="__tabbed_1_2" name="__tabbed_1" type="radio"><div class="tabbed-labels"><label for="__tabbed_1_1">GB10 / Linux</label><label for="__tabbed_1_2">Mac</label></div>
@@ -2712,13 +2743,13 @@ and skip without it. On a Mac, the MLX tests are listed file by file in
         
         
           
-          <a href="../quickstart/" class="md-footer__link md-footer__link--next" aria-label="Next: Quick start: train on the test production">
+          <a href="../container/" class="md-footer__link md-footer__link--next" aria-label="Next: Container: clusters and cloud GPUs">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Quick start: train on the test production
+                Container: clusters and cloud GPUs
               </div>
             </div>
             <div class="md-footer__button md-icon">

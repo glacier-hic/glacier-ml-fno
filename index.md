@@ -62,9 +62,9 @@ The repository extends the 4D FNO of a minimal fork of [neuraloperator](https://
 
 ## Quick start
 
-Container and macOS wheel: in the works
+macOS wheel: in the works
 
-A container image and a macOS wheel for glacier-ml-fno, as GLACIER has them, are being prepared. Until then, install from a clone with `tools/install/install.sh` into a conda environment, as below and in [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md).
+For clusters and cloud GPUs there is a training image, `ghcr.io/glacier-hic/glacier-ml-fno:cu126` and `:cu130` (amd64 and arm64): [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md). A macOS wheel, as GLACIER has one, is being prepared; until then, install from a clone with `tools/install/install.sh` into a conda environment, as below and in [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md).
 
 On a Linux machine with an NVIDIA GPU, in GLACIER's `js_fno` conda environment:
 

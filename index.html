@@ -773,6 +773,8 @@
       
         
       
+        
+      
     
     
     
@@ -842,6 +844,34 @@
     
   
     Install
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="start/container/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Container: clusters and cloud GPUs
   
 
     
@@ -2431,10 +2461,12 @@ trains on them, glacier-contrib runs the models in X-SCAPE.</p>
 </div>
 <h2 id="quick-start">Quick start<a class="headerlink" href="#quick-start" title="Permanent link">¶</a></h2>
 <div class="admonition warning">
-<p class="admonition-title">Container and macOS wheel: in the works</p>
-<p>A container image and a macOS wheel for glacier-ml-fno, as GLACIER has them, are being
-prepared. Until then, install from a clone with <code>tools/install/install.sh</code> into a conda
-environment, as below and in <a href="start/install/">Install</a>.</p>
+<p class="admonition-title">macOS wheel: in the works</p>
+<p>For clusters and cloud GPUs there is a training image,
+<code>ghcr.io/glacier-hic/glacier-ml-fno:cu126</code> and <code>:cu130</code> (amd64 and arm64):
+<a href="start/container/">Container</a>. A macOS wheel, as GLACIER has one, is being prepared;
+until then, install from a clone with <code>tools/install/install.sh</code> into a conda environment,
+as below and in <a href="start/install/">Install</a>.</p>
 </div>
 <p>On a Linux machine with an NVIDIA GPU, in GLACIER's <code>js_fno</code> conda environment:</p>
 <div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/glacier-hic/glacier-ml-fno.git
