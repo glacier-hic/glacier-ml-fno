@@ -926,10 +926,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#your-own-code" class="md-nav__link">
+  <a href="#developing-with-the-image" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Your own code
+        Developing with the image
       
     </span>
   </a>
@@ -2470,10 +2470,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#your-own-code" class="md-nav__link">
+  <a href="#developing-with-the-image" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Your own code
+        Developing with the image
       
     </span>
   </a>
@@ -2745,15 +2745,55 @@ where the browser login is awkward, a bearer token works instead: <code>--token-
 </code></pre></div>
 <p><strong>Google Cloud Storage:</strong> <code>data_source: gcs</code> and <code>output_prefix: gs://...</code> with <code>gcs_key_file</code>
 pointing to a service-account key in the mounted directory.</p>
-<h2 id="your-own-code">Your own code<a class="headerlink" href="#your-own-code" title="Permanent link">¶</a></h2>
-<p>The repository in the image is installed editable, so a clone mounted over it runs instead,
-with the image's environment:</p>
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-it<span class="w"> </span>--gpus<span class="w"> </span>all<span class="w"> </span>--ipc<span class="o">=</span>host<span class="w"> </span>--user<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="s2">:</span><span class="k">$(</span>id<span class="w"> </span>-g<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="w">    </span>-v<span class="w"> </span>~/glacier-ml-fno:/opt/glacier-ml-fno<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>ghcr.io/glacier-hic/glacier-ml-fno:cu126
-<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>apptainer<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>--nv<span class="w"> </span>--bind<span class="w"> </span>~/glacier-ml-fno:/opt/glacier-ml-fno,<span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>--pwd<span class="w"> </span>/work<span class="w"> </span>IMAGE.sif<span class="w"> </span>fno-train
+<h2 id="developing-with-the-image">Developing with the image<a class="headerlink" href="#developing-with-the-image" title="Permanent link">¶</a></h2>
+<p>The image can run code you are changing, not only the code it was built with. The repository
+in it is installed editable, so a clone mounted over <code>/opt/glacier-ml-fno</code> runs instead, with the
+image's environment: every command (<code>fno-train</code>, <code>pytest</code>, your own scripts) uses your working
+copy, and an edit on the host counts at the next run, without a rebuild.</p>
+<div class="admonition tip">
+<p class="admonition-title">For real development, use a conda environment</p>
+<p>The image is lean, made for running. For day-to-day development, install from a clone into a
+conda environment (<a href="../install/">Install</a>): the same code and the same PyTorch, plus compilers,
+MLX on a Mac, Jupyter and an environment you can change. Use the mount below to try a branch
+or a fix on a machine that has only Docker or Apptainer (a cloud instance, a cluster), and a
+published image tag for the long runs, so their code is fixed and named in <code>BUILD_INFO.txt</code>.</p>
+</div>
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="nb">cd</span><span class="w"> </span>~/fno-runs/dev01<span class="w">                       </span><span class="c1"># the run directory, mounted at /work as before</span>
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-it<span class="w"> </span>--gpus<span class="w"> </span>all<span class="w"> </span>--ipc<span class="o">=</span>host<span class="w"> </span>--user<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="s2">:</span><span class="k">$(</span>id<span class="w"> </span>-g<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="w">    </span>-v<span class="w"> </span>~/glacier-ml-fno:/opt/glacier-ml-fno<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>ghcr.io/glacier-hic/glacier-ml-fno:cu126
+<a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a><span class="c1"># inside:</span>
+<a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a><span class="nb">cd</span><span class="w"> </span>/opt/glacier-ml-fno<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>-q<span class="w">     </span><span class="c1"># the tests, against your clone</span>
+<a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a><span class="nb">cd</span><span class="w"> </span>/work<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>fno-train<span class="w">                             </span><span class="c1"># a run with your code</span>
 </code></pre></div>
-<p>A clone needs no install; it must keep the repository's layout (<code>python/</code>, <code>external/</code>,
-<code>workflow_torch/</code>). If its dependencies changed, build a new image.</p>
+<p>With Apptainer: <code>apptainer exec --nv --bind ~/glacier-ml-fno:/opt/glacier-ml-fno,"$PWD:/work" --pwd /work IMAGE.sif fno-train</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Works inside</th>
+<th>Needs the conda environment or a new image</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>edited Python code, configs, new scripts</td>
+<td>a new dependency or a changed <code>pyproject.toml</code> (the image's venv is read-only for your user; what you install is gone at exit)</td>
+</tr>
+<tr>
+<td><code>pytest</code>, <code>git status</code> / <code>git diff</code>, <code>nano</code>, <code>less</code></td>
+<td>compiling (the C++ library, packages with C extensions): no compilers in the image</td>
+</tr>
+<tr>
+<td>the GPU, the OSDF tools</td>
+<td>MLX, Jupyter</td>
+</tr>
+<tr>
+<td>VS Code's Dev Containers, "Attach to Running Container"</td>
+<td><code>git commit</code>: HOME is <code>/work</code> inside, so your git identity and credentials are on the host; commit there</td>
+</tr>
+</tbody>
+</table>
+<p>The mounted clone must keep the repository's layout (<code>python/</code>, <code>external/</code>, <code>workflow_torch/</code>),
+and needs no install of its own.</p>
 <h2 id="build">Build<a class="headerlink" href="#build" title="Permanent link">¶</a></h2>
 <div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>docker-train.yml<span class="w">                                   </span><span class="c1"># cu126 + cu130, amd64 + arm64</span>
 <a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>docker-train.yml<span class="w"> </span>-f<span class="w"> </span><span class="nv">fno_ref</span><span class="o">=</span>glacier-v0.1.0<span class="w">         </span><span class="c1"># a release: + cu126-glacier-v0.1.0</span>

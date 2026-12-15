@@ -26,7 +26,7 @@ keys in comments. The default config trains one epoch on a public test productio
 - [Home](https://glacier-hic.github.io/glacier-ml-fno/index.md): what glacier-ml-fno is, the state of the 3+1D work, where to go next
 - [Get started](https://glacier-hic.github.io/glacier-ml-fno/start/index.md): the path from install to a first trained model
 - [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md): install from a clone with tools/install/install.sh into the js_fno conda env (Linux, CUDA) or an MLX env (Mac)
-- [Container: clusters and cloud GPUs](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md): the training image ghcr.io/glacier-hic/glacier-ml-fno (cu126, cu130; amd64, arm64) with Docker and Apptainer, SLURM, the OSDF by hand (glacier-osdf, pelican)
+- [Container: clusters and cloud GPUs](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md): the training image ghcr.io/glacier-hic/glacier-ml-fno (cu126, cu130; amd64, arm64) with Docker and Apptainer, SLURM, the OSDF by hand (glacier-osdf, pelican), developing with a mounted clone
 - [Quick start: train on the test production](https://glacier-hic.github.io/glacier-ml-fno/start/quickstart/index.md): one epoch on GLACIER's Au+Au test production from the OSDF, the outputs, the parameter counts
 - [The data](https://glacier-hic.github.io/glacier-ml-fno/start/data/index.md): the hydro-evolution HDF5 files, their channels and grid, the test production
 - [AI assistants](https://glacier-hic.github.io/glacier-ml-fno/reference/ai-assistants/index.md): using Claude Code, other coding agents and chat assistants with glacier-ml-fno
