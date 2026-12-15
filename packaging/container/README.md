@@ -30,7 +30,7 @@ The 3+1D models are work in progress, not validated or published.
 | `glacier-fno-init [DIR]` | copy `config.yaml`, `config_resume.yaml`, `config_eval.yaml` into DIR (the data cache set to `./data/cache`) |
 | `glacier-fno-check` | the build, the GPU, `/dev/shm`, a read from the public OSDF namespace |
 | `fno-train`, `fno-resume`, `fno-evaluate` | `workflow_torch/train.py`, `resume.py`, `evaluate.py`, run in the current directory |
-| `glacier-osdf` | glacier's `js_osdf.py`: `login`, `ls`, `download`, `upload`, `du`, `rm` on the OSDF |
+| `glacier-osdf` | glacier's `js_osdf.py`: `login`, `ls`, `download`, `upload`, `du`, `rm` on the OSDF; also as `js_osdf` and `js_osdf.py`, so GLACIER's instructions work as written (without the `./`) |
 | `pelican` | the Pelican CLI: `pelican object get/put`, the last resort |
 
 ## How it works

@@ -89,7 +89,10 @@ RUN git clone -q "$FNO_REPO" /opt/glacier-ml-fno && cd /opt/glacier-ml-fno \
 
 # ── Commands and provenance ────────────────────────────────────────────────────────
 COPY bin/ /usr/local/bin/
+# js_osdf and js_osdf.py: glacier-osdf under the names GLACIER's docs use (js_osdf.py login, ...)
 RUN chmod 755 /usr/local/bin/glacier-* /usr/local/bin/fno-* \
+  && ln -s glacier-osdf /usr/local/bin/js_osdf \
+  && ln -s glacier-osdf /usr/local/bin/js_osdf.py \
   && cd /opt/glacier-ml-fno \
   && { echo "# glacier-ml-fno training image build $(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
        echo "glacier-ml-fno $(git rev-parse HEAD) ($(git describe --tags --always 2>/dev/null))"; \
