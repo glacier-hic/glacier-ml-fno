@@ -86,8 +86,11 @@ $$
 4 \text{ layers} \to 1152\ \text{MiB in complex64}.
 $$
 
-Counted with `sum(p.numel() for p in model.parameters())` the model has 150,998,708 parameters
-(a complex entry counted once). The optimizer's moment estimates and the gradients add copies of
+Counted with `sum(p.numel() for p in model.parameters())` the PyTorch model has 150,998,708
+parameters: 150,994,944 complex spectral weights, each counted once, and 3,764 real ones. In real
+numbers that is 301,993,652, the count the MLX port reports: MLX has no complex parameters and
+stores each spectral weight as two float32 arrays (`weight_r`, `weight_i`), and older notes
+and logs quote this number (302 M). The optimizer's moment estimates and the gradients add copies of
 the same size. The weight count grows with the product of the four mode counts, so halving
 `n_modes` on every axis divides it by about 16, and it grows with $C^2$. The causal and LOGLO
 models drop $\tau$ from the spectral domain and use a Tucker factorization of rank 0.05: about

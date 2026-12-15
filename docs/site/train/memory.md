@@ -9,7 +9,7 @@ and how to use less. Background: [README_unified_memory.md](https://github.com/g
 
 ## Where it goes
 
-For the default configuration (plain FNO, 151 M parameters, the full 64×64×32×112 grid, batch
+For the default configuration (plain FNO, 151 M parameters, 302 M real numbers, the full 64×64×32×112 grid, batch
 1) on the GB10:
 
 | what | size | set by |
@@ -120,7 +120,7 @@ In order of how much they save for the least change:
    ([Downsampling](../data/tools.md)); `tauslice` can also cut the zero-padded frames after the
    last event's freeze-out. Activations scale with the number of cells.
 5. **A smaller model.** `hidden_channels` and `n_modes` set the size of the spectral weights
-   (the default has 151 M parameters, 1.2 GB per weight file).
+   (the default has 151 M parameters, 302 M real numbers, 1.2 GB per weight file).
 6. **Gradient checkpointing** for the LOGLO trunk, `loglo_tau_eta: use_checkpoint: true`. It
    changes compute, not results. Measured on the large LOGLO cells:
 

@@ -55,7 +55,7 @@ peak CUDA memory:      31.43 GB
 total time: 50.2s
 ```
 
-The model has 151 million parameters (1.15 GB); with a full 64 × 64 × 32 × 111 trajectory per
+The model has 151 million parameters as PyTorch counts them, a complex weight once (302 million real numbers, 1.15 GB); with a full 64 × 64 × 32 × 111 trajectory per
 sample, the GPU's peak memory was 31.4 GB. Without CUDA, `train.py` runs on the CPU.
 
 ### What the run writes

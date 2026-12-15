@@ -81,7 +81,8 @@ the others 100, with the best checkpoint taken over the whole run. The metrics a
 
 ## Size and speed
 
-Counted with `sum(p.numel() for p in model.parameters())` (a complex weight counted once), at
+Counted with `sum(p.numel() for p in model.parameters())` in PyTorch (a complex weight counted
+once; MLX stores real and imaginary parts separately and counts the spectral weights twice), at
 `hidden_channels: 16`, `n_modes: [32, 32, 16, 16]` and the default depths:
 
 | Model | Parameters | Recorded cost |

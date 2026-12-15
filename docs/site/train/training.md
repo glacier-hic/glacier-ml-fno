@@ -121,7 +121,7 @@ with an empty default must be given.
 
 ## The files it writes
 
-From the default configuration (151 M parameters; the sizes scale with the model):
+From the default configuration (151 M parameters, 302 M real numbers; the sizes scale with the model):
 
 | file | where | content |
 |---|---|---|
