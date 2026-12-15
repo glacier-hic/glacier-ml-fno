@@ -550,6 +550,7 @@ tools/
 tests/                      pytest suite
 docs/                       guides (README_*.md); notes/ plans and results; addition_drafts/
 data/                       local data (gitignored)
+AGENTS.md, CLAUDE.md        notes for AI coding assistants (CLAUDE.md imports AGENTS.md)
 ```
 
 The license is GPL-3.0-or-later ([LICENSE](LICENSE)); `external/neuraloperator-4d-2.0.0/` keeps
