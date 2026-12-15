@@ -5,6 +5,9 @@ Run with: python -m pytest tests/test_fno_model_mlx.py -v
 
 import numpy as np
 import pytest
+
+pytest.importorskip("mlx", reason="MLX runs on Apple silicon only")
+
 import mlx.core as mx
 
 from neuralop_mlx.models import FNO
