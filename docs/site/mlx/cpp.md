@@ -2,7 +2,8 @@
 
 `neuralop_mlx_cpp` runs a trained FNO from C++ on Apple silicon, with MLX's C++ library as the
 compute back end and no Python at inference time. It is inference only, and
-**experimental: there are no physics tests yet**. The source is
+**experimental**: the FNO matches PyTorch to about 1e-7 (`tests/test_export_cpp.py`), but there
+are no physics tests yet. The source is
 [`cpp/neuralop_mlx_cpp/`](https://github.com/glacier-hic/glacier-ml-fno/tree/main/cpp/neuralop_mlx_cpp),
 its own guide its
 [`README.md`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/cpp/neuralop_mlx_cpp/README.md),
@@ -15,10 +16,11 @@ Metal.
 
 | what | how |
 |---|---|
-| models | `FNO` (in the library); `FNOTauEta` (`src/fno_tau_eta.cpp`, which you add to your own build) |
+| models | `FNO`, checked against PyTorch; `FNOTauEta` (`src/fno_tau_eta.cpp`), built but not yet checked |
 | weights | `.safetensors`, MLX or PyTorch layout, detected from the key names |
 | architecture | a JSON written by `export_weights.py`, or the training YAML as it is (unknown keys are ignored) |
-| spectral contraction | a custom Metal kernel (default), or reshape + batched matmul (`--cpu`, or a build without the Metal toolchain); both run on the Apple GPU |
+| spectral contraction | a custom Metal kernel (default), or reshape + batched matmul (`--cpu`, or a build without the Metal toolchain); both run on MLX's default device, the Apple GPU, despite the flag's name |
+| runtime | no Python; `fno_infer` links `libmlx` from the MLX package it was built against |
 
 ## Build
 
@@ -42,7 +44,8 @@ cmake --build cpp/neuralop_mlx_cpp/build --target fno_infer -j
 ```
 
 If the `python -c` snippet fails, pass the path to `mlx/share/cmake/MLX` in your environment
-directly. The JSON parser, `nlohmann/json.hpp`, is in `third_party/`; CMake downloads it only
+directly. On Linux the same commands build against the `mlx[cpu]` wheel (no Metal: the matmul
+path), which is how the library is tested outside a Mac. The JSON parser, `nlohmann/json.hpp`, is in `third_party/`; CMake downloads it only
 when it is missing.
 
 | CMake option | default | meaning |
@@ -67,31 +70,47 @@ python cpp/neuralop_mlx_cpp/tools/export_weights.py \
 `--safetensors FILE` instead of `--pt FILE` converts a PyTorch safetensors file; without
 `--config-out` the JSON is written next to `--out`. The script reads the model's
 hyper-parameters from the training YAML (a missing one takes the script's default, e.g.
-`hidden_channels` 64, `n_layers` 4) and builds a plain `FNO` only. A PyTorch safetensors file can also be loaded by the library directly: the
-loader splits its complex weights into real and imaginary parts itself. After the export,
-the `.safetensors` file runs anywhere `fno_infer` runs, without Python.
+`hidden_channels` 64, `n_layers` 4) and builds a plain `FNO` only, with `positional_embedding`
+"grid" or none and `fft_norm` "forward". A `workflow_mlx` checkpoint is already in the MLX
+layout and needs no export. A PyTorch safetensors file can in principle be loaded by the library
+directly (the loader splits the complex weights itself), but that path is not tested. After
+the export, the `.safetensors` file runs wherever `fno_infer` and its `libmlx` are.
 
-!!! note "What the tests cover"
-    `tests/test_weight_transfer.py` runs the script's two loaders (`--pt` and `--safetensors`)
-    and compares the MLX model's output with the PyTorch model's. The C++ library itself has no
-    test in the repository: compare `fno_infer`'s output with the Python model once on a new
-    build.
+!!! note "Checked against PyTorch"
+    `tests/test_export_cpp.py` exports a small PyTorch FNO with the script and compares the
+    outputs of PyTorch, MLX and, with `NEURALOP_CPP_BIN=<build>/fno_infer`, the C++ library
+    (both contractions) on one input: they agree to about 1e-7. The first run of this check
+    found the C++ grid embedding spaced by (hi − lo)/(n − 1) instead of neuralop's
+    (hi − lo)/n, an error of 1e-3, and an export script that could not build its model; both
+    are fixed.
+
+```bash
+NEURALOP_CPP_BIN=cpp/neuralop_mlx_cpp/build/fno_infer python -m pytest -q tests/test_export_cpp.py
+```
 
 ## Run
 
 ```bash
 ./cpp/neuralop_mlx_cpp/build/fno_infer weights.safetensors model_config.json 1 64 64 32 64
 ./cpp/neuralop_mlx_cpp/build/fno_infer --cpu weights.safetensors model_config.json 1 64 64 32 64
+./cpp/neuralop_mlx_cpp/build/fno_infer --input x.safetensors --output y.safetensors \
+    weights.safetensors model_config.json
 ```
 
 The arguments are the weights, the config (`.json` or the training `.yaml`), the batch size
 and the grid, one number per axis of `n_modes` (x, y, η, τ for a 4D model). `fno_infer` is a
-demo and a benchmark: it builds a random input of that shape, runs a warm-up pass that
-compiles the Metal kernels, then times the forward pass. `--cpu` switches to the matmul path
-at run time, so the two can be compared without rebuilding.
+demo and a benchmark: it builds a random input of that shape (`--seed N`, default 0), runs a
+warm-up pass that compiles the Metal kernels, then times the forward pass. `--input FILE`
+takes the input from a safetensors file (key `x`; batch and grid then come from it, and size
+arguments after the config are ignored with a warning), and
+`--output FILE` writes the input and the output (`x`, `y`). `--cpu` switches to the matmul
+contraction at run time, so the two can be compared without rebuilding; it still runs on the
+GPU.
 
-The custom kernel gains most at `hidden_channels` ≥ 64. At `hidden_channels = 16` both paths
-are limited by memory bandwidth and perform alike.
+Measured on a Mac at `hidden_channels = 16` (a 4D FNO with 8 modes per axis on a
+32 × 32 × 16 × 40 grid): both contractions take about 56 ms, Python MLX about 42 ms with the
+same weights. The C++ library is not faster yet at this size; a gain of the custom kernel at
+`hidden_channels` ≥ 64 is expected but not measured.
 
 ## Use it from C++
 
@@ -120,10 +139,11 @@ Link against the static library: `target_link_libraries(my_app PRIVATE neuralop_
 ### FNOTauEta
 
 `src/fno_tau_eta.h` and `src/fno_tau_eta.cpp` implement the τ/η embedding model
-([FNOTauEta](../models/tau-eta.md)); `fno_tau_eta.cpp` is not in the library's default
-sources, so add it to your `CMakeLists.txt` next to `fno.cpp`. The checkpoint holds `tau_max`
-and `eta_max` but not the grid: build the τ and η vectors from the `tau_min`, `dtau`,
-`eta_min` and `deta` of the training data, and always pass both. Unlike the Python models,
+([FNOTauEta](../models/tau-eta.md)). It is part of the library and compiles, but has no
+test against the Python model yet. The checkpoint holds `tau_max` and `eta_max` but not the
+grid: build the τ and η vectors from the `tau_min`, `dtau`, `eta_min` and `deta` of the
+training data (`embedding_grid.json` next to a `workflow_torch` checkpoint), and always pass
+both. Unlike the Python models,
 the C++ forward has no fallback for an empty vector.
 
 ```cpp

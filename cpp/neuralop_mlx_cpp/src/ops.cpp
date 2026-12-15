@@ -153,14 +153,11 @@ void GridEmbeddingND::build_cache(const std::vector<int>& spatial_dims) const {
     float lo = boundaries[i].first;
     float hi = boundaries[i].second;
 
-    // linspace [lo, hi] with n points
+    // n points of the periodic grid on [lo, hi): linspace(lo, hi, n + 1)[:-1], as neuralop
+    // (torch) and neuralop_mlx build it. Step (hi - lo) / n, the endpoint left out.
     std::vector<float> vals(n);
-    if (n == 1) {
-      vals[0] = lo;
-    } else {
-      float step = (hi - lo) / (n - 1);
-      for (int j = 0; j < n; ++j) vals[j] = lo + step * j;
-    }
+    const float step = (hi - lo) / n;
+    for (int j = 0; j < n; ++j) vals[j] = lo + step * j;
     auto g = mx::array(vals.data(), {n}, mx::float32);
 
     // Reshape so it broadcasts across all spatial dimensions
