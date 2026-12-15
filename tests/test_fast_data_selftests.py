@@ -6,11 +6,10 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "loc_libs"))
 
 torch = pytest.importorskip("torch")
 
-from fast_data import fv, glauber                      # noqa: E402
+from glacierfno.fast_data import fv, glauber                      # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -61,5 +60,5 @@ def test_glauber_selftest(capsys):
 def test_gubser_writes_the_same_schema(tmp_path):
     """gubser.py writes through the shared writer, so its round trip is an independent check
     that the schema is right."""
-    from fast_data import gubser
+    from glacierfno.fast_data import gubser
     assert gubser.selftest(verbose=False, tmpdir=tmp_path)

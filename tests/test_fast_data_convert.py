@@ -13,11 +13,10 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "loc_libs"))
 
 torch = pytest.importorskip("torch")
 
-from fast_data import convert, fv                       # noqa: E402
+from glacierfno.fast_data import convert, fv                       # noqa: E402
 
 
 def _grid(nz=17, deta=0.5):

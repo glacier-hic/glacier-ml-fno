@@ -1,5 +1,5 @@
 """
-loc_libs/data/fingerprint.py -- recognise the same collision in two data sets.
+glacierfno/data/fingerprint.py -- recognise the same collision in two data sets.
 
 A generator seed fixes the collision, so data sets made with the same seeds repeat each
 other: two X-SCAPE campaigns started at the same FIRST_SEED, two FastHydro runs with the
@@ -55,7 +55,7 @@ _CACHE_VERSION = 1
 # ---------------------------------------------------------------------------------- rows
 def h5_view(paths, *, start_event=0, nevents=-1, h5_key="arr", unique_bg=None):
     """The MultiH5Array that ``build_source`` exposes for these arguments."""
-    from read_3d_hdf5 import MultiH5Array
+    from ..read_3d_hdf5 import MultiH5Array
 
     paths = [str(paths)] if isinstance(paths, (str, os.PathLike)) else [str(p) for p in paths]
     full = MultiH5Array(paths, key=h5_key, unique_bg=unique_bg)
@@ -89,10 +89,7 @@ def _is_remote(path):
 
 def _open(path):
     """h5py.File for a local path or a remote URI (osdf://, gs://): see remote.py."""
-    try:
-        from remote import open_h5
-    except ImportError:
-        from loc_libs.remote import open_h5
+    from ..remote import open_h5
     return open_h5(path)
 
 
@@ -107,10 +104,7 @@ def _cache_file(path, h5_key):
 
 def _stamp(path):
     if _is_remote(path):
-        try:
-            from remote import stat
-        except ImportError:
-            from loc_libs.remote import stat
+        from ..remote import stat
         return stat(path)
     st = os.stat(path)
     return {"path": os.path.abspath(path), "size": st.st_size, "mtime_ns": st.st_mtime_ns}

@@ -13,7 +13,7 @@
 # chunked accumulator the data-driven normalizers use
 # (``Normalizer._ref_per_event``, reached through ``accumulate_chunked``), then
 # least-squares projects the resulting log reference table onto the fixed
-# (phi_j, psi_k) envelope basis (``loc_libs/envelope_basis.py``).
+# (phi_j, psi_k) envelope basis (``glacierfno/envelope_basis.py``).
 #
 # It answers three questions before any envelope code is written:
 #
@@ -49,13 +49,12 @@ from time import perf_counter
 import numpy as np
 import yaml
 
-sys.path.insert(0, str(Path(__file__).parent.parent / 'loc_libs'))
 
-from data import build_source, train_split                           # noqa: E402
-from downsample import (DownsampledArrayView, downsampled_grid_params,  # noqa: E402
+from glacierfno.data import build_source, train_split                           # noqa: E402
+from glacierfno.downsample import (DownsampledArrayView, downsampled_grid_params,  # noqa: E402
                         parse_downsample_cfg)
-from envelope_basis import project_log_ref                           # noqa: E402
-from norm_utils import Normalizer, accumulate_chunked                # noqa: E402
+from glacierfno.envelope_basis import project_log_ref                           # noqa: E402
+from glacierfno.norm_utils import Normalizer, accumulate_chunked                # noqa: E402
 
 
 def _slice(val):
@@ -101,7 +100,7 @@ downsample_cfg = cfg.get('downsample')
 odir = Path(args.odir if args.odir else cfg.get('odir', './out_precheck'))
 odir.mkdir(parents=True, exist_ok=True)
 
-from remote import resolve_inputs                                   # noqa: E402
+from glacierfno.remote import resolve_inputs                                   # noqa: E402
 source_paths = resolve_inputs(
     input_files, data_source=cfg.get('data_source', 'local'), input_dir=input_dir,
     remote_mode=cfg.get('remote_mode', 'download'),

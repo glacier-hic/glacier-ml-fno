@@ -6,11 +6,11 @@ Grow the tau axis of FNO4d-schema HDF5 files to one common ``choose_ntau``, in p
 different jobs are each padded to their own longest-lived event, so a campaign
 has to be reconciled once before training:
 
-    python loc_libs/repad_h5.py run*/*.h5                    # to the largest
-    python loc_libs/repad_h5.py run*/*.h5 --choose-ntau 200  # to a pinned extent
-    python loc_libs/repad_h5.py run*/*.h5 --dry-run
+    python -m glacierfno.repad_h5 run*/*.h5                    # to the largest
+    python -m glacierfno.repad_h5 run*/*.h5 --choose-ntau 200  # to a pinned extent
+    python -m glacierfno.repad_h5 run*/*.h5 --dry-run
 
-    from repad_h5 import repad_to
+    from glacierfno.repad_h5 import repad_to
     target, changed = repad_to(paths, choose_ntau=None)
 
 For files whose tau axis is growable (``maxshape[-1] is None``) this is a

@@ -1,5 +1,5 @@
 """
-loc_libs/remote.py -- training data and outputs on the OSDF (``osdf://``, the default
+glacierfno/remote.py -- training data and outputs on the OSDF (``osdf://``, the default
 remote) or on Google Cloud Storage (``gs://``).
 
 Where the training files come from is ``data_source`` in the workflow configs:
@@ -25,7 +25,7 @@ A public OSDF namespace (such as /fno4hic) reads without credentials. Writing to
 (``js_osdf.py login`` once, in a browser): found as $GLACIER_OSDF_TOOL, as glacier-osdf on
 the PATH, or in the glacier checkout pyglacier comes from. GCS uploads use gcs_utils.
 
-    from remote import resolve_inputs, upload_dir
+    from glacierfno.remote import resolve_inputs, upload_dir
     paths = resolve_inputs(["AuAu_0_10_jet_seed0003.h5"], data_source="osdf",
                            input_dir="osdf:///fno4hic/RHIC/AuAu_dijet_viz", cache_dir="./data")
     upload_dir("out/run01", "osdf:///fno4hic/runs/run01")
@@ -75,8 +75,7 @@ def _require(protocol):
 
 def configure(gcs_key_file=None):
     """Credentials for later opens. They go into fsspec's global config, so every
-    filesystem instance sees them, however this module was imported (as ``remote`` or
-    ``loc_libs.remote``) and in forked DataLoader workers too."""
+    filesystem instance sees them, in forked DataLoader workers too."""
     if gcs_key_file:
         import fsspec.config
         for p in PROTOCOLS["gcs"]:
@@ -249,7 +248,7 @@ def upload_dir(local_dir, prefix, *, gcs_key_file=None, show_progress=None, log=
     proto = _protocol(prefix)
     if proto in PROTOCOLS["gcs"]:
         _require(proto)
-        from gcs_utils import upload_gcs_dir
+        from .gcs_utils import upload_gcs_dir
         upload_gcs_dir(str(local_dir), str(prefix), gcs_key_file, show_progress=show_progress)
         return
     if proto not in PROTOCOLS["osdf"]:

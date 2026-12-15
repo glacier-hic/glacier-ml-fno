@@ -16,11 +16,10 @@ import numpy as np
 import pytest
 
 _HERE = os.path.dirname(__file__)
-sys.path.insert(0, os.path.join(_HERE, "..", "loc_libs"))
 
 h5py = pytest.importorskip("h5py")
 
-from read_3d_hdf5 import (MultiH5Array, freezeout_names,  # noqa: E402
+from glacierfno.read_3d_hdf5 import (MultiH5Array, freezeout_names,  # noqa: E402
                           read_3d_data_hdf5, unique_bg_indices)
 
 SHAPE = (4, 3, 3, 2, 5)            # (nFeatures, nx, ny, neta, ntau)
@@ -144,7 +143,7 @@ def test_missing_key_and_freezeout(tmp_path):
 
 
 def test_build_source_passthrough(tmp_path):
-    from data.sources import build_source
+    from glacierfno.data.sources import build_source
     p = tmp_path / "a.h5"
     _write_pair(p, 6, reuse=2)
     src, grid = build_source([str(p)], h5_key="arr_bg")

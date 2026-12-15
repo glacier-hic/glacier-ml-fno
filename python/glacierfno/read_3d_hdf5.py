@@ -7,7 +7,7 @@ file adds the background leg ``arr_bg`` (see below).  HDF5 with per-event or
 per-frame chunks gives true random access: ``dataset[10:20]`` decompresses that
 range and nothing more.
 
-    from read_3d_hdf5 import read_3d_data_hdf5, MultiH5Array
+    from glacierfno.read_3d_hdf5 import read_3d_data_hdf5, MultiH5Array
     dat = read_3d_data_hdf5('AuAu_0_10_jet_seed0001.h5', lazy=True, key='arr_bg')
     arr = dat['arr']          # MultiH5Array: (nevents, nFeatures, nx, ny, neta, ntau)
 
@@ -29,19 +29,13 @@ except ImportError:
 
 def _open_h5(path):
     """h5py.File for a local path or a remote URI (osdf://, gs://): see remote.py."""
-    try:
-        from remote import open_h5
-    except ImportError:
-        from loc_libs.remote import open_h5
+    from .remote import open_h5
     return open_h5(path)
 
 
 def h5_compression():
-    """The fast_data.h5_compression module, however loc_libs was imported."""
-    try:
-        from fast_data import h5_compression as m          # loc_libs on sys.path
-    except ImportError:
-        from loc_libs.fast_data import h5_compression as m  # the installed package
+    """The fast_data.h5_compression module."""
+    from .fast_data import h5_compression as m
     return m
 
 
@@ -220,7 +214,7 @@ def check_evolution(hf, path, key):
             raise ValueError(
                 f"{path}: the row view '{key}' {tuple(ds.shape[1:])} does not match its "
                 f"store '{store}' {tuple(st.shape[1:])}. Rebuild it with "
-                "`python loc_libs/repad_h5.py FILE` (repad_h5.refresh_row_views).")
+                "`python -m glacierfno.repad_h5 FILE` (repad_h5.refresh_row_views).")
 
 
 def _contiguous_runs(idx):
@@ -245,7 +239,7 @@ def _row_runs(ev, kid):
 
 
 _REPAD_HINT = ("  The files have different tau extents; grow them to one with "
-               "`python loc_libs/repad_h5.py FILES...` (repad_h5.repad_to), which "
+               "`python -m glacierfno.repad_h5 FILES...` (repad_h5.repad_to), which "
                "resizes arr, arr_bg and source/* together without moving data.")
 
 

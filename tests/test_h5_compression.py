@@ -10,14 +10,13 @@ import warnings
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "loc_libs"))
 
 h5py = pytest.importorskip("h5py")
 
-from data.dataset import live_tau_lengths                 # noqa: E402
-from fast_data import h5_compression as h5c               # noqa: E402
-from fast_data import writer                              # noqa: E402
-from read_3d_hdf5 import MultiH5Array, read_3d_data_hdf5  # noqa: E402
+from glacierfno.data.dataset import live_tau_lengths                 # noqa: E402
+from glacierfno.fast_data import h5_compression as h5c               # noqa: E402
+from glacierfno.fast_data import writer                              # noqa: E402
+from glacierfno.read_3d_hdf5 import MultiH5Array, read_3d_data_hdf5  # noqa: E402
 
 needs_plugin = pytest.mark.skipif(not h5c.HAVE_HDF5PLUGIN, reason="hdf5plugin not installed")
 
@@ -177,7 +176,7 @@ def test_resume_keeps_the_files_keep_bits(tmp_path):
 
 
 def test_config_validates_keep_bits():
-    from fast_data.config import ConfigError, DEFAULTS, validate_config
+    from glacierfno.fast_data.config import ConfigError, DEFAULTS, validate_config
     import copy
     cfg = copy.deepcopy(DEFAULTS)
     assert cfg["output"]["compression"] == h5c.DEFAULT
@@ -189,7 +188,7 @@ def test_config_validates_keep_bits():
 
 @needs_plugin
 def test_downsample_writes_the_requested_filter(tmp_path):
-    from downsample import write_downsampled_h5
+    from glacierfno.downsample import write_downsampled_h5
     src, _ = _write(tmp_path / "src.h5", compression="lzf")
     dst = str(tmp_path / "dst.h5")
     with warnings.catch_warnings():

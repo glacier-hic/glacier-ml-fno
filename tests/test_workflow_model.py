@@ -23,12 +23,12 @@ import pytest
 import torch
 
 ROOT = Path(__file__).resolve().parent.parent
-for _p in (ROOT / 'loc_libs', ROOT / 'workflow_torch'):
+for _p in (ROOT / 'workflow_torch',):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
 from _model import build_model, tau_grid_origin          # noqa: E402
-from training_utils import load_embedding_grid           # noqa: E402
+from glacierfno.training_utils import load_embedding_grid           # noqa: E402
 
 B, C, X, Y, Z, T = 1, 4, 6, 6, 4, 8
 GRID = {'tau_min': 0.6, 'dtau': 0.2, 'eta_min': -2.0, 'deta': 1.0}
@@ -156,7 +156,7 @@ def test_embedding_grid_records_mode(tmp_path):
 
 
 def test_embedding_grid_defaults_are_backward_compatible(tmp_path):
-    from training_utils import save_embedding_grid
+    from glacierfno.training_utils import save_embedding_grid
     save_embedding_grid(tmp_path, 'CausalFNO4DTauEta',
                         0.6, 0.2, T, 12.4, -2.0, 1.0, Z, 4.0)
     grid = json.loads((tmp_path / 'embedding_grid.json').read_text())
@@ -224,6 +224,6 @@ def test_loglo_patch_size_must_divide_the_grid():
 def test_loglo_is_tau_safe_for_windowing():
     """The leakage gate must accept it: T is a pure batch axis, so no output
     position can see any other input position."""
-    from data.collate import TAU_SAFE_MODEL_TYPES, validate_windowing
+    from glacierfno.data.collate import TAU_SAFE_MODEL_TYPES, validate_windowing
     assert 'loglo_tau_eta' in TAU_SAFE_MODEL_TYPES
     validate_windowing({'mode': 'autoregressive'}, 'loglo_tau_eta')

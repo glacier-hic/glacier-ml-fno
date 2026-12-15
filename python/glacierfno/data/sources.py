@@ -24,8 +24,8 @@ from typing import Protocol, runtime_checkable
 import numpy as np
 
 # Re-export the existing lazy sources so callers have a single import location.
-from read_3d_hdf5 import MultiH5Array          # noqa: F401
-from downsample import DownsampledArrayView    # noqa: F401
+from ..read_3d_hdf5 import MultiH5Array          # noqa: F401
+from ..downsample import DownsampledArrayView    # noqa: F401
 
 
 @runtime_checkable
@@ -94,7 +94,7 @@ def build_source(paths, *, lazy=True, start_event=0, nevents=-1, verbose=False,
                 f"Not an HDF5 file: {p!r} (expected {' or '.join(_H5_EXTS)}). ROOT input "
                 "was removed; convert with the fno4d-final tag's read_3d_hdf5.")
 
-    from read_3d_hdf5 import read_3d_data_hdf5
+    from ..read_3d_hdf5 import read_3d_data_hdf5
     h5_arg = paths if len(paths) > 1 else paths[0]
     dat = read_3d_data_hdf5(h5_arg, nevents=nevents, start_event=start_event,
                             lazy=lazy, verbose=verbose, key=h5_key,

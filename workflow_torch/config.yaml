@@ -4,7 +4,7 @@
 #   python train.py --config config.yaml
 #
 # Input: glacier / FNO4d evolution HDF5 files (pair files: see h5_key), on disk,
-# on the OSDF or on Google Cloud Storage (loc_libs/remote.py).
+# on the OSDF or on Google Cloud Storage (glacierfno/remote.py).
 #
 # Keys marked [remote] are read only when data_source is osdf or gcs.
 # ---------------------------------------------------------------------------

@@ -48,7 +48,7 @@ Two entry points
 ----------------
 A. Make a new (padded/cropped) downsampled HDF5 file — offline, once:
 
-       from downsample import write_downsampled_h5
+       from glacierfno.downsample import write_downsampled_h5
        write_downsampled_h5('data/dAu_25ev_mb.h5',  'data/dAu_25ev_mb_ds2.h5',
                             spatial_factors=2, tau_stride=2, boundary='crop')
 
@@ -59,9 +59,9 @@ A. Make a new (padded/cropped) downsampled HDF5 file — offline, once:
 
 B. Downsample on the fly in the DataLoader — no new file written:
 
-       from read_3d_hdf5 import read_3d_data_hdf5
-       from data import FluidDataset
-       from downsample import DownsampledArrayView, downsampled_grid_params
+       from glacierfno.read_3d_hdf5 import read_3d_data_hdf5
+       from glacierfno.data import FluidDataset
+       from glacierfno.downsample import DownsampledArrayView, downsampled_grid_params
 
        dat  = read_3d_data_hdf5('data/dAu_25ev_mb.h5', lazy=True)
        view = DownsampledArrayView(dat['arr'], spatial_factors=2, tau_stride=2)
@@ -594,15 +594,8 @@ def _load_source(paths, nevents, verbose):
     Returns the `dat` dict from read_3d_data_hdf5 (lazy MultiH5Array).  All
     paths must share one grid.
     '''
-    # make sibling loc_libs modules importable whether this is imported as
-    # `downsample`, `loc_libs.downsample`, or run as a script.
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
     arg = paths[0] if len(paths) == 1 else paths
-    try:
-        from read_3d_hdf5 import read_3d_data_hdf5
-    except ImportError:
-        from loc_libs.read_3d_hdf5 import read_3d_data_hdf5
+    from .read_3d_hdf5 import read_3d_data_hdf5
     return read_3d_data_hdf5(arg, nevents=nevents, lazy=True, verbose=verbose)
 
 
@@ -644,11 +637,7 @@ def write_downsampled_h5(src, dst, spatial_factors=2, tau_stride=1, reduce='mean
         import h5py
     except ImportError:
         raise ImportError("h5py is required: pip install h5py")
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    try:                                      # also registers Blosc for the reads
-        from read_3d_hdf5 import h5_compression
-    except ImportError:
-        from loc_libs.read_3d_hdf5 import h5_compression
+    from .read_3d_hdf5 import h5_compression
     h5c = h5_compression()
     arr_kw, arr_label = h5c.h5_filter_kwargs(compression, keep_bits)
 

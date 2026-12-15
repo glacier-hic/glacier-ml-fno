@@ -6,14 +6,13 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "loc_libs"))
 
 h5py = pytest.importorskip("h5py")
 
-from data.dataset import live_tau_lengths                 # noqa: E402
-from data.sources import build_source                     # noqa: E402
-from fast_data import writer                              # noqa: E402
-from read_3d_hdf5 import MultiH5Array, read_3d_data_hdf5  # noqa: E402
+from glacierfno.data.dataset import live_tau_lengths                 # noqa: E402
+from glacierfno.data.sources import build_source                     # noqa: E402
+from glacierfno.fast_data import writer                              # noqa: E402
+from glacierfno.read_3d_hdf5 import MultiH5Array, read_3d_data_hdf5  # noqa: E402
 
 NX = NY = 8
 NZ, NT, NEV = 4, 6, 2

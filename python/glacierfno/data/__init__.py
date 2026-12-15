@@ -6,9 +6,9 @@ One source interface + one Dataset + one collate + one loader builder:
 
 Primary API
 -----------
-    from data import build_source, MultiH5Array, DownsampledArrayView
-    from data import FluidDataset, make_collate, build_dataloaders
-    from data import BlockBatchSampler, worker_init_fn, ArraySource
+    from glacierfno.data import build_source, MultiH5Array, DownsampledArrayView
+    from glacierfno.data import FluidDataset, make_collate, build_dataloaders
+    from glacierfno.data import BlockBatchSampler, worker_init_fn, ArraySource
 
 The legacy per-event dataset classes (``fluid_datasets.py``), the ROOT reader and
 the Zarr reader were removed; they are in the ``fno4d-final`` tag.

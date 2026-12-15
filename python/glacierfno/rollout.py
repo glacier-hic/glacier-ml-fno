@@ -81,7 +81,7 @@ and bypasses the normalizer: precedent, not foundation.
 import numpy as np
 import torch
 
-from norm_utils import shifted_normalizer
+from .norm_utils import shifted_normalizer
 
 __all__ = ['rollout_from_ic', 'growing_prefix_rollout', 'teacher_forced',
            'rollout_gap']

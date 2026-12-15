@@ -1,4 +1,4 @@
-"""Tests for ``loc_libs/envelope_basis.py`` and the ``norm_utils`` ref refactor.
+"""Tests for ``glacierfno/envelope_basis.py`` and the ``norm_utils`` ref refactor.
 
 Two groups:
 
@@ -19,12 +19,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'loc_libs'))
 
-from NormFn3d import NormFn3d                                     # noqa: E402
-from envelope_basis import (design_matrix, eta_basis,             # noqa: E402
+from glacierfno.NormFn3d import NormFn3d                                     # noqa: E402
+from glacierfno.envelope_basis import (design_matrix, eta_basis,             # noqa: E402
                             project_log_ref, tau_basis)
-from norm_utils import Normalizer, accumulate_chunked             # noqa: E402
+from glacierfno.norm_utils import Normalizer, accumulate_chunked             # noqa: E402
 
 TAU = 0.58 + 0.1 * np.arange(39)
 ETA = -5.0 + 0.3125 * np.arange(32)

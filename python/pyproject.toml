@@ -3,9 +3,9 @@ requires = ["setuptools>=42"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "loc_libs"
+name = "glacierfno"
 version = "0.1.0"
-description = "Helper library of glacier-ml-fno (formerly FNO4d): data I/O, visualisation, training utilities"
+description = "glacier-ml-fno's package (formerly FNO4d's loc_libs): data I/O, normalisation, training and evaluation utilities"
 requires-python = ">=3.9"
 dependencies = [
     "numpy>=1.25",
@@ -24,7 +24,7 @@ osdf = [
     "aiowebdav2<1",
 ]
 # GCS: download helper and checkpoint upload (data_source: gcs)
-#   pip install -e './loc_libs[gcs]'
+#   pip install -e './python[gcs]'
 #   or: pip install -r requirements-gcs.txt
 gcs = [
     "gcsfs",
@@ -33,5 +33,8 @@ gcs = [
 ]
 
 [tool.setuptools.packages.find]
-where = [".."]
-include = ["loc_libs*"]
+where = ["."]
+include = ["glacierfno*"]
+
+[tool.setuptools.package-data]
+glacierfno = ["*.md"]

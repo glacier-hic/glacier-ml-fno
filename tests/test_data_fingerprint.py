@@ -1,5 +1,5 @@
 """Event fingerprints, the training data manifest and the eval overlap check
-(loc_libs/data/fingerprint.py, workflow_torch/check_overlap.py), on synthetic files.
+(glacierfno/data/fingerprint.py, workflow_torch/check_overlap.py), on synthetic files.
 
 Needs only h5py and numpy; no data files.
 """
@@ -12,13 +12,12 @@ import numpy as np
 import pytest
 
 _HERE = os.path.dirname(__file__)
-sys.path.insert(0, os.path.join(_HERE, "..", "loc_libs"))
 sys.path.insert(0, os.path.join(_HERE, "..", "workflow_torch"))
 
 h5py = pytest.importorskip("h5py")
 
-from read_3d_hdf5 import read_3d_data_hdf5  # noqa: E402
-from data import fingerprint as fp  # noqa: E402
+from glacierfno.read_3d_hdf5 import read_3d_data_hdf5  # noqa: E402
+from glacierfno.data import fingerprint as fp  # noqa: E402
 
 SHAPE = (4, 3, 3, 2, 5)            # (nFeatures, nx, ny, neta, ntau)
 

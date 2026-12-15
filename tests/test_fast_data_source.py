@@ -6,12 +6,11 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "loc_libs"))
 
 torch = pytest.importorskip("torch")
 
-from fast_data import fv                                                  # noqa: E402
-from fast_data.liquefier import (CausalLiquefierSource, DropletFlags,     # noqa: E402
+from glacierfno.fast_data import fv                                                  # noqa: E402
+from glacierfno.fast_data.liquefier import (CausalLiquefierSource, DropletFlags,     # noqa: E402
                                  LiquefierParams, partons_from_config)
 
 P = LiquefierParams(tau_delay=0.5)

@@ -1,7 +1,7 @@
 """LpLoss, H1Loss, CombinedTemporalLoss — MLX loss functions for FNO training.
 
 LpLoss / H1Loss are ports of neuralop/losses/data_losses.py (d=1..4).
-CombinedTemporalLoss is an MLX port of loc_libs/LossFn.py for 3+1D tensors.
+CombinedTemporalLoss is an MLX port of glacierfno/LossFn.py for 3+1D tensors.
 """
 
 import math
@@ -162,7 +162,7 @@ Mode = Literal['relative', 'absolute']
 class CombinedTemporalLoss:
     """Combined temporally-weighted L² + spatial-gradient loss for 3+1D FNO.
 
-    MLX port of loc_libs/LossFn.CombinedTemporalLoss. Tensor layout: (B, C, X, Y, Z, T).
+    MLX port of glacierfno/LossFn.CombinedTemporalLoss. Tensor layout: (B, C, X, Y, Z, T).
 
     Loss
     ----

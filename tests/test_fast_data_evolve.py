@@ -21,12 +21,11 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "loc_libs"))
 
 torch = pytest.importorskip("torch")
 
-from fast_data import fv as _fv                                      # noqa: E402
-from fast_data.evolve import (EvolutionDiverged, _diagnosis,         # noqa: E402
+from glacierfno.fast_data import fv as _fv                                      # noqa: E402
+from glacierfno.fast_data.evolve import (EvolutionDiverged, _diagnosis,         # noqa: E402
                               _substeps_per_frame, evolve_event)
 
 DT = torch.float64
@@ -144,7 +143,7 @@ def test_evolve_event_matches_rollout_record_for_record():
     Both now absorb a residual step into the one before it, so this also pins the two copies of
     that rule together: change one and this fails.
     """
-    from fast_data.convert import q_to_fno_frame
+    from glacierfno.fast_data.convert import q_to_fno_frame
     q, pi, Pi, grid, eos = _fireball()
     rec, n = 0.1, 6
     tau_grid = [0.58 + k * rec for k in range(n)]
@@ -175,7 +174,7 @@ def test_diagnosis_blames_the_substep_not_freezeout():
 
 
 def test_check_frame_still_refuses_bad_data():
-    from fast_data.evolve import _check_frame
+    from glacierfno.fast_data.evolve import _check_frame
     bad = np.zeros((4, 2, 2, 2), dtype=np.float64)
     bad[1] = 2.0                                          # |v| > 1
     with pytest.raises(EvolutionDiverged, match="spacelike"):

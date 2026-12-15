@@ -38,7 +38,7 @@ YAML example
 """
 
 import numpy as np
-from NormFn3d import NormFn3d
+from .NormFn3d import NormFn3d
 
 _VALID = frozenset({
     'none',

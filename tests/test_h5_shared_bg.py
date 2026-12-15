@@ -17,14 +17,13 @@ import numpy as np
 import pytest
 
 _HERE = os.path.dirname(__file__)
-sys.path.insert(0, os.path.join(_HERE, "..", "loc_libs"))
 
 h5py = pytest.importorskip("h5py")
 
-from read_3d_hdf5 import (BOTH_KEYS, MultiH5Array, read_3d_data_hdf5,  # noqa: E402
+from glacierfno.read_3d_hdf5 import (BOTH_KEYS, MultiH5Array, read_3d_data_hdf5,  # noqa: E402
                           resolve_keys, resolve_unique_bg, unique_bg_indices)
-from repad_h5 import repad_to, write_row_view                         # noqa: E402
-from data.split import clean_cuts, snap_cut, train_split              # noqa: E402
+from glacierfno.repad_h5 import repad_to, write_row_view                         # noqa: E402
+from glacierfno.data.split import clean_cuts, snap_cut, train_split              # noqa: E402
 
 DIMS = (4, 3, 3, 2)                 # (nFeatures, nx, ny, neta)
 
@@ -196,7 +195,7 @@ def test_both_windows_and_rows(tmp_path):
 
 
 def test_both_through_build_source(tmp_path):
-    from data import build_source, FluidDataset
+    from glacierfno.data import build_source, FluidDataset
 
     p = tmp_path / "a.h5"
     _write_pair(p, 4, reuse=2)
@@ -231,7 +230,7 @@ def test_clean_cuts_and_snap():
 
 
 def test_train_split_keeps_backgrounds_whole(tmp_path):
-    from downsample import DownsampledArrayView
+    from glacierfno.downsample import DownsampledArrayView
 
     p = tmp_path / "a.h5"
     _write_pair(p, 10, reuse=5)
@@ -248,7 +247,7 @@ def test_train_split_keeps_backgrounds_whole(tmp_path):
 
 
 def test_build_dataloaders_takes_n_train(tmp_path):
-    from data import build_dataloaders
+    from glacierfno.data import build_dataloaders
 
     p = tmp_path / "a.h5"
     _write_pair(p, 10, reuse=5)
@@ -263,7 +262,7 @@ def test_build_dataloaders_takes_n_train(tmp_path):
 
 # ------------------------------------------------------------------ fingerprints
 def test_manifest_for_both_legs(tmp_path, monkeypatch):
-    from data import fingerprint as fp
+    from glacierfno.data import fingerprint as fp
 
     monkeypatch.setenv("FNO4D_KEY_CACHE", "off")
     p = tmp_path / "a.h5"
@@ -324,7 +323,7 @@ def test_train_split_eager_source_reads_groups_from_files(tmp_path):
 
 
 def test_manifest_warns_and_errors_on_a_split_background(tmp_path, monkeypatch):
-    from data import fingerprint as fp
+    from glacierfno.data import fingerprint as fp
 
     monkeypatch.setenv("FNO4D_KEY_CACHE", "off")
     p = tmp_path / "a.h5"

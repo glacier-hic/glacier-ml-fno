@@ -11,12 +11,11 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "loc_libs"))
 
 torch = pytest.importorskip("torch")
 
-from fast_data import fv                                              # noqa: E402
-from fast_data.liquefier import (CausalLiquefierSource, DropletFlags,  # noqa: E402
+from glacierfno.fast_data import fv                                              # noqa: E402
+from glacierfno.fast_data.liquefier import (CausalLiquefierSource, DropletFlags,  # noqa: E402
                                  LiquefierParams, deposit, droplet_weights,
                                  milne_dq_from_cartesian, support_box)
 
@@ -32,7 +31,7 @@ def test_d1_milne_round_trip_reproduces_cpp_unit_test():
     (1,0,0,1) with Cartesian p = (1,1,1,1), recovered on a fine grid with the measure
     dvolume = tau*dx*dy*deta and an inverse boost carrying NO factor of tau -- which is only
     consistent with the eta component being orthonormal."""
-    from fast_data.liquefier import kernel as K
+    from glacierfno.fast_data.liquefier import kernel as K
     p = LiquefierParams(dtau=0.1)
     drop = np.array([1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0])
     dx = 0.05
@@ -141,7 +140,7 @@ def test_d7_in_grid_fraction_reports_what_falls_off_the_edge():
 
 def test_d8_support_box_is_a_true_superset():
     g = _grid()
-    from fast_data.liquefier import kernel as K
+    from glacierfno.fast_data.liquefier import kernel as K
     drop = np.array([1.0, 0.3, -0.2, 0.7, 1.0, 0.0, 0.0, 0.0])
     lo, hi, rmax, ok = support_box(drop, 2.4, g, P)
     assert ok
@@ -185,7 +184,7 @@ def test_d10_emulate_float32_reproduces_the_cpp_precision_boundary():
     """Jetscape::real is float, so the C++ rounds the droplet on ingest and jmu on egress while
     computing in double between.  The flag exists for bit-comparable regression, so it has to
     actually change the result by about float32 epsilon and nothing more."""
-    from fast_data.liquefier import kernel as K
+    from glacierfno.fast_data.liquefier import kernel as K
     drop = np.array([1.0, 0.2, -0.1, 0.5, 3.0, 1.0, 0.5, -2.0])
     tau = drop[0] + P.tau_delay
     rng = np.random.default_rng(3)

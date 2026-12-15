@@ -1,4 +1,4 @@
-"""loc_libs/repad_h5.py (vendored from js-contrib) and loc_libs/h5_inspect.py.
+"""glacierfno/repad_h5.py (vendored from js-contrib) and glacierfno/h5_inspect.py.
 
 Synthetic single and pair files with a growable tau axis, as PyJetscape / FastHydro /
 fast_data write them, plus a pre-allocated one as convert_root_to_hdf5 writes it.
@@ -12,14 +12,13 @@ import numpy as np
 import pytest
 
 _HERE = os.path.dirname(__file__)
-sys.path.insert(0, os.path.join(_HERE, "..", "loc_libs"))
 
 h5py = pytest.importorskip("h5py")
 
-import h5_inspect                                         # noqa: E402
-from data.dataset import live_tau_lengths                 # noqa: E402
-from read_3d_hdf5 import read_3d_data_hdf5                # noqa: E402
-from repad_h5 import main, repad_to, tau_datasets         # noqa: E402
+from glacierfno import h5_inspect                                         # noqa: E402
+from glacierfno.data.dataset import live_tau_lengths                 # noqa: E402
+from glacierfno.read_3d_hdf5 import read_3d_data_hdf5                # noqa: E402
+from glacierfno.repad_h5 import main, repad_to, tau_datasets         # noqa: E402
 
 SP = (4, 3, 3, 2)                                          # (nFeatures, nx, ny, neta)
 

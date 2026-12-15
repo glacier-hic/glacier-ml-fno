@@ -10,9 +10,9 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, Sampler
 
-from downsample import (parse_downsample_cfg, downsampled_grid_params,
+from ..downsample import (parse_downsample_cfg, downsampled_grid_params,
                         DownsampledArrayView)
-from norm_utils import build_normalizer
+from ..norm_utils import build_normalizer
 
 from .dataset import FluidDataset, WindowIndexDataset, live_tau_lengths
 from .collate import make_collate, resolve_windowing

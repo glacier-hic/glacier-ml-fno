@@ -11,7 +11,6 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "loc_libs"))
 
 matplotlib = pytest.importorskip("matplotlib")
 matplotlib.use("Agg")
@@ -19,7 +18,7 @@ h5py = pytest.importorskip("h5py")
 
 import matplotlib.pyplot as plt          # noqa: E402
 
-from fast_data import viz, writer        # noqa: E402
+from glacierfno.fast_data import viz, writer        # noqa: E402
 
 NX = NY = 10
 NZ, NT, NEV = 6, 9, 2

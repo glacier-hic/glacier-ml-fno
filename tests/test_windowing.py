@@ -23,16 +23,11 @@ import numpy as np
 import pytest
 import torch
 
-ROOT = Path(__file__).resolve().parent.parent
-for _p in (ROOT / 'loc_libs',):
-    if str(_p) not in sys.path:
-        sys.path.insert(0, str(_p))
-
-from data.collate import (AR_MODES, TAU_SAFE_MODEL_TYPES, _Collate,  # noqa: E402
+from glacierfno.data.collate import (AR_MODES, TAU_SAFE_MODEL_TYPES, _Collate,  # noqa: E402
                           make_collate, resolve_windowing, validate_windowing)
-from rollout import (growing_prefix_rollout, rollout_gap,           # noqa: E402
+from glacierfno.rollout import (growing_prefix_rollout, rollout_gap,           # noqa: E402
                      teacher_forced)
-from training_utils import LastPositionLoss                          # noqa: E402
+from glacierfno.training_utils import LastPositionLoss                          # noqa: E402
 
 N, C, X, Y, Z, T = 3, 4, 5, 5, 4, 12
 GRID = {'tau_min': 0.58, 'dtau': 0.1, 'eta_min': -5.0, 'deta': 0.3125}
@@ -219,7 +214,7 @@ def test_normalization_runs_before_windowing(events):
     """Normalising the whole trajectory and then slicing is what makes a window
     equal slice k of the full-sequence normalisation — the bug being avoided is
     normalising after slicing, which treats every sample as tau_0."""
-    from norm_utils import Normalizer
+    from glacierfno.norm_utils import Normalizer
     norm = Normalizer('etau75_3d', GRID, {})
     full = norm.transform(np.stack(events, axis=0))
     out = make_collate(norm, T, 'torch', {'mode': 'window', 'window': 4},
@@ -347,7 +342,7 @@ def test_rollout_inverts_once_on_the_assembled_trajectory(traj):
     """Iterating in normalised space and inverting once must reproduce the
     physical trajectory — per-step inversion is wrong for the normalizers that
     derive tau positionally."""
-    from norm_utils import Normalizer
+    from glacierfno.norm_utils import Normalizer
 
     norm = Normalizer('etau75_3d', GRID, {})
     normed = np.asarray(norm.transform(np.abs(traj) + 1.0), dtype=np.float32)
@@ -443,7 +438,7 @@ def test_run_inference_respects_the_windowing_mode():
     """A trajectory-trained model needs the IC-repeat input; an autoregressive
     one never saw a constant input and must be fed the true prefix.  Feeding the
     wrong one scores the model on a task it never trained on, silently."""
-    from eval import run_inference
+    from glacierfno.eval import run_inference
 
     rng = np.random.default_rng(0)
     events = rng.random((3, C, X, Y, Z, T)).astype(np.float32) + 1.0
@@ -465,7 +460,7 @@ def test_run_inference_respects_the_windowing_mode():
 
 
 def test_run_inference_defaults_to_trajectory():
-    from eval import run_inference
+    from glacierfno.eval import run_inference
     rng = np.random.default_rng(0)
     events = rng.random((2, C, X, Y, Z, T)).astype(np.float32) + 1.0
 
@@ -482,7 +477,7 @@ def test_run_inference_defaults_to_trajectory():
 
 def test_run_inference_rejects_a_windowed_mode():
     """One short window per batch cannot be assembled into a trajectory."""
-    from eval import run_inference
+    from glacierfno.eval import run_inference
     events = np.zeros((2, C, X, Y, Z, T), dtype=np.float32)
     with pytest.raises(ValueError, match="supports windowing modes"):
         run_inference(torch.nn.Identity(), 'torch', torch.device('cpu'), events,
@@ -495,7 +490,7 @@ def test_run_inference_rejects_a_windowed_mode():
 def test_rollout_from_ic_needs_only_the_initial_condition(traj):
     """The distinction that matters in a simulation: you have u_0 and nothing
     else.  Anything that needs the true trajectory is a diagnostic."""
-    from rollout import rollout_from_ic
+    from glacierfno.rollout import rollout_from_ic
     dev = torch.device('cpu')
     ic = traj[..., :1]
     pred = rollout_from_ic(_ExactStep(), ic, T - 1, None, dev)
@@ -505,7 +500,7 @@ def test_rollout_from_ic_needs_only_the_initial_condition(traj):
 
 def test_growing_prefix_ignores_everything_after_the_seed(traj):
     """Same computation, and demonstrably not a disguised teacher forcing."""
-    from rollout import rollout_from_ic
+    from glacierfno.rollout import rollout_from_ic
     dev = torch.device('cpu')
     blinded = traj.copy()
     blinded[..., 1:] = np.nan
@@ -529,8 +524,8 @@ def test_rollout_from_ic_normalizes_the_seed_correctly(traj, name):
     """A length-1 transform is correct for the SEED only -- the normalizers index
     their per-tau parameters positionally and the seed really is at index 0.  The
     inverse still runs once on the assembled trajectory."""
-    from norm_utils import Normalizer
-    from rollout import rollout_from_ic
+    from glacierfno.norm_utils import Normalizer
+    from glacierfno.rollout import rollout_from_ic
     nz = Normalizer(name, GRID, {})
     pos = np.abs(traj) + 1.0
     dev = torch.device('cpu')
@@ -543,7 +538,7 @@ def test_rollout_from_ic_normalizes_the_seed_correctly(traj, name):
 
 
 def test_rollout_from_ic_accepts_a_5d_seed(traj):
-    from rollout import rollout_from_ic
+    from glacierfno.rollout import rollout_from_ic
     dev = torch.device('cpu')
     a = rollout_from_ic(_ExactStep(), traj[..., 0], 3, None, dev)
     b = rollout_from_ic(_ExactStep(), traj[..., :1], 3, None, dev)
@@ -552,7 +547,7 @@ def test_rollout_from_ic_accepts_a_5d_seed(traj):
 
 def test_rollout_from_ic_rejects_a_trajectory_as_seed(traj):
     """Passing a whole trajectory is the mistake this signature exists to catch."""
-    from rollout import rollout_from_ic
+    from glacierfno.rollout import rollout_from_ic
     with pytest.raises(ValueError, match='Pass ONE slice'):
         rollout_from_ic(_ExactStep(), traj, 3, None, torch.device('cpu'))
     with pytest.raises(ValueError, match='n_steps must be'):
@@ -566,8 +561,8 @@ def test_rollout_from_ic_rejects_a_trajectory_as_seed(traj):
 def test_restart_mid_trajectory_needs_tau_index0(name):
     """Seeding at tau_k without tau_index0 is silently wrong: the normalizers
     index their per-tau factors positionally, so the seed is treated as tau_0."""
-    from norm_utils import Normalizer
-    from rollout import rollout_from_ic
+    from glacierfno.norm_utils import Normalizer
+    from glacierfno.rollout import rollout_from_ic
 
     nz = Normalizer(name, GRID, {})
     dev = torch.device('cpu')
@@ -585,7 +580,7 @@ def test_restart_mid_trajectory_needs_tau_index0(name):
             k = x.shape[-1]
             return torch.from_numpy(self.seg[..., 1:k + 1])
 
-    from norm_utils import shifted_normalizer
+    from glacierfno.norm_utils import shifted_normalizer
     seg = np.ascontiguousarray(traj[..., K:])
     seg_norm = np.asarray(shifted_normalizer(nz, K, seg.shape[-1]).transform(seg),
                           dtype=np.float32)
@@ -600,7 +595,7 @@ def test_restart_mid_trajectory_needs_tau_index0(name):
 
 
 def test_tau_index0_is_a_noop_at_zero(traj):
-    from rollout import rollout_from_ic
+    from glacierfno.rollout import rollout_from_ic
     dev = torch.device('cpu')
     a = rollout_from_ic(_Drifting(0.02), traj[..., :1], 4, None, dev)
     b = rollout_from_ic(_Drifting(0.02), traj[..., :1], 4, None, dev, tau_index0=0)
@@ -609,8 +604,8 @@ def test_tau_index0_is_a_noop_at_zero(traj):
 
 def test_perturb_hook_sees_physical_units_and_the_right_tau(traj):
     """The seam for injecting a source mid-rollout."""
-    from norm_utils import Normalizer
-    from rollout import rollout_from_ic
+    from glacierfno.norm_utils import Normalizer
+    from glacierfno.rollout import rollout_from_ic
 
     nz = Normalizer('etau75_3d', GRID, {})
     dev = torch.device('cpu')
@@ -640,7 +635,7 @@ def test_perturb_hook_sees_physical_units_and_the_right_tau(traj):
 def test_perturb_actually_propagates(traj):
     """A modification at one step must change every later step — that is what
     makes it an injection rather than a post-hoc edit."""
-    from rollout import rollout_from_ic
+    from glacierfno.rollout import rollout_from_ic
     dev = torch.device('cpu')
     pos = np.abs(traj) + 1.0
 
@@ -658,7 +653,7 @@ def test_perturb_actually_propagates(traj):
 
 def test_perturb_is_called_once_per_chunk_per_step(traj):
     """Chunking is visible to the hook: it receives the chunk, not the whole set."""
-    from rollout import rollout_from_ic
+    from glacierfno.rollout import rollout_from_ic
     for bs, expect in ((1, N * 3), (N, 3)):
         calls = []
         rollout_from_ic(_ExactStep(), traj[..., :1], 3, None, torch.device('cpu'),
@@ -669,7 +664,7 @@ def test_perturb_is_called_once_per_chunk_per_step(traj):
 
 
 def test_perturb_shape_is_checked(traj):
-    from rollout import rollout_from_ic
+    from glacierfno.rollout import rollout_from_ic
     with pytest.raises(ValueError, match='perturb returned shape'):
         rollout_from_ic(_ExactStep(), traj[..., :1], 3, None, torch.device('cpu'),
                         perturb=lambda u, step, tau: u[..., :0])
@@ -678,7 +673,7 @@ def test_perturb_shape_is_checked(traj):
 def test_data_driven_ref_refuses_to_extrapolate_past_its_table():
     """§9's tau-extrapolation guard: a ref is a TABLE, so stepping past its last
     column must raise rather than clamp or wrap to column -1."""
-    from norm_utils import Normalizer, shifted_normalizer
+    from glacierfno.norm_utils import Normalizer, shifted_normalizer
     rng = np.random.default_rng(0)
     events = rng.random((3, C, X, Y, Z, T)).astype(np.float32) + 1.0
     nz = Normalizer('etau75_eta_3d', GRID, {})
@@ -693,7 +688,7 @@ def test_data_driven_ref_refuses_to_extrapolate_past_its_table():
 # ---------------------------------------------------------------------------
 def test_tier2_index_space_is_event_times_starts(events):
     """One epoch visits every (event, start) pair instead of one per event."""
-    from data import FluidDataset, WindowIndexDataset
+    from glacierfno.data import FluidDataset, WindowIndexDataset
     base = FluidDataset(np.stack(events))
     ds = WindowIndexDataset(base, n_starts=5)
     assert len(ds) == len(base) * 5
@@ -707,7 +702,7 @@ def test_tier2_index_space_is_event_times_starts(events):
 
 def test_tier2_layout_is_event_major(events):
     """Consecutive indices must share an event, or the size-1 cache never hits."""
-    from data import FluidDataset, WindowIndexDataset
+    from glacierfno.data import FluidDataset, WindowIndexDataset
     ds = WindowIndexDataset(FluidDataset(np.stack(events)), n_starts=4)
     starts = [ds[i][1] for i in range(8)]
     assert starts == [0, 1, 2, 3, 0, 1, 2, 3]
@@ -715,7 +710,7 @@ def test_tier2_layout_is_event_major(events):
 
 def test_tier2_cache_collapses_reads(events):
     """Without it an epoch decompresses every event up to n_starts times."""
-    from data import FluidDataset, WindowIndexDataset
+    from glacierfno.data import FluidDataset, WindowIndexDataset
     base = FluidDataset(np.stack(events))
     for cache, expect_reads in ((True, len(base)), (False, len(base) * 6)):
         ds = WindowIndexDataset(base, n_starts=6, cache=cache)
@@ -726,7 +721,7 @@ def test_tier2_cache_collapses_reads(events):
 
 
 def test_tier2_rejects_out_of_range_index(events):
-    from data import FluidDataset, WindowIndexDataset
+    from glacierfno.data import FluidDataset, WindowIndexDataset
     ds = WindowIndexDataset(FluidDataset(np.stack(events)), n_starts=3)
     with pytest.raises(IndexError):
         ds[len(ds)]
@@ -735,7 +730,7 @@ def test_tier2_rejects_out_of_range_index(events):
 def test_tier2_collate_gathers_per_sample_windows(events):
     """Each sample takes its OWN window, and normalisation still runs on the full
     trajectory first."""
-    from norm_utils import Normalizer
+    from glacierfno.norm_utils import Normalizer
     norm = Normalizer('etau75_3d', GRID, {})
     full = norm.transform(np.stack(events))
     coll = make_collate(norm, T, 'torch',
@@ -854,8 +849,8 @@ def _padded_events(n=4, live=(5, 3, 4, 2)):
 
 
 def test_live_tau_lengths_finds_each_events_freezeout():
-    from data import FluidDataset
-    from data.dataset import live_tau_lengths
+    from glacierfno.data import FluidDataset
+    from glacierfno.data.dataset import live_tau_lengths
     evs, live = _padded_events()
     assert list(live_tau_lengths(FluidDataset(np.stack(evs)))) == live
 
@@ -864,8 +859,8 @@ def test_trimming_drops_windows_whose_target_is_padding():
     """A window whose target lands past freeze-out trains against a structural
     zero, which a relative loss divides by.  Measured 22% of pairs on the real
     smoke grid; Tier 1 missed them only by drawing few starts."""
-    from data import FluidDataset, WindowIndexDataset
-    from data.dataset import live_tau_lengths
+    from glacierfno.data import FluidDataset, WindowIndexDataset
+    from glacierfno.data.dataset import live_tau_lengths
     evs, live = _padded_events()
     base = FluidDataset(np.stack(evs))
     W = 1
@@ -884,8 +879,8 @@ def test_trimming_drops_windows_whose_target_is_padding():
 
 def test_trimmed_index_is_still_event_major():
     """Ragged offsets must not break the locality the cache depends on."""
-    from data import FluidDataset, WindowIndexDataset
-    from data.dataset import live_tau_lengths
+    from glacierfno.data import FluidDataset, WindowIndexDataset
+    from glacierfno.data.dataset import live_tau_lengths
     evs, live = _padded_events()
     base = FluidDataset(np.stack(evs))
     ds = WindowIndexDataset(base, T - 1, starts_per_event=live_tau_lengths(base) - 1)
@@ -899,7 +894,7 @@ def test_trimmed_index_is_still_event_major():
 
 
 def test_trimming_rejects_events_shorter_than_the_window():
-    from data import FluidDataset, WindowIndexDataset
+    from glacierfno.data import FluidDataset, WindowIndexDataset
     evs, _ = _padded_events()
     base = FluidDataset(np.stack(evs))
     with pytest.raises(ValueError, match='no event offers'):
@@ -907,7 +902,7 @@ def test_trimming_rejects_events_shorter_than_the_window():
 
 
 def test_starts_per_event_shape_is_checked():
-    from data import FluidDataset, WindowIndexDataset
+    from glacierfno.data import FluidDataset, WindowIndexDataset
     evs, _ = _padded_events()
     base = FluidDataset(np.stack(evs))
     with pytest.raises(ValueError, match='one entry per event'):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Tests for the unified data pipeline (loc_libs/data/) — DATA_PIPELINE_PLAN.md §15.
+"""Tests for the unified data pipeline (glacierfno/data/) — DATA_PIPELINE_PLAN.md §15.
 
 Covers:
   * BlockBatchSampler — every index exactly once per epoch (§10)
@@ -18,7 +18,6 @@ import sys
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'loc_libs'))
 
 _DATA_DIR = os.path.join(os.path.dirname(__file__), '..', 'data')
 _H5  = os.path.join(_DATA_DIR, 'dAu_25ev_mb.h5')
@@ -34,7 +33,7 @@ _XY, _ETA, _TAU = slice(None, -1), slice(None), slice(None, -1)
 @pytest.mark.parametrize('block', [None, 1, 7, 10, 256])
 @pytest.mark.parametrize('n,bs', [(53, 4), (40, 8), (1, 4)])
 def test_block_sampler_covers_every_index_once(block, n, bs):
-    from data import BlockBatchSampler
+    from glacierfno.data import BlockBatchSampler
     s = BlockBatchSampler(n, batch_size=bs, block=block, shuffle=True)
     flat = [i for batch in s for i in batch]
     assert sorted(flat) == list(range(n))
@@ -42,7 +41,7 @@ def test_block_sampler_covers_every_index_once(block, n, bs):
 
 
 def test_block_sampler_drop_last():
-    from data import BlockBatchSampler
+    from glacierfno.data import BlockBatchSampler
     s = BlockBatchSampler(10, batch_size=4, block=10, shuffle=False, drop_last=True)
     batches = list(s)
     assert all(len(b) == 4 for b in batches)
@@ -55,8 +54,8 @@ def test_block_sampler_drop_last():
 def _reference_batches(norm_cfg, n_total=20, batch_size=4):
     """One event at a time, with no DataLoader: slice, normalise the event alone,
     x = its first tau repeated T-1 times, y = taus 1..T-1 (trajectory mode)."""
-    from read_3d_hdf5 import MultiH5Array
-    from norm_utils import build_normalizer
+    from glacierfno.read_3d_hdf5 import MultiH5Array
+    from glacierfno.norm_utils import build_normalizer
 
     src = MultiH5Array([_H5], global_start=0, global_stop=n_total)
     n_train = int(n_total * 0.8)
@@ -77,9 +76,9 @@ def _reference_batches(norm_cfg, n_total=20, batch_size=4):
 
 
 def _new_batches(norm_cfg, n_total=20):
-    from read_3d_hdf5 import MultiH5Array
-    from norm_utils import build_normalizer
-    from data import FluidDataset, make_collate
+    from glacierfno.read_3d_hdf5 import MultiH5Array
+    from glacierfno.norm_utils import build_normalizer
+    from glacierfno.data import FluidDataset, make_collate
     from torch.utils.data import DataLoader
 
     src = MultiH5Array([_H5], global_start=0, global_stop=n_total)
@@ -112,8 +111,8 @@ def test_loader_matches_per_event_reference(name):
 # §9/§15  fork-safety: multi-worker batches identical to single-process
 # ---------------------------------------------------------------------------
 def _val_batches(num_workers, paths, n_total=30):
-    from read_3d_hdf5 import MultiH5Array
-    from data import build_dataloaders
+    from glacierfno.read_3d_hdf5 import MultiH5Array
+    from glacierfno.data import build_dataloaders
     src = MultiH5Array(paths, global_start=0, global_stop=n_total)
     tr, te, norm = build_dataloaders(
         src, n_total=n_total, train_ratio=0.5,
@@ -142,9 +141,9 @@ def test_fork_safety_multiworker_matches_single():
 # ---------------------------------------------------------------------------
 @pytest.mark.skipif(not os.path.exists(_H5), reason='sample .h5 not present')
 def test_downsample_autobind_shapes_and_grid():
-    from read_3d_hdf5 import MultiH5Array
-    from downsample import downsampled_grid_params, parse_downsample_cfg
-    from data import build_dataloaders
+    from glacierfno.read_3d_hdf5 import MultiH5Array
+    from glacierfno.downsample import downsampled_grid_params, parse_downsample_cfg
+    from glacierfno.data import build_dataloaders
 
     n_total = 16
     src = MultiH5Array([_H5], global_start=0, global_stop=n_total)

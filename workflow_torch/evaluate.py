@@ -6,19 +6,15 @@
 # Usage:
 #   python evaluate.py [--config config_eval.yaml]
 #
-# NB: named evaluate.py (not eval.py) on purpose — a script called eval.py
-# cannot import loc_libs/eval.py: Python puts the running script's own directory
-# first on sys.path, so `from eval import ...` would re-import the script itself.
-#
 # Reuses the training config for the model architecture + data slicing, loads a
 # checkpoint, runs batched inference through the SHARED pipeline
-# (loc_libs/eval.run_inference → FluidDataset + collate, bit-identical to the
+# (glacierfno.eval.run_inference → FluidDataset + collate, bit-identical to the
 # train-time windowing/normalizer), and scores it with model_eval.ModelEval.
 #
 # Reused building blocks:
-#   loc_libs/eval.py   run_inference, compute_grid_coords, load_torch_model
-#   loc_libs/data      build_source (HDF5)
-#   loc_libs/remote.py resolve_inputs (local, OSDF or GCS)
+#   glacierfno/eval.py   run_inference, compute_grid_coords, load_torch_model
+#   glacierfno/data      build_source (HDF5)
+#   glacierfno/remote.py resolve_inputs (local, OSDF or GCS)
 #   _model.py          build_model (same selector as train.py/resume.py)
 #   model_eval.py      ModelEval (metric suite + dashboard)
 #
@@ -82,27 +78,26 @@ data_source = eval_cfg.get('data_source', _src_cfg.get('data_source', 'local'))
 remote_mode = eval_cfg.get('remote_mode', _src_cfg.get('remote_mode', 'download'))
 
 # ---------------------------------------------------------------------------
-# torch + loc_libs imports
+# torch + glacierfno imports
 # ---------------------------------------------------------------------------
 import torch
 import warnings
 warnings.filterwarnings('ignore', category=UserWarning, module='torch')
 warnings.filterwarnings('ignore', category=UserWarning, module='neuralop')
 
-sys.path.insert(0, str(Path(__file__).parent.parent / 'loc_libs'))
 sys.path.insert(0, str(Path(__file__).parent))      # for the local _model helper
-from norm_utils import Normalizer
-from downsample import parse_downsample_cfg, downsampled_grid_params, DownsampledArrayView
-from data import build_source, train_split
-from data.fingerprint import check_eval_overlap
-from eval import run_inference, compute_grid_coords, load_torch_model
-from model_eval import ModelEval
-from training_utils import verify_embedding_grid
-from data import validate_windowing
-from rollout import growing_prefix_rollout, teacher_forced, rollout_gap
+from glacierfno.norm_utils import Normalizer
+from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params, DownsampledArrayView
+from glacierfno.data import build_source, train_split
+from glacierfno.data.fingerprint import check_eval_overlap
+from glacierfno.eval import run_inference, compute_grid_coords, load_torch_model
+from glacierfno.model_eval import ModelEval
+from glacierfno.training_utils import verify_embedding_grid
+from glacierfno.data import validate_windowing
+from glacierfno.rollout import growing_prefix_rollout, teacher_forced, rollout_gap
 from _model import build_model, tau_grid_origin
 
-from remote import parse_source, resolve_inputs
+from glacierfno.remote import parse_source, resolve_inputs
 
 data_source, remote_mode = parse_source(data_source, remote_mode)
 gcs_key_file = eval_cfg.get('gcs_key_file', _src_cfg.get('gcs_key_file'))
@@ -249,7 +244,7 @@ if not norm_path.exists():
     # the old silent fallback (normalizer = None) produced wrong numbers with no
     # warning.  train.py writes normalizer.npz unconditionally, including for
     # ``name: none``, so a missing file means the wrong model_dir, not an
-    # un-normalised run.  Matches loc_libs/eval.py, which already fails loudly.
+    # un-normalised run.  Matches glacierfno/eval.py, which already fails loudly.
     raise FileNotFoundError(
         f"no normalizer at {norm_path} — refusing to evaluate.\n"
         f"workflow_torch/train.py saves normalizer.npz for every run (including "
@@ -333,7 +328,7 @@ tau_out_coords = coords['tau_out_coords']
 # IS the exposure bias, and its size is the budget §8 E has to work with.
 rollout_summary = None
 if do_rollout:
-    from data.collate import TAU_SAFE_MODEL_TYPES
+    from glacierfno.data.collate import TAU_SAFE_MODEL_TYPES
     if model_type not in TAU_SAFE_MODEL_TYPES:
         raise ValueError(
             f"rollout.enabled with model_type {model_type!r} is meaningless: it "

@@ -85,23 +85,22 @@ import warnings
 warnings.filterwarnings('ignore', category=UserWarning, module='torch')
 warnings.filterwarnings('ignore', category=UserWarning, module='neuralop')
 
-sys.path.insert(0, str(Path(__file__).parent.parent / 'loc_libs'))
 sys.path.insert(0, str(Path(__file__).parent))      # for the local _model helper
-from memory_utils import calculate_model_memory, reset_peak_memory, log_peak_memory
-from training_utils import (RunLog, patch_trainer_logging, patch_trainer_checkpoint,
+from glacierfno.memory_utils import calculate_model_memory, reset_peak_memory, log_peak_memory
+from glacierfno.training_utils import (RunLog, patch_trainer_logging, patch_trainer_checkpoint,
                             save_last_checkpoint, load_last_checkpoint,
                             LastPositionLoss, verify_embedding_grid)
-from parse_training_log import TrainingHistory
-from norm_utils import build_normalizer, Normalizer
-from downsample import parse_downsample_cfg, downsampled_grid_params
-from data import build_source, build_dataloaders, validate_windowing, train_split
-from data.fingerprint import record_training_data
+from glacierfno.parse_training_log import TrainingHistory
+from glacierfno.norm_utils import build_normalizer, Normalizer
+from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params
+from glacierfno.data import build_source, build_dataloaders, validate_windowing, train_split
+from glacierfno.data.fingerprint import record_training_data
 from _model import build_model, tau_grid_origin
 
-from remote import parse_source, resolve_inputs, upload_dir, fetch_dir, configure
+from glacierfno.remote import parse_source, resolve_inputs, upload_dir, fetch_dir, configure
 
 # ---------------------------------------------------------------------------
-# remote data and outputs (loc_libs/remote.py)
+# remote data and outputs (glacierfno/remote.py)
 # ---------------------------------------------------------------------------
 data_source, remote_mode = parse_source(data_source, remote_mode)
 gcs_key_file      = cfg.get('gcs_key_file', None)

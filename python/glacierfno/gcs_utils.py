@@ -4,7 +4,7 @@ Google Cloud Storage utilities for FNO4d data I/O.
 This module is an optional extension — it is only functional when the GCS
 optional dependencies are installed:
 
-    pip install -e './loc_libs[gcs]'
+    pip install -e './python[gcs]'
     # or:
     pip install -r requirements-gcs.txt   # gcsfs, google-cloud-storage
 
@@ -52,7 +52,7 @@ def _require_gcsfs():
     if not _GCSFS_AVAILABLE:
         raise ImportError(
             "gcsfs is required for GCS streaming.\n"
-            "Install with:  pip install -e './loc_libs[gcs]'\n"
+            "Install with:  pip install -e './python[gcs]'\n"
             "           or: pip install -r requirements-gcs.txt"
         )
 
@@ -61,7 +61,7 @@ def _require_gcs_storage():
     if not _GCS_STORAGE_AVAILABLE:
         raise ImportError(
             "google-cloud-storage is required for GCS downloads.\n"
-            "Install with:  pip install -e './loc_libs[gcs]'\n"
+            "Install with:  pip install -e './python[gcs]'\n"
             "           or: pip install -r requirements-gcs.txt"
         )
 

@@ -9,7 +9,7 @@
 #   python check_overlap.py FILE... --h5-key arr_bg          # the background leg
 #   python check_overlap.py FILE... --h5-key both            # both legs, as rows
 #
-# Every event is fingerprinted by loc_libs/data/fingerprint.py: its first stored frame
+# Every event is fingerprinted by glacierfno/data/fingerprint.py: its first stored frame
 # (identical initial condition = the same collision on the same grid) and, where the file
 # records one, the generator seed (FastHydro diag/seed; X-SCAPE prod + prod_seed + event),
 # which survives another output grid.  Data sets made with the same seeds repeat each
@@ -30,10 +30,9 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent / 'loc_libs'))
-from data.fingerprint import (h5_rows, row_keys, duplicates, overlap, format_rows,  # noqa: E402
+from glacierfno.data.fingerprint import (h5_rows, row_keys, duplicates, overlap, format_rows,  # noqa: E402
                               read_manifest, manifest_keys)
-from read_3d_hdf5 import MultiH5Array                                                # noqa: E402
+from glacierfno.read_3d_hdf5 import MultiH5Array                                                # noqa: E402
 
 
 def _entries(paths, h5_key, unique_bg, groups=None):

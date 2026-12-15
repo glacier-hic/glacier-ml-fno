@@ -2,13 +2,13 @@
 
 # ---------------------------------------------------------------------------
 # workflow_torch/train.py — unified PyTorch FNO training on the new data
-# pipeline (loc_libs/data): glacier's HDF5 files, local or remote, model selector.
+# pipeline (glacierfno.data): glacier's HDF5 files, local or remote, model selector.
 #
 # Usage:
 #   python train.py [--config config.yaml]
 #
 # Highlights:
-#   * Input is read lazily through loc_libs/data.build_source (MultiH5Array over
+#   * Input is read lazily through glacierfno.data.build_source (MultiH5Array over
 #     the HDF5 files; h5_key picks arr / arr_bg / both of a pair file).
 #   * Datasets, train/val split, normalisation, first-tau windowing and the
 #     DataLoaders are all built by the single build_dataloaders() entry point
@@ -17,7 +17,7 @@
 #     and downsample/locality are auto-applied from the YAML.
 #
 # Config keys that select the execution mode:
-#   data_source : local | osdf | gcs      (loc_libs/remote.py; gcs_download = gcs)
+#   data_source : local | osdf | gcs      (glacierfno/remote.py; gcs_download = gcs)
 #   remote_mode : download (default: once into cache_dir) | stream (h5py over HTTP)
 #   output_prefix : osdf:///<namespace>/... or gs://... to upload logs + checkpoints
 #   model_type  : fno | causal_fno4d | causal_fno4d_tau_eta | loglo_tau_eta
@@ -68,22 +68,21 @@ import warnings
 warnings.filterwarnings('ignore', category=UserWarning, module='torch')
 warnings.filterwarnings('ignore', category=UserWarning, module='neuralop')
 
-sys.path.insert(0, str(Path(__file__).parent.parent / 'loc_libs'))
 sys.path.insert(0, str(Path(__file__).parent))      # for the local _model helper
-from memory_utils import calculate_model_memory, reset_peak_memory, log_peak_memory
-from training_utils import (RunLog, patch_trainer_logging, patch_trainer_checkpoint,
+from glacierfno.memory_utils import calculate_model_memory, reset_peak_memory, log_peak_memory
+from glacierfno.training_utils import (RunLog, patch_trainer_logging, patch_trainer_checkpoint,
                             LastPositionLoss,
                             save_last_checkpoint)
-from parse_training_log import TrainingHistory
-from downsample import parse_downsample_cfg, downsampled_grid_params
-from data import build_source, build_dataloaders, validate_windowing, train_split
-from data.fingerprint import record_training_data
+from glacierfno.parse_training_log import TrainingHistory
+from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params
+from glacierfno.data import build_source, build_dataloaders, validate_windowing, train_split
+from glacierfno.data.fingerprint import record_training_data
 from _model import build_model
 
-from remote import parse_source, resolve_inputs, upload_dir
+from glacierfno.remote import parse_source, resolve_inputs, upload_dir
 
 # ---------------------------------------------------------------------------
-# remote data and outputs (loc_libs/remote.py)
+# remote data and outputs (glacierfno/remote.py)
 # ---------------------------------------------------------------------------
 data_source, remote_mode = parse_source(data_source, remote_mode)
 gcs_key_file      = cfg.get('gcs_key_file', None)
@@ -237,7 +236,7 @@ n_train = train_split(source, n_total, train_ratio, group_split=group_split, log
                               h5_key=h5_key, unique_bg=unique_bg))
 log(f'total events used: {n_total}  →  train={n_train}  val={n_total - n_train}')
 
-# which collisions this run trains and validates on (loc_libs/data/fingerprint.py)
+# which collisions this run trains and validates on (glacierfno/data/fingerprint.py)
 record_training_data(model_dir, source_paths, n_total=n_total,
                      n_train=n_train, start_event=start_event,
                      nevents=nevents_in, h5_key=h5_key, unique_bg=unique_bg,

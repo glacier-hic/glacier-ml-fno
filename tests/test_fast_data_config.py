@@ -10,10 +10,9 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "loc_libs"))
 
-from fast_data import config as C            # noqa: E402
-from fast_data import partons                # noqa: E402
+from glacierfno.fast_data import config as C            # noqa: E402
+from glacierfno.fast_data import partons                # noqa: E402
 
 yaml = pytest.importorskip("yaml")
 
@@ -132,7 +131,7 @@ def test_seed_streams_are_independent():
 
 
 def test_auto_tau_window_reports_an_empty_window(tmp_path):
-    from fast_data.liquefier import LiquefierParams
+    from glacierfno.fast_data.liquefier import LiquefierParams
     p = LiquefierParams(tau_delay=2.0)
     assert partons.auto_tau_window(0.58, 4.0, p) is not None
     # d+Au can freeze out at 1.98 fm.  With tau_delay = 2.0 every deposit inside that fireball

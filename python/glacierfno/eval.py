@@ -70,7 +70,7 @@ def run_inference(model, backend: str, device, data_test, normalizer,
         mode emits one short window per batch, which cannot be assembled into a
         trajectory.  A model trained on windows is still a one-step operator, so
         score it with ``autoregressive`` (and with a rollout, see
-        ``loc_libs/rollout.py``).
+        ``glacierfno/rollout.py``).
 
     Returns
     -------
@@ -78,7 +78,7 @@ def run_inference(model, backend: str, device, data_test, normalizer,
         Physical-unit prediction and ground truth, each
         ``(N, C, nx, ny, neta, full_T - 1)`` (initial condition stripped).
     """
-    from data import FluidDataset, make_collate
+    from .data import FluidDataset, make_collate
     from torch.utils.data import DataLoader
 
     # Window length so the collate emits all post-IC steps: under `trajectory`
