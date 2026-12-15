@@ -98,10 +98,12 @@ the range the [normalization](norm/index.md) has to tame. Read with
 
 ## Quick start
 
-!!! warning "Container and macOS wheel: in the works"
-    A container image and a macOS wheel for glacier-ml-fno, as GLACIER has them, are being
-    prepared. Until then, install from a clone with `tools/install/install.sh` into a conda
-    environment, as below and in [Install](start/install.md).
+!!! warning "macOS wheel: in the works"
+    For clusters and cloud GPUs there is a training image,
+    `ghcr.io/glacier-hic/glacier-ml-fno:cu126` and `:cu130` (amd64 and arm64):
+    [Container](start/container.md). A macOS wheel, as GLACIER has one, is being prepared;
+    until then, install from a clone with `tools/install/install.sh` into a conda environment,
+    as below and in [Install](start/install.md).
 
 On a Linux machine with an NVIDIA GPU, in GLACIER's `js_fno` conda environment:
 

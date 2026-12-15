@@ -8,10 +8,11 @@ environment has, and adds only what is missing: PyTorch if it is not there, `pyg
 Linux machines with an NVIDIA GPU, build on GLACIER's `js_fno` environment; on a Mac, on an
 environment with MLX.
 
-!!! warning "Container and macOS wheel: in the works"
-    A container image and a macOS wheel for glacier-ml-fno, as GLACIER has them, are being
-    prepared. Until then, install from a clone with `tools/install/install.sh` into a conda
-    environment, as described here.
+!!! warning "macOS wheel: in the works"
+    For clusters and cloud GPUs (Lambda, ...) the training image needs no install:
+    [Container](container.md). A macOS wheel, as GLACIER has one, is being prepared; until
+    then, install from a clone with `tools/install/install.sh` into a conda environment, as
+    described here.
 
 ## 1. Install
 
