@@ -47,9 +47,9 @@ def load_from_torch(source, mlx_model, map_location="cpu"):
 
     Parameters
     ----------
-    source : str | Path | torch.nn.Module
-        Either a path to a checkpoint saved with ``torch.save(model.state_dict(), path)``
-        or a live PyTorch model object.
+    source : str | Path | dict | torch.nn.Module
+        A path to a checkpoint (``torch.save(model.state_dict(), path)`` or a dict with
+        ``model_state_dict``), such a dict itself, or a live PyTorch model object.
     mlx_model : neuralop_mlx.models.FNO
         The target MLX model (already constructed with matching architecture).
     map_location : str
@@ -317,8 +317,10 @@ def _resolve_state_dict(source, map_location="cpu") -> dict:
         raise ImportError("PyTorch is required for weight transfer.") from e
 
     import pathlib as _pathlib
-    if isinstance(source, (str, _pathlib.Path)):
-        raw = torch.load(str(source), map_location=map_location, weights_only=False)
+    if isinstance(source, (str, _pathlib.Path, dict)):
+        # a path, or what torch.load would return: a state dict or a checkpoint dict
+        raw = (source if isinstance(source, dict)
+               else torch.load(str(source), map_location=map_location, weights_only=False))
         if isinstance(raw, dict) and "model_state_dict" in raw:
             state_dict = raw["model_state_dict"]
         elif isinstance(raw, dict) and not _looks_like_state_dict(raw):
