@@ -8,13 +8,11 @@
 #
 # Usage:
 #   bash install.sh                 # base + platform deps only (no cloud storage)
-#   bash install.sh --s3            # + AWS S3 / S3-compatible (s3fs, boto3)
 #   bash install.sh --gcs           # + Google Cloud Storage (gcsfs, google-cloud-storage)
-#   bash install.sh --s3 --gcs      # + both cloud backends
 #   bash install.sh --conda         # install into active non-base conda env (no venv)
 #
-# Cloud flags install requirements-s3.txt / requirements-gcs.txt on top of base.
-# The fsspec family (s3fs, gcsfs, fsspec) is pinned to match any version already
+# Cloud flags install requirements-gcs.txt on top of base.
+# The fsspec family (gcsfs, fsspec) is pinned to match any version already
 # present in the environment to avoid conflicts with datasets/lightning.
 # The --conda flag is useful when you want packages registered in the conda
 # env itself (e.g. for conda-managed torch builds). It is refused if the
@@ -36,8 +34,6 @@ usage() {
 Usage: bash install.sh [OPTIONS]
 
 Options:
-  --s3      Install S3 / S3-compatible storage backend (s3fs, boto3).
-            Enables s3:// URIs in read_3d_root.py / read_3d_hdf5.py.
   --gcs     Install Google Cloud Storage backend (gcsfs, google-cloud-storage).
             Enables gs:// URIs in read_3d_root.py / read_3d_hdf5.py.
   --conda   Install into the currently active named conda env instead of
@@ -45,8 +41,6 @@ Options:
   -h, --help  Show this help message and exit.
 
 Flags may be combined freely, e.g.:
-  bash install.sh --s3 --gcs
-  bash install.sh --conda --s3
 
 Default (no flags): creates/reuses venv/ with --system-site-packages,
 installs base + platform deps only (no cloud storage).
@@ -54,12 +48,10 @@ EOF
 }
 
 USE_CONDA_FLAG=false
-INSTALL_S3=false
 INSTALL_GCS=false
 for arg in "$@"; do
     case "$arg" in
         --conda)       USE_CONDA_FLAG=true ;;
-        --s3)          INSTALL_S3=true ;;
         --gcs)         INSTALL_GCS=true ;;
         -h|--help)     usage; exit 0 ;;
         *) die "Unknown argument: $arg  (run 'bash install.sh --help' for usage)" ;;
@@ -217,30 +209,25 @@ elif [[ "$PLATFORM" == "linux" ]]; then
 fi
 
 # ── cloud storage (opt-in) ────────────────────────────────────────────────────
-# s3fs, gcsfs, and fsspec are released in sync (same version numbers).
+# gcsfs and fsspec are released in sync (same version numbers).
 # Pre-installing the fsspec driver also locks aiobotocore+botocore before
 # boto3 arrives, eliminating the boto3 backtracking problem on a fresh env.
-if [[ "$INSTALL_S3" == true || "$INSTALL_GCS" == true ]]; then
+if [[ "$INSTALL_GCS" == true ]]; then
     _CLOUD_CONSTRAINTS=$(mktemp /tmp/fno4d_cloud.XXXXXX)
     # Start from the fsspec constraint we already have (if any)
     [[ -n "$_FSSPEC_CONSTRAINTS" ]] && cat "$_FSSPEC_CONSTRAINTS" > "$_CLOUD_CONSTRAINTS"
 
     if [[ -n "$_FSSPEC_VER" ]]; then
-        log "Pinning s3fs/gcsfs to fsspec version $_FSSPEC_VER ..."
-        [[ "$INSTALL_S3"  == true ]] && printf 's3fs==%s\n'  "$_FSSPEC_VER" >> "$_CLOUD_CONSTRAINTS"
+        log "Pinning gcsfs to fsspec version $_FSSPEC_VER ..."
         [[ "$INSTALL_GCS" == true ]] && printf 'gcsfs==%s\n' "$_FSSPEC_VER" >> "$_CLOUD_CONSTRAINTS"
     else
         # No existing fsspec — pre-install the driver(s) first to lock botocore
         # before boto3 arrives, then record the resolved version as a constraint.
-        [[ "$INSTALL_S3"  == true ]] && pip_install s3fs
         [[ "$INSTALL_GCS" == true ]] && pip_install gcsfs
         python3 -c "
 import sys
 try:
     import fsspec; print('fsspec=='+fsspec.__version__)
-except ImportError: pass
-try:
-    import s3fs;   print('s3fs=='+s3fs.__version__)
 except ImportError: pass
 try:
     import gcsfs;  print('gcsfs=='+gcsfs.__version__)
@@ -250,10 +237,6 @@ except ImportError: pass
 
     log "Cloud constraints: $(tr '\n' ' ' < "$_CLOUD_CONSTRAINTS")"
 
-    if [[ "$INSTALL_S3" == true ]]; then
-        log "Installing S3 storage requirements (requirements-s3.txt) ..."
-        pip_install -r "$REPO_ROOT/requirements-s3.txt" -c "$_CLOUD_CONSTRAINTS"
-    fi
     if [[ "$INSTALL_GCS" == true ]]; then
         log "Installing GCS storage requirements (requirements-gcs.txt) ..."
         pip_install -r "$REPO_ROOT/requirements-gcs.txt" -c "$_CLOUD_CONSTRAINTS"
@@ -261,7 +244,7 @@ except ImportError: pass
 
     rm -f "$_CLOUD_CONSTRAINTS"
 else
-    log "Cloud storage not requested. Re-run with --s3 and/or --gcs to add cloud backends."
+    log "Cloud storage not requested. Re-run with --gcs to add cloud backends."
 fi
 
 # ── local editable installs (both platforms) ──────────────────────────────────

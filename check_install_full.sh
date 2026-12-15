@@ -6,8 +6,8 @@
 # Exits non-zero (exit code = number of failures) if any probe fails.
 #
 # Pass the same flags you intend to use with install_full.sh:
-#   bash check_install_full.sh --venv  [--name NAME] [--torch VERSION] [--s3] [--gcs]
-#   bash check_install_full.sh --conda [--name NAME] [--torch VERSION] [--s3] [--gcs]
+#   bash check_install_full.sh --venv  [--name NAME] [--torch VERSION] [--gcs]
+#   bash check_install_full.sh --conda [--name NAME] [--torch VERSION] [--gcs]
 
 set -euo pipefail
 
@@ -27,7 +27,7 @@ FAILURES=0
 # ── usage ─────────────────────────────────────────────────────────────────────
 usage() {
     cat <<EOF
-Usage: bash check_install_full.sh [--venv|--conda] [--name NAME] [--torch VERSION] [--s3] [--gcs]
+Usage: bash check_install_full.sh [--venv|--conda] [--name NAME] [--torch VERSION] [--gcs]
 
 Probes every install step from install_full.sh without installing anything.
 Use the same flags you plan to pass to install_full.sh.
@@ -38,7 +38,6 @@ EOF
 ENV_TYPE=""
 ENV_NAME=""
 TORCH_VERSION=""
-INSTALL_S3=false
 INSTALL_GCS=false
 
 while [[ $# -gt 0 ]]; do
@@ -49,7 +48,6 @@ while [[ $# -gt 0 ]]; do
         --name=*)  ENV_NAME="${1#--name=}" ;;
         --torch)   [[ $# -ge 2 ]] || die "--torch requires a version"; TORCH_VERSION="$2"; shift ;;
         --torch=*) TORCH_VERSION="${1#--torch=}" ;;
-        --s3)      INSTALL_S3=true ;;
         --gcs)     INSTALL_GCS=true ;;
         -h|--help) usage; exit 0 ;;
         *) die "Unknown argument: $1  (try --help)" ;;
@@ -83,7 +81,6 @@ echo "  Env type : $ENV_TYPE  →  $ENV_NAME"
 [[ -n "$TORCH_VERSION" ]] && echo "  torch    : pinned to $TORCH_VERSION" \
                            || echo "  torch    : latest available"
 _OPTS=""
-[[ "$INSTALL_S3"  == true ]] && _OPTS+=" --s3"
 [[ "$INSTALL_GCS" == true ]] && _OPTS+=" --gcs"
 [[ -n "$_OPTS" ]] && echo "  options  :${_OPTS}" || echo "  options  : (none)"
 
@@ -335,11 +332,6 @@ elif [[ "$PLATFORM" == "mac" ]]; then
 fi
 
 # ══════════════════════════════════════════════════════════════════════════════
-if [[ "$INSTALL_S3" == true ]]; then
-    hdr "S3 requirements"
-    probe_pkg "s3fs"              s3fs
-    probe_req "requirements-s3.txt" "$REPO_ROOT/requirements-s3.txt"
-fi
 
 if [[ "$INSTALL_GCS" == true ]]; then
     hdr "GCS requirements"
@@ -377,7 +369,6 @@ if [[ "$FAILURES" -eq 0 ]]; then
     [[ "$ENV_TYPE" == conda ]] && _CMD+=" --conda" || _CMD+=" --venv"
     _CMD+=" --name $ENV_NAME"
     [[ -n "$TORCH_VERSION" ]]   && _CMD+=" --torch $TORCH_VERSION"
-    [[ "$INSTALL_S3"  == true ]] && _CMD+=" --s3"
     [[ "$INSTALL_GCS" == true ]] && _CMD+=" --gcs"
     echo "  ${GREEN}${BOLD}ALL CHECKS PASSED${NC}"
     echo "  Safe to run: $_CMD"

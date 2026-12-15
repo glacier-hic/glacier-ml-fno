@@ -6,8 +6,8 @@
 # are inherited (unlike install.sh which uses --system-site-packages).
 #
 # Usage:
-#   bash install_full.sh --venv  [--name NAME] [--s3] [--gcs]
-#   bash install_full.sh --conda [--name NAME] [--s3] [--gcs]
+#   bash install_full.sh --venv  [--name NAME] [--gcs]
+#   bash install_full.sh --conda [--name NAME] [--gcs]
 #
 # Options:
 #   --venv          Create a plain Python virtualenv (default if neither given).
@@ -15,15 +15,12 @@
 #   --name NAME     Name (or path) for the environment.
 #                   Virtualenv default : venv_fno4d  (inside repo root)
 #                   Conda default      : fno4d
-#   --s3            Also install S3 / S3-compatible storage (s3fs, boto3).
 #   --gcs           Also install Google Cloud Storage (gcsfs, google-cloud-storage).
 #   -h, --help      Show this help message and exit.
 #
 # Examples:
 #   bash install_full.sh --venv --name .venv
-#   bash install_full.sh --conda --name fno4d_cu124 --s3
 #   bash install_full.sh --conda --name fno4d_gcs --gcs
-#   bash install_full.sh --venv --s3 --gcs          # uses default name venv_fno4d
 
 set -euo pipefail
 
@@ -38,7 +35,7 @@ cd "$REPO_ROOT"
 # ── usage ─────────────────────────────────────────────────────────────────────
 usage() {
     cat <<EOF
-Usage: bash install_full.sh [--venv|--conda] [--name NAME] [--s3] [--gcs] [-h]
+Usage: bash install_full.sh [--venv|--conda] [--name NAME] [--gcs] [-h]
 
 Environment type (choose one; defaults to --venv):
   --venv          Create a plain Python virtualenv (no system packages).
@@ -51,15 +48,11 @@ Options:
   --torch VERSION Pin a specific PyTorch version (default: latest available).
                   Example: --torch 2.5.1
                   The matching torchvision is resolved automatically.
-  --s3            Install S3 / S3-compatible backend (s3fs, boto3).
-                  Enables s3:// URIs in read_3d_root.py / read_3d_hdf5.py.
   --gcs           Install Google Cloud Storage backend (gcsfs, google-cloud-storage).
                   Enables gs:// URIs in read_3d_root.py / read_3d_hdf5.py.
   -h, --help      Show this message and exit.
 
 Flags may be combined, e.g.:
-  bash install_full.sh --conda --name fno4d_s3 --s3 --gcs
-  bash install_full.sh --venv --torch 2.5.1 --s3
 EOF
 }
 
@@ -67,7 +60,6 @@ EOF
 ENV_TYPE=""       # venv | conda
 ENV_NAME=""
 TORCH_VERSION=""  # empty = latest
-INSTALL_S3=false
 INSTALL_GCS=false
 
 while [[ $# -gt 0 ]]; do
@@ -78,7 +70,6 @@ while [[ $# -gt 0 ]]; do
         --name=*)      ENV_NAME="${1#--name=}" ;;
         --torch)       [[ $# -ge 2 ]] || die "--torch requires a version, e.g. --torch 2.5.1"; TORCH_VERSION="$2"; shift ;;
         --torch=*)     TORCH_VERSION="${1#--torch=}" ;;
-        --s3)          INSTALL_S3=true ;;
         --gcs)         INSTALL_GCS=true ;;
         -h|--help)     usage; exit 0 ;;
         *) die "Unknown argument: $1  (run 'bash install_full.sh --help' for usage)" ;;
@@ -391,10 +382,9 @@ fi
 # the fsspec driver(s) first to lock aiobotocore+botocore before boto3 arrives,
 # then record the resolved versions as a constraints file so the requirements
 # install doesn't upgrade them.
-if [[ "$INSTALL_S3" == true || "$INSTALL_GCS" == true ]]; then
+if [[ "$INSTALL_GCS" == true ]]; then
     _CLOUD_CONSTRAINTS=$(mktemp /tmp/fno4d_cloud.XXXXXX)
 
-    [[ "$INSTALL_S3"  == true ]] && { log "Pre-installing s3fs ...";  $PIP install s3fs; }
     [[ "$INSTALL_GCS" == true ]] && { log "Pre-installing gcsfs ..."; $PIP install gcsfs; }
 
     # Capture resolved versions to prevent re-resolution during full requirements install
@@ -403,19 +393,12 @@ try:
     import fsspec; print('fsspec=='+fsspec.__version__)
 except ImportError: pass
 try:
-    import s3fs;   print('s3fs=='+s3fs.__version__)
-except ImportError: pass
-try:
     import gcsfs;  print('gcsfs=='+gcsfs.__version__)
 except ImportError: pass
 " > "$_CLOUD_CONSTRAINTS" 2>/dev/null || true
 
     log "Cloud constraints: $(tr '\n' ' ' < "$_CLOUD_CONSTRAINTS")"
 
-    if [[ "$INSTALL_S3" == true ]]; then
-        log "Installing S3 storage requirements (requirements-s3.txt) ..."
-        $PIP install -r "$REPO_ROOT/requirements-s3.txt" -c "$_CLOUD_CONSTRAINTS"
-    fi
     if [[ "$INSTALL_GCS" == true ]]; then
         log "Installing GCS storage requirements (requirements-gcs.txt) ..."
         $PIP install -r "$REPO_ROOT/requirements-gcs.txt" -c "$_CLOUD_CONSTRAINTS"
@@ -423,7 +406,7 @@ except ImportError: pass
 
     rm -f "$_CLOUD_CONSTRAINTS"
 else
-    log "Cloud storage not requested. Re-run with --s3 and/or --gcs to add cloud backends."
+    log "Cloud storage not requested. Re-run with --gcs to add cloud backends."
 fi
 
 # ── local editable installs (both platforms) ──────────────────────────────────

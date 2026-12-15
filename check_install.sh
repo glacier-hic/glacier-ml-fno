@@ -11,7 +11,7 @@
 #   3. An existing fsspec version is detected and shown as a constraint.
 #
 # Usage (same flags as install.sh):
-#   bash check_install.sh [--s3] [--gcs] [--conda]
+#   bash check_install.sh [--gcs] [--conda]
 
 set -euo pipefail
 
@@ -31,25 +31,22 @@ FAILURES=0
 # ── usage ─────────────────────────────────────────────────────────────────────
 usage() {
     cat <<EOF
-Usage: bash check_install.sh [--s3] [--gcs] [--conda]
+Usage: bash check_install.sh [--gcs] [--conda]
 
 Probes every install step from install.sh without installing anything.
 Use the same flags you plan to pass to install.sh.
 
-  --s3     Check S3 requirements
   --gcs    Check GCS requirements
   --conda  Check as if installing into the active conda env (no venv)
 EOF
 }
 
 # ── parse flags ───────────────────────────────────────────────────────────────
-INSTALL_S3=false
 INSTALL_GCS=false
 USE_CONDA=false
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --s3)      INSTALL_S3=true ;;
         --gcs)     INSTALL_GCS=true ;;
         --conda)   USE_CONDA=true ;;
         -h|--help) usage; exit 0 ;;
@@ -110,7 +107,6 @@ else
     echo "  fsspec   : not present — will be installed freely"
 fi
 _OPTS=""
-[[ "$INSTALL_S3"  == true ]] && _OPTS+=" --s3"
 [[ "$INSTALL_GCS" == true ]] && _OPTS+=" --gcs"
 [[ -n "$_OPTS" ]] && echo "  options  :${_OPTS}" || echo "  options  : (none)"
 
@@ -326,18 +322,6 @@ elif [[ "$PLATFORM" == "linux" ]]; then
 fi
 
 # ══════════════════════════════════════════════════════════════════════════════
-if [[ "$INSTALL_S3" == true ]]; then
-    hdr "S3 requirements"
-    if [[ -n "$FSSPEC_VER" ]]; then
-        chk "Pinning s3fs to fsspec==${FSSPEC_VER} (existing system version)"
-        probe_pkg "s3fs==${FSSPEC_VER}" "s3fs==${FSSPEC_VER}" \
-            "${_FSSPEC_ARGS[@]+"${_FSSPEC_ARGS[@]}"}"
-    else
-        probe_pkg "s3fs" s3fs "${_FSSPEC_ARGS[@]+"${_FSSPEC_ARGS[@]}"}"
-    fi
-    probe_req "requirements-s3.txt" "$REPO_ROOT/requirements-s3.txt" \
-        "${_FSSPEC_ARGS[@]+"${_FSSPEC_ARGS[@]}"}"
-fi
 
 if [[ "$INSTALL_GCS" == true ]]; then
     hdr "GCS requirements"
@@ -405,7 +389,6 @@ echo "════════════════════════�
 if [[ "$FAILURES" -eq 0 ]]; then
     _CMD="bash install.sh"
     [[ "$USE_CONDA"   == true ]] && _CMD+=" --conda"
-    [[ "$INSTALL_S3"  == true ]] && _CMD+=" --s3"
     [[ "$INSTALL_GCS" == true ]] && _CMD+=" --gcs"
     echo "  ${GREEN}${BOLD}ALL CHECKS PASSED${NC}"
     echo "  Safe to run: $_CMD"
