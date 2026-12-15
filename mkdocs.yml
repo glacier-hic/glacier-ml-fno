@@ -168,7 +168,7 @@ plugins:
           - index.md: what glacier-ml-fno is, the state of the 3+1D work, where to go next
           - start/index.md: the path from install to a first trained model
           - start/install.md: install from a clone with tools/install/install.sh into the js_fno conda env (Linux, CUDA) or an MLX env (Mac)
-          - start/container.md: the training image ghcr.io/glacier-hic/glacier-ml-fno (cu126, cu130; amd64, arm64) with Docker and Apptainer, SLURM, the OSDF by hand (glacier-osdf, pelican)
+          - start/container.md: the training image ghcr.io/glacier-hic/glacier-ml-fno (cu126, cu130; amd64, arm64) with Docker and Apptainer, SLURM, the OSDF by hand (glacier-osdf, pelican), developing with a mounted clone
           - start/quickstart.md: one epoch on GLACIER's Au+Au test production from the OSDF, the outputs, the parameter counts
           - start/data.md: the hydro-evolution HDF5 files, their channels and grid, the test production
           - reference/ai-assistants.md: using Claude Code, other coding agents and chat assistants with glacier-ml-fno

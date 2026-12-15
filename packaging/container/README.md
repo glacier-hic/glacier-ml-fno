@@ -249,19 +249,40 @@ pelican object put out/metrics.json osdf:///fno4hic/runs/run01/out/metrics.json 
 **Google Cloud Storage:** `data_source: gcs` and `output_prefix: gs://...` with `gcs_key_file`
 pointing to a service-account key in the mounted directory.
 
-## Your own code
+## Developing with the image
 
-The repository in the image is installed editable, so a clone mounted over it runs instead,
-with the image's environment:
+The image can run code you are changing, not only the code it was built with. The repository
+in it is installed editable, so a clone mounted over `/opt/glacier-ml-fno` runs instead, with the
+image's environment: every command (`fno-train`, `pytest`, your own scripts) uses your working
+copy, and an edit on the host counts at the next run, without a rebuild.
+
+> **For real development, use a conda environment.**
+> The image is lean, made for running. For day-to-day development, install from a clone into a
+> conda environment ([Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/)): the same code and the same PyTorch, plus compilers,
+> MLX on a Mac, Jupyter and an environment you can change. Use the mount below to try a branch
+> or a fix on a machine that has only Docker or Apptainer (a cloud instance, a cluster), and a
+> published image tag for the long runs, so their code is fixed and named in `BUILD_INFO.txt`.
 
 ```bash
+cd ~/fno-runs/dev01                       # the run directory, mounted at /work as before
 docker run --rm -it --gpus all --ipc=host --user "$(id -u):$(id -g)" \
     -v ~/glacier-ml-fno:/opt/glacier-ml-fno -v "$PWD:/work" ghcr.io/glacier-hic/glacier-ml-fno:cu126
-apptainer exec --nv --bind ~/glacier-ml-fno:/opt/glacier-ml-fno,"$PWD:/work" --pwd /work IMAGE.sif fno-train
+# inside:
+cd /opt/glacier-ml-fno && python -m pytest -q     # the tests, against your clone
+cd /work && fno-train                             # a run with your code
 ```
 
-A clone needs no install; it must keep the repository's layout (`python/`, `external/`,
-`workflow_torch/`). If its dependencies changed, build a new image.
+With Apptainer: `apptainer exec --nv --bind ~/glacier-ml-fno:/opt/glacier-ml-fno,"$PWD:/work" --pwd /work IMAGE.sif fno-train`.
+
+| Works inside | Needs the conda environment or a new image |
+|---|---|
+| edited Python code, configs, new scripts | a new dependency or a changed `pyproject.toml` (the image's venv is read-only for your user; what you install is gone at exit) |
+| `pytest`, `git status` / `git diff`, `nano`, `less` | compiling (the C++ library, packages with C extensions): no compilers in the image |
+| the GPU, the OSDF tools | MLX, Jupyter |
+| VS Code's Dev Containers, "Attach to Running Container" | `git commit`: HOME is `/work` inside, so your git identity and credentials are on the host; commit there |
+
+The mounted clone must keep the repository's layout (`python/`, `external/`, `workflow_torch/`),
+and needs no install of its own.
 
 ## Build
 
