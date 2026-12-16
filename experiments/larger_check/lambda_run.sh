@@ -19,7 +19,8 @@
 #      prints a link and waits until someone opens it in a browser and logs in (an
 #      account with write access to /fno4hic); it is kept in work/.config/js_osdf.  Then a
 #      small upload as a check, UPLOAD/instances/<host>_<time>/instance.txt (nvidia-smi,
-#      image, clone commit), which stays there; the script stops if it fails;
+#      image, clone commit), which stays there; the script stops if it fails.
+#      LOGIN_LATER=1 skips both: log in by hand before the first run ends;
 #   4. downloads the train and test sets from the public OSDF once, into work/data/;
 #   5. starts run_all.sh per GPU, the clone mounted as /opt/glacier-ml-fno (this branch's
 #      code), runs in work/runs/, logs in work/gpu<i>.log, nvidia-smi every 30 s in
@@ -40,7 +41,11 @@ UPLOAD=${UPLOAD-osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check}
 
 $SUDO docker pull -q "$IMG"
 $DR "$IMG" glacier-fno-check
-if [ -n "$UPLOAD" ]; then
+if [ -n "$UPLOAD" ] && [ -n "${LOGIN_LATER:-}" ]; then
+  # start training now, log in before the first run ends (its upload needs the login):
+  #   sudo docker run --rm --user $(id -u):$(id -g) -e HOME=/work -v $PWD/work:/work IMAGE glacier-osdf login
+  echo "LOGIN_LATER: no login or upload check now; log in before the first run is DONE"
+elif [ -n "$UPLOAD" ]; then
   ns=/$(echo "${UPLOAD#*://}" | sed 's#^/*##' | cut -d/ -f1)
   if ! $DR "$IMG" glacier-osdf status --namespace "$ns"; then
     echo "OSDF login for $ns: open the link below in a browser and log in ($(date +%H:%M))"
