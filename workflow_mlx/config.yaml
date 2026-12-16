@@ -51,6 +51,8 @@ lr_schedule:              # per epoch (glacierfno/lr_schedule.py; website: Train
   period: null            # epochs; null = n_epochs (cosine) or 30 (the other two)
   period_mult: 1          # cosine_restarts only, integer: 2 gives cycles of 30, 60, 120, ...
   eta_min: 0.0            # lowest learning rate
+#h1_periodic: {eta: false, tau: false}   # H1 loss: one-sided differences at these edges
+                                         # (as in workflow_torch; default all periodic)
 weight_decay: 0.0001
 eval_interval: 1
 seed: 0                    # model init + shuffle; null = a different run each time

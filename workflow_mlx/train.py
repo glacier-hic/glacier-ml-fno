@@ -39,8 +39,9 @@ args = parser.parse_args()
 with open(args.config) as f:
     cfg = yaml.safe_load(f)
 
-from neuralop_mlx import Trainer, LpLoss, H1Loss, AdamW
+from neuralop_mlx import Trainer, LpLoss, AdamW
 from glacierfno.lr_schedule import parse_lr_schedule, describe_lr_schedule, make_lr_fn
+from glacierfno.h1_periodic import parse_h1_periodic, describe_h1_periodic, build_mlx_h1_loss
 from neuralop_mlx.models import FNO
 from neuralop_mlx.utils import count_model_params
 
@@ -208,7 +209,9 @@ optimizer = AdamW(lr=lr, weight_decay=weight_decay)
 lr_spec = parse_lr_schedule(cfg.get('lr_schedule'), n_epochs)
 log(f'lr_schedule:      {describe_lr_schedule(lr_spec, n_epochs)}')
 scheduler = make_lr_fn(lr_spec, lr)
-l2loss, h1loss = LpLoss(d=4, p=2), H1Loss(d=4)
+h1_periodic = parse_h1_periodic(cfg.get('h1_periodic'))     # as in workflow_torch
+log(f'h1 loss:          {describe_h1_periodic(h1_periodic)}')
+l2loss, h1loss = LpLoss(d=4, p=2), build_mlx_h1_loss(h1_periodic)
 
 trainer = Trainer(model=model, n_epochs=n_epochs, device='gpu', wandb_log=False,
                   eval_interval=eval_interval, use_distributed=False, verbose=True)

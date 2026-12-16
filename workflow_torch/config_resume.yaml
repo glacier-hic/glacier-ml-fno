@@ -65,5 +65,6 @@ loader:
 lr: 8.0e-3
 # lr_schedule:            # as in the original run's config.yaml (the type must match;
 #   name: cosine          #   period and position are restored from the checkpoint)
+# h1_periodic: {eta: false, tau: false}   # as in the original run's config.yaml
 weight_decay: 1.0e-4
 log_directly: true

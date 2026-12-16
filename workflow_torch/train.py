@@ -63,7 +63,7 @@ remote_mode = cfg.get('remote_mode', 'download')  # download | stream (remote so
 import torch
 from neuralop import Trainer
 from neuralop.training import AdamW
-from neuralop import LpLoss, H1Loss
+from neuralop import LpLoss
 import warnings
 warnings.filterwarnings('ignore', category=UserWarning, module='torch')
 warnings.filterwarnings('ignore', category=UserWarning, module='neuralop')
@@ -86,6 +86,7 @@ from glacierfno.training_utils import (RunLog, patch_trainer_logging, patch_trai
                             save_last_checkpoint)
 from glacierfno.parse_training_log import TrainingHistory
 from glacierfno.lr_schedule import parse_lr_schedule, describe_lr_schedule, build_torch_scheduler
+from glacierfno.h1_periodic import parse_h1_periodic, describe_h1_periodic, build_torch_h1_loss
 from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params, effective_grid_params
 from glacierfno.data import build_source, build_dataloaders, validate_windowing, train_split
 from glacierfno.data.loader import safe_num_workers
@@ -129,6 +130,7 @@ duplicate_check = cfg.get('duplicate_check', 'warn')
 cache_dir       = cfg.get('cache_dir', cfg.get('local_data_dir', './data'))  # remote downloads
 overwrite_cache = cfg.get('overwrite_cache', False)
 n_epochs        = cfg['n_epochs']
+h1_periodic     = parse_h1_periodic(cfg.get('h1_periodic'))  # x, y, eta, tau; checked before the data loads
 batch_size      = cfg['batch_size']
 hidden_channels = cfg['hidden_channels']
 n_modes         = cfg['n_modes']
@@ -338,7 +340,11 @@ log(f'lr_schedule:      {describe_lr_schedule(lr_spec, n_epochs)}')
 scheduler = build_torch_scheduler(optimizer, lr_spec)
 
 l2loss = LpLoss(d=4, p=2)
-h1loss = H1Loss(d=4)
+# h1_periodic: per-axis periodicity of the H1 loss's finite differences (default: all
+# periodic, neuralop's choice).  One-sided at the eta and tau edges keeps the gradient
+# term from differencing the two ends of a non-periodic axis (glacierfno/h1_periodic.py).
+log(f'h1 loss:          {describe_h1_periodic(h1_periodic)}')
+h1loss = build_torch_h1_loss(h1_periodic)
 train_loss  = h1loss
 eval_losses = {'h1': h1loss, 'l2': l2loss}
 

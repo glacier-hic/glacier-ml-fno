@@ -229,5 +229,11 @@ lr_schedule:              # per epoch (glacierfno/lr_schedule.py; website: Train
   period: null            # epochs; null = n_epochs (cosine) or 30 (the other two)
   period_mult: 1          # cosine_restarts only, integer: 2 gives cycles of 30, 60, 120, ...
   eta_min: 0.0            # lowest learning rate
+# h1_periodic: per axis [x, y, eta, tau], periodic (true) or one-sided (false) finite
+# differences in the H1 training loss (glacierfno/h1_periodic.py; website: Training).
+# true everywhere is neuralop's default and the old behaviour; periodic differences
+# across the eta and tau edges compare the two ends of a non-periodic axis (raw vz jumps
+# from -1 to +1, the target from 0 after freeze-out back to tau0).
+#h1_periodic: {eta: false, tau: false}
 weight_decay: 1.0e-4
 log_directly: true

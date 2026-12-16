@@ -23,6 +23,9 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
   30); `glacierfno.lr_schedule`.
 - **`normalization.vz_target: minus_tanh_eta`**: train on vz − tanh(η<sub>s</sub>), which removes the
   jump of the Cartesian vz at the periodic η<sub>s</sub> wrap; saved in `normalizer.npz`.
+- **`h1_periodic`** (PyTorch and MLX): per-axis choice of periodic or one-sided finite
+  differences in the H1 training loss; neuralop's periodic default differences the two ends of
+  the η<sub>s</sub> and τ axes (`glacierfno.h1_periodic`). The default is unchanged.
 - **`seed`** in `train.py`: seeds Python, NumPy, torch and the window sampler.
 - **Field diagnostics** in `evaluate.py` (`field_diagnostics:`, `glacierfno.field_diagnostics`):
   the vz bias split into its odd and even parts in η<sub>s</sub>, entropy and energy per τ slice,

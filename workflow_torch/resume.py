@@ -80,7 +80,7 @@ if checkpoint_type == 'periodic' and checkpoint_epoch is None:
 import torch
 from neuralop import Trainer
 from neuralop.training import AdamW
-from neuralop import LpLoss, H1Loss
+from neuralop import LpLoss
 import warnings
 warnings.filterwarnings('ignore', category=UserWarning, module='torch')
 warnings.filterwarnings('ignore', category=UserWarning, module='neuralop')
@@ -92,6 +92,7 @@ from glacierfno.training_utils import (RunLog, patch_trainer_logging, patch_trai
                             LastPositionLoss, verify_embedding_grid)
 from glacierfno.parse_training_log import TrainingHistory
 from glacierfno.lr_schedule import parse_lr_schedule, describe_lr_schedule, build_torch_scheduler
+from glacierfno.h1_periodic import parse_h1_periodic, describe_h1_periodic, build_torch_h1_loss
 from glacierfno.norm_utils import build_normalizer, Normalizer
 from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params, effective_grid_params
 from glacierfno.data import build_source, build_dataloaders, validate_windowing, train_split
@@ -377,7 +378,10 @@ lr_spec = parse_lr_schedule(cfg.get('lr_schedule'), cfg.get('n_epochs', total_ep
 scheduler = build_torch_scheduler(optimizer, lr_spec)
 
 l2loss = LpLoss(d=4, p=2)
-h1loss = H1Loss(d=4)
+# The loss must be the original run's: h1_periodic as in its config (absent = all periodic).
+h1_periodic = parse_h1_periodic(cfg.get('h1_periodic'))
+log(f'h1 loss:          {describe_h1_periodic(h1_periodic)}')
+h1loss = build_torch_h1_loss(h1_periodic)
 train_loss  = h1loss
 eval_losses = {'h1': h1loss, 'l2': l2loss}
 

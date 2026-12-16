@@ -109,6 +109,7 @@ with an empty default must be given.
 | `batch_size` | | events per training batch (1) |
 | `lr`, `weight_decay` | required, `1e-4` | AdamW (`8e-3` in the shipped config) |
 | `lr_schedule` | `cosine` over `n_epochs` | `name`, `period`, `period_mult`, `eta_min` ([Learning-rate schedule](#learning-rate-schedule)) |
+| `h1_periodic` | `true` | periodic or one-sided differences of the H1 loss per axis ([The H1 loss at the edges](#the-h1-loss-at-the-edges)) |
 | `seed` | `null` | seeds Python, NumPy and torch (weight init, shuffling) and the window sampler; `null` = unseeded |
 | `eval_interval` | `2` | validate every this many epochs |
 | `test_batch_sizes` | `[10]` | one validation loader per entry (`[2]` in the shipped config) |
@@ -166,6 +167,33 @@ With `n_epochs: 30` the default `cosine` is the same curve as `cosine_fixed`, so
 run is unchanged. The first line of the training log names the schedule, and every epoch logs
 its rate (`lr=`). The MLX workflow reads the same key and follows the same curve
 ([MLX training](../mlx/training.md)).
+
+## The H1 loss at the edges
+
+The training loss is neuralop's relative H1 loss: the field and its first derivatives along
+x, y, η<sub>s</sub> and τ. neuralop takes those derivatives with periodic differences, so on
+each axis the last slice is differenced against the first. Our axes are not periodic:
+
+- **η<sub>s</sub>:** the Cartesian vz goes from about −1 to +1 across the wrap, a target
+  derivative of about 2/Δη<sub>s</sub>, the largest in the field (unless `vz_target:
+  minus_tanh_eta`).
+- **τ:** every channel is zero after the hydro ends, so the wrap steps from 0 back to the
+  τ<sub>0</sub> value.
+
+The loss then rewards reproducing a jump that only the wrap creates, and the jump inflates the
+target norm the relative loss divides by. `h1_periodic` sets the differences per axis
+`[x, y, eta, tau]`: `true` periodic (the default, as before), `false` one-sided at the two
+edges.
+
+```yaml
+h1_periodic: {eta: false, tau: false}     # or [true, true, false, false]; unnamed axes stay true
+```
+
+Along x and y the choice hardly matters, since the energy density is near zero at those edges.
+An axis shorter than three points always uses periodic differences (with `loss_positions:
+last`, τ is one slice). The training log names the setting (`h1 loss:`); the validation `h1`
+uses the same loss, so compare validation losses only between runs with the same setting.
+`resume.py` must be given the original run's value; the MLX workflow reads the same key.
 
 ## The files it writes
 

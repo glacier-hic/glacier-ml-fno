@@ -167,6 +167,7 @@ are the constructor's, except `eta_max`:
 | `lr_schedule.period` | `null` | `null` | epochs: `null` = `n_epochs` for `cosine`, 30 for the others |
 | `lr_schedule.period_mult` | `1` | `1` | `cosine_restarts`: each cycle this many times longer (integer) |
 | `lr_schedule.eta_min` | `0.0` | `0.0` | lowest learning rate |
+| `h1_periodic` | *commented* | `true` | H1 loss finite differences per axis `[x, y, eta, tau]`: `true` periodic, `false` one-sided at the edges; a bool, a list or `{eta: false, tau: false}` ([The H1 loss at the edges](../train/training.md#the-h1-loss-at-the-edges)) |
 | `seed` | *commented* | `null` | seeds Python, NumPy, torch and the window sampler; `null` = unseeded |
 | `weight_decay` | `1.0e-4` | `1e-4` | AdamW weight decay |
 | `log_directly` | `true` | `true` | write `odir/training.log` |
@@ -272,6 +273,7 @@ script uses if a key is missing.
 | `train_ratio` | `0.8` | `0.8` | training fraction |
 | `lr` | `0.001` | *required* | AdamW learning rate at epoch 0 |
 | `lr_schedule` | `cosine` | `cosine` over `n_epochs` | as in `workflow_torch`, the same curve per epoch |
+| `h1_periodic` | *commented* | `true` | as in `workflow_torch` |
 | `weight_decay` | `0.0001` | `1e-4` | AdamW weight decay |
 | `eval_interval` | `1` | `2` | validate every N epochs |
 | `checkpoint_freq`, `min_save_epoch` |  | none, none | as above |
