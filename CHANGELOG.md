@@ -8,7 +8,25 @@ FNO4d (`0.1` to `0.7.6`, `v0.6.1`) and `fno4d-final`, its last state, stay for i
 The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Rev. C 113,
 014904 (2026), arXiv:2507.23598.
 
-## Unreleased
+## 0.2.0 (2026-12-16), tag `glacier-v0.2.0`
+
+Fixes for the open residuals of the 3+1D FNO (the vz bias odd in η<sub>s</sub>, the early-τ excess)
+found in a 2×2 smoke test: the vz − tanh(η<sub>s</sub>) target and the one-sided H1 loss. Options for
+the next tests (domain padding, a vacuum-velocity mask, the checkpoint metric), field diagnostics,
+stored predictions and two evaluation viewers, the training image, and the learning-rate schedule.
+The new options are off by default. One default changed: the learning-rate schedule now follows
+`n_epochs` (Changed, below), so a run longer than 30 epochs is not identical to one with 0.1.0.
+`neuralop_mlx` and the C++ library are unchanged (still 0.1.0).
+
+**Requires** `pyglacier` with `pyglacier.evolution_layout`, as 0.1.0: GLACIER `main` from commit
+`fdc8570`.
+
+**Tests:** on the GB10, 537 passed, 49 skipped, 1 expected failure (without MLX; the expected failure is the `fast_data` deposit, as in 0.1.0). The MLX suite with the `mlx[cpu]` wheel and a
+Mac (Metal) run were not repeated for this release; the MLX side of `h1_periodic`, `lr_schedule`
+and `best_metric` is covered by the tests that run without MLX and by syntax checks.
+
+**Images:** `ghcr.io/glacier-hic/glacier-ml-fno:cu126-glacier-v0.2.0` and
+`:cu130-glacier-v0.2.0` (amd64 and arm64), built from this tag.
 
 ### New
 
