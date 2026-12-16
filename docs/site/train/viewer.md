@@ -107,9 +107,13 @@ Start Jupyter in the repository or in `notebooks/`.
     For example `AT = {"eta": 3.0}` for a forward slice, or `PLANE = ("x", "eta")`,
     `AT = {"y": 0}` for the longitudinal plane. The titles give the cell actually used.
 
-   Below, **η<sub>s</sub> profiles**: the mean over x and y against η<sub>s</sub> at the τ in
-   `TAUS`, truth and runs, with prediction / truth underneath; averaged over the stored events
-   or for one (`PROFILE_EVENTS`).
+   Below, **η<sub>s</sub> profiles**: transverse averages against η<sub>s</sub> at the τ in
+   `TAUS`, truth and runs, with prediction / truth (ε) or prediction − truth (velocities)
+   underneath; averaged over the stored events or for one (`PROFILE_EVENTS`).
+   `PROFILE_CHANNEL = "all"` shows ε, vx, vy, vz and the radial flow v<sub>r</sub>. ε is the
+   plain mean over x and y; the velocities are energy-weighted, Σ e·v / Σ e with the true e for
+   both, because a plain mean of vx or vy over the plane cancels by symmetry and is dominated by
+   near-vacuum cells. v<sub>r</sub> is taken about each slice's energy centroid.
 
 3. **Interactive:** the same with widgets: event, channel and plane; sliders for η<sub>s</sub>,
    τ, x and y (those on the plane or the column axis are greyed out); the column axis and its
@@ -140,8 +144,9 @@ The page has four parts:
    shows the truth, then per run the prediction and prediction − truth, on shared scales.
    *Contours* draws the truth with its contour lines (white) and each run's lines (dashed) at
    the same levels: for ε, the CDF levels (the hottest cells holding 10, 30, 60, 90 % of the
-   energy in the slice); for a velocity, evenly spaced levels. *η profile* shows the mean over x and y
-   against η<sub>s</sub> at three τ, averaged over the stored events.
+   energy in the slice); for a velocity, evenly spaced levels. *η profiles* shows the transverse averages
+   of ε and the energy-weighted vx, vy, vz and v<sub>r</sub> against η<sub>s</sub> at three τ,
+   averaged over the stored events.
 3. **Where the errors are:** the largest (or mean) |prediction − truth| on a plane, over the other
    axes and all scored events, a table of the 10 worst cells per run, with their position and
    their distance to the nearest edge of each axis, and the events ranked by their largest error.
@@ -167,7 +172,7 @@ b = EvalPredictions.open("runs/smoke_2x2/P1h/eval_view", label="P1h")
 eval_plots.plot_planes([a, b], event=0, channel="ε", plane=("x", "eta"), at={"y": 0})
 eval_plots.plot_contours([a, b], event=0, sweep=("tau", [0.6, 3.0, 6.0]))
 eval_plots.plot_error_map([a, b], channel="ε", keep=("eta", "tau"), stat="max")
-eval_plots.plot_eta_profile([a, b], channel="ε", taus=[0.6, 2.6, 5.6])   # mean over x, y vs eta
+eval_plots.plot_eta_profile([a, b], channel="all", taus=[0.6, 2.6, 5.6])  # ε, vx, vy, vz, v_r vs eta
 eval_plots.plot_diag([a, b])
 worst_cells(b, channel="ε", k=5)        # list of dicts: event, x, y, eta, tau, error, edge_*
 event_table(b, channel="ε")[:5]         # events by their largest error; 'stored': fields kept

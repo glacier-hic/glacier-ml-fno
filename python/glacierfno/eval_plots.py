@@ -279,68 +279,133 @@ def plot_error_map(sets, channel=0, keep=('eta', 'tau'), stat='max', events=None
     return fig
 
 
-def eta_profile(ep, channel=0, tau=None, events=None):
-    """The mean over x and y of a channel against eta_s, at one tau, averaged over events.
+PROFILE_QUANTITIES = ('ε', 'vx', 'vy', 'vz', 'vr')
+_PROFILE_LABELS = {'ε': '⟨ε⟩ over x, y (GeV/fm³)', 'vx': '⟨vx⟩, e-weighted',
+                   'vy': '⟨vy⟩, e-weighted', 'vz': '⟨vz⟩, e-weighted',
+                   'vr': '⟨v_r⟩, e-weighted', 'vT': '⟨|v_T|⟩, e-weighted'}
 
-    Returns ``(eta, truth, prediction)``, each ``(neta,)``. ``events``: the stored events
-    to average (default all); one ``int`` for a single event. Reads one tau slab per event.
+
+def _profile_events(ep, events):
+    if events is None:
+        return list(range(ep.n_events))
+    return [events] if isinstance(events, (int, np.integer)) else list(events)
+
+
+def eta_profiles(ep, quantities=PROFILE_QUANTITIES, tau=None, events=None):
+    """Transverse averages against eta_s at one tau: ``{q: (truth, prediction)}`` and eta.
+
+    Quantities: ``'ε'`` (or ``'e'``) the plain mean over x and y; ``'vx'``, ``'vy'``,
+    ``'vz'`` the energy-weighted means sum(e v) / sum(e); ``'vr'`` the energy-weighted
+    radial velocity about the slice's energy centroid; ``'vT'`` the energy-weighted
+    |v_T|. The weights are the TRUE e for both truth and prediction, so a difference is
+    a velocity error, not a shift of the weights. Averaged over the stored events
+    (``events``: one event or a list); a slice without energy gives NaN.
     """
     ep._need_fields()
-    c = ep.channel(channel)
+    qs = ['ε' if q == 'e' else q for q in quantities]
+    for q in qs:
+        if q not in _PROFILE_LABELS:
+            raise ValueError(f'unknown quantity {q!r}; use {tuple(_PROFILE_LABELS)}')
     it = ep.nearest('tau', ep.coords['tau'][0] if tau is None else tau)
-    evs = range(ep.n_events) if events is None else (
-        [events] if isinstance(events, (int, np.integer)) else list(events))
-    t = np.zeros(len(ep.coords['eta']))
-    p = np.zeros_like(t)
+    ce, cx, cy, cz = (ep.channel(n) for n in ('ε', 'vx', 'vy', 'vz'))
+    x = ep.coords['x'][:, None, None]
+    y = ep.coords['y'][None, :, None]
+    evs = _profile_events(ep, events)
+    acc = {q: [np.zeros(len(ep.coords['eta'])), np.zeros(len(ep.coords['eta']))] for q in qs}
     for e in evs:
-        t += np.asarray(ep.true[e, c, :, :, :, it], dtype=np.float64).mean(axis=(0, 1))
-        p += np.asarray(ep.pred[e, c, :, :, :, it], dtype=np.float64).mean(axis=(0, 1))
+        t = np.asarray(ep.true[e, :, :, :, :, it], dtype=np.float64)   # (C, nx, ny, neta)
+        p = np.asarray(ep.pred[e, :, :, :, :, it], dtype=np.float64)
+        w = np.clip(t[ce], 0, None)
+        ws = w.sum(axis=(0, 1))
+        with np.errstate(invalid='ignore', divide='ignore'):
+            xc = (w * x).sum(axis=(0, 1)) / ws
+            yc = (w * y).sum(axis=(0, 1)) / ws
+            dx, dy = x - xc, y - yc
+            r = np.sqrt(dx ** 2 + dy ** 2)
+            r = np.where(r > 0, r, np.inf)
+            for k, f in enumerate((t, p)):
+                for q in qs:
+                    if q == 'ε':
+                        val = f[ce].mean(axis=(0, 1))
+                    else:
+                        if q in ('vx', 'vy', 'vz'):
+                            v = f[{'vx': cx, 'vy': cy, 'vz': cz}[q]]
+                        elif q == 'vr':
+                            v = (f[cx] * dx + f[cy] * dy) / r
+                        else:
+                            v = np.sqrt(f[cx] ** 2 + f[cy] ** 2)
+                        val = (w * v).sum(axis=(0, 1)) / ws
+                    acc[q][k] += val
     n = max(len(evs), 1)
-    return ep.coords['eta'], t / n, p / n
+    return ep.coords['eta'], {q: (a[0] / n, a[1] / n) for q, a in acc.items()}
+
+
+def eta_profile(ep, channel=0, tau=None, events=None):
+    """One quantity of ``eta_profiles``: ``(eta, truth, prediction)``. ``channel`` is a
+    channel (index or name) or ``'vr'`` / ``'vT'``."""
+    q = channel if isinstance(channel, str) else ep.channel_names[ep.channel(channel)]
+    eta, prof = eta_profiles(ep, [q], tau, events)
+    t, p = prof['ε' if q == 'e' else q]
+    return eta, t, p
 
 
 def plot_eta_profile(sets, channel=0, taus=None, events=None, ratio=True,
-                     figsize_per=(4.2, 4.2)):
-    """⟨channel⟩ over x, y against η_s at a few τ: the truth (black) and each run.
+                     figsize_per=(4.2, 3.6)):
+    """Transverse averages against η_s at a few τ: the truth (black) and each run.
 
-    One column per τ (default: the first step, ~2 and ~5 fm/c later), averaged over the
-    stored events (``events``: one event or a list). Below, with ``ratio``, prediction /
-    truth for the energy density, prediction − truth for a velocity.
+    ``channel``: one channel (index or name), ``'vr'`` or ``'vT'``, a list of them, or
+    ``'all'`` (ε, vx, vy, vz, v_r; one pair of rows each). ε is the plain mean over x and
+    y; velocities are energy-weighted (``eta_profiles``). One column per τ (default: the
+    first step, ~2 and ~5 fm/c later), averaged over the stored events (``events``: one
+    event or a list). Under each profile, with ``ratio``, prediction / truth for ε and
+    prediction − truth for a velocity.
     """
     plt = _plt()
     sets = _as_list(sets, fields=True)
     ref = sets[0]
-    c = ref.channel(channel)
+    if isinstance(channel, str) and channel == 'all':
+        qs = list(PROFILE_QUANTITIES)
+    elif isinstance(channel, (list, tuple)):
+        qs = list(channel)
+    else:
+        qs = [channel]
+    qs = [q if isinstance(q, str) else ref.channel_names[ref.channel(q)] for q in qs]
+    qs = ['ε' if q == 'e' else q for q in qs]
     taus = sweep_values(ref, 'tau') if taus is None else list(taus)
-    energy = ref.channel_names[c] in ('ε', 'e')
-    nrow = 2 if ratio else 1
-    fig, axes = plt.subplots(nrow, len(taus), squeeze=False, sharex=True,
-                             figsize=(figsize_per[0] * len(taus), figsize_per[1]),
-                             gridspec_kw={'height_ratios': [2, 1][:nrow]},
+    per = 2 if ratio else 1
+    fig, axes = plt.subplots(per * len(qs), len(taus), squeeze=False, sharex=True,
+                             figsize=(figsize_per[0] * len(taus),
+                                      figsize_per[1] * len(qs)),
+                             gridspec_kw={'height_ratios': [2, 1][:per] * len(qs)},
                              constrained_layout=True)
-    name = ref.channel_names[c]
+    profiles = [[eta_profiles(s, qs, tau, events) for tau in taus] for s in sets]
     for j, tau in enumerate(taus):
-        ax = axes[0, j]
-        eta, t, _ = eta_profile(ref, c, tau, events)
-        ax.plot(eta, t, color='k', lw=2, label='truth')
-        for k, s in enumerate(sets):
-            _, _, pr = eta_profile(s, c, tau, events)
-            col = SET_COLORS[k % len(SET_COLORS)]
-            ax.plot(eta, pr, color=col, lw=1.3, ls='--', label=s.label)
-            if ratio:
-                with np.errstate(divide='ignore', invalid='ignore'):
-                    y = np.where(np.abs(t) > 0, pr / t, np.nan) if energy else pr - t
-                axes[1, j].plot(eta, y, color=col, lw=1.3)
-        ax.set_title(f'τ = {ref.coords["tau"][ref.nearest("tau", tau)]:.2f} fm/c', fontsize=10)
-        if j == 0:
-            ax.set_ylabel(f'⟨{name}⟩ over x, y' + (f' ({UNITS[name]})' if energy else ''))
-        if ratio:
-            axes[1, j].axhline(1.0 if energy else 0.0, color='0.4', lw=0.8, ls=':')
-            axes[1, j].set_xlabel(AXIS_LABELS['eta'])
+        eta = profiles[0][j][0]
+        for qi, q in enumerate(qs):
+            ax = axes[per * qi, j]
+            t = profiles[0][j][1][q][0]
+            ax.plot(eta, t, color='k', lw=2, label='truth')
+            for k, s in enumerate(sets):
+                pr = profiles[k][j][1][q][1]
+                col = SET_COLORS[k % len(SET_COLORS)]
+                ax.plot(eta, pr, color=col, lw=1.3, ls='--', label=s.label)
+                if ratio:
+                    with np.errstate(divide='ignore', invalid='ignore'):
+                        y = np.where(np.abs(t) > 0, pr / t, np.nan) if q == 'ε' else pr - t
+                    axes[per * qi + 1, j].plot(eta, y, color=col, lw=1.3)
+            if qi == 0:
+                ax.set_title(f'τ = {ref.coords["tau"][ref.nearest("tau", tau)]:.2f} fm/c',
+                             fontsize=10)
             if j == 0:
-                axes[1, j].set_ylabel('pred / truth' if energy else 'pred − truth')
-        else:
-            ax.set_xlabel(AXIS_LABELS['eta'])
+                ax.set_ylabel(_PROFILE_LABELS[q], fontsize=9)
+            if ratio:
+                axes[per * qi + 1, j].axhline(1.0 if q == 'ε' else 0.0, color='0.4', lw=0.8,
+                                              ls=':')
+                if j == 0:
+                    axes[per * qi + 1, j].set_ylabel('pred / truth' if q == 'ε'
+                                                     else 'pred − truth', fontsize=9)
+    for j in range(len(taus)):
+        axes[-1, j].set_xlabel(AXIS_LABELS['eta'])
     axes[0, 0].legend(fontsize=8)
     if events is None:
         what = f'mean over {ref.n_events} stored events'
@@ -348,7 +413,7 @@ def plot_eta_profile(sets, channel=0, taus=None, events=None, ratio=True,
         what = f'event {events}'
     else:
         what = f'events {list(events)}'
-    fig.suptitle(f'{name} against η_s, {what}', fontsize=11)
+    fig.suptitle(f'Transverse averages against η_s, {what}', fontsize=11)
     return fig
 
 

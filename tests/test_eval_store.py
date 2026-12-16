@@ -252,3 +252,26 @@ def test_eta_profile(stored):
             fig = eval_plots.plot_eta_profile([a, a], channel=ch, taus=[0.6, 1.0])
             assert len(fig.axes) == 4
             plt.close(fig)
+
+
+def test_eta_profiles_weighting_and_radial_flow():
+    t = _truth()
+    t[:, 3] = 0.2                                   # uniform vz
+    x, y = COORDS['x_coords'][:, None], COORDS['y_coords'][None, :]
+    r = np.sqrt(x ** 2 + y ** 2)
+    t[:, 1] = (0.3 * x / r)[None, :, :, None, None]  # pure radial flow, 0.3 c (the blob is
+    t[:, 2] = (0.3 * y / r)[None, :, :, None, None]  # centred, no cell sits at r = 0)
+    p = t.copy()
+    p[:, 1] += 0.05
+    ep = EvalPredictions.from_arrays(p, t, COORDS)
+    eta, prof = eval_plots.eta_profiles(ep, ('ε', 'vx', 'vz', 'vr', 'vT'), tau=0.6)
+    np.testing.assert_allclose(prof['vz'][0], 0.2, rtol=1e-6)
+    np.testing.assert_allclose(prof['vT'][0], 0.3, rtol=1e-6)
+    assert np.all(prof['vr'][0] > 0.25)              # centroid ~ origin: v_r ~ 0.3
+    np.testing.assert_allclose(prof['vx'][1] - prof['vx'][0], 0.05, rtol=1e-6)
+    np.testing.assert_allclose(prof['ε'][0], prof['ε'][1])
+    with pytest.raises(ValueError, match='unknown quantity'):
+        eval_plots.eta_profiles(ep, ('T',))
+    fig = eval_plots.plot_eta_profile(ep, channel='all', taus=[0.6, 0.9])
+    assert len(fig.axes) == 2 * 5 * 2
+    plt.close(fig)

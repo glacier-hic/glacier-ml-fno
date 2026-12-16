@@ -113,7 +113,7 @@ with EvalPredictions.open("runs/A/eval") as a:
 
 ::: glacierfno.eval_plots
     options:
-      members: [plot_planes, plot_contours, plot_eta_profile, eta_profile, plot_error_map, plot_diag, plot_vz_bias, summary_rows, cdf_level, sweep_values, default_sweep]
+      members: [plot_planes, plot_contours, plot_eta_profile, eta_profiles, eta_profile, plot_error_map, plot_diag, plot_vz_bias, summary_rows, cdf_level, sweep_values, default_sweep]
 
 ## Training helpers
 
