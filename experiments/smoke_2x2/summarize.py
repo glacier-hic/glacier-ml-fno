@@ -2,6 +2,10 @@
 
     python experiments/smoke_2x2/summarize.py [--tag TAG] [RUN ...]
 
+Without RUN: every finished run (a DONE marker) of the configs in this directory, so a
+batch of new runs adds to the table instead of replacing it. With --tag, the runs
+<run>_TAG, into results/summary_TAG.*.
+
 Reads workflow_torch/runs/smoke_2x2/<run>[_TAG]/: out/metrics.json (training
 curves), out/training.log (peak memory), train.time (wall time, max RSS),
 eval/metrics_eval.json and eval/diag/field_diagnostics.json.
@@ -14,7 +18,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RUNS = HERE.parents[1] / 'workflow_torch' / 'runs' / 'smoke_2x2'
-DEFAULT = ['B0', 'P1', 'C0', 'C1', 'B0s2']
 
 
 def _json(p):
@@ -90,12 +93,22 @@ def table(rows):
     return '\n'.join(out)
 
 
+def finished_runs(tag=''):
+    """The configs here (not eval.yaml) whose run directory has a DONE marker, in the
+    order of the table: the baselines B*, then P*, then C*, then the rest by name."""
+    sfx = f'_{tag}' if tag else ''
+    names = [p.stem for p in HERE.glob('*.yaml') if p.stem != 'eval']
+    names = [n for n in names if (RUNS / f'{n}{sfx}' / 'DONE').exists()]
+    family = {'B': 0, 'P': 1, 'C': 2}
+    return sorted(names, key=lambda n: (family.get(n[:1], 3), n))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--tag', default='')
-    ap.add_argument('runs', nargs='*')
+    ap.add_argument('runs', nargs='*', help='default: every finished run')
     a = ap.parse_args()
-    names = [r + (f'_{a.tag}' if a.tag else '') for r in (a.runs or DEFAULT)]
+    names = [r + (f'_{a.tag}' if a.tag else '') for r in (a.runs or finished_runs(a.tag))]
     rows = [collect(n) for n in names if (RUNS / n).exists()]
     res = HERE / 'results'
     res.mkdir(exist_ok=True)

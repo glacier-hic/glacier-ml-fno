@@ -45,4 +45,5 @@ for r in "${runs[@]}"; do
   date -Is > "$rd/DONE"
   echo "[$name] done ($(date +%H:%M))"
 done
-python "$here/summarize.py" --tag "${TAG:-}" "${runs[@]}"
+# every finished run with this tag, not only this batch: the table grows run by run
+python "$here/summarize.py" --tag "${TAG:-}"

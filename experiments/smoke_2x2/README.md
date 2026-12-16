@@ -42,7 +42,7 @@ From the repository root, in the activated environment:
 ```bash
 N_EPOCHS=1 TAG=timing experiments/smoke_2x2/run_all.sh B0 C0   # time one epoch first
 experiments/smoke_2x2/run_all.sh                              # all five, one after another
-python experiments/smoke_2x2/summarize.py                     # the table again
+python experiments/smoke_2x2/summarize.py                     # the table again (all finished runs)
 ```
 
 Each run writes to `workflow_torch/runs/smoke_2x2/<run>/` (git-ignored):
