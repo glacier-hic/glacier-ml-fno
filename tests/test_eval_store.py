@@ -238,3 +238,17 @@ def test_error_summary_covers_unstored_events(tmp_path):
         eval_plots.plot_error_map(ep, keep=('x', 'eta'))     # not in the summary
     rows = {r['metric']: r[ep.label] for r in eval_plots.summary_rows(ep)}
     assert rows['events scored'] == 3 and rows['events stored'] == 0
+
+
+def test_eta_profile(stored):
+    path, p, t = stored
+    with EvalPredictions.open(path, label='A') as a:
+        eta, tr, pr = eval_plots.eta_profile(a, 'ε', tau=0.8)
+        np.testing.assert_allclose(tr, t[:, 0, :, :, :, 2].mean(axis=(1, 2)).mean(axis=0), rtol=1e-6)
+        np.testing.assert_allclose(pr, p[:, 0, :, :, :, 2].mean(axis=(1, 2)).mean(axis=0), rtol=1e-6)
+        _, t1, _ = eval_plots.eta_profile(a, 0, tau=0.8, events=1)
+        np.testing.assert_allclose(t1, t[1, 0, :, :, :, 2].mean(axis=(0, 1)), rtol=1e-6)
+        for ch in ('ε', 'vz'):
+            fig = eval_plots.plot_eta_profile([a, a], channel=ch, taus=[0.6, 1.0])
+            assert len(fig.axes) == 4
+            plt.close(fig)

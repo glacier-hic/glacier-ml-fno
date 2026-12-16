@@ -144,10 +144,14 @@ def _(PLANES, channel, event, eval_plots, fixed, fracs, mo, plane, plt, sets,
                at=_at, sweep=(sweep_axis, _sv))
     _f1 = eval_plots.plot_planes(sets, show_diff=show_diff.value, **_kw)
     _f2 = eval_plots.plot_contours(sets, fracs=_fr, **_kw)
+    # eta profiles at the column values when the columns are tau, else three default tau
+    _taus = _sv if sweep_axis == "tau" else eval_plots.sweep_values(sets[0], "tau")
+    _f3 = eval_plots.plot_eta_profile(sets, channel=channel.value, taus=_taus)
     _out = mo.ui.tabs({"Slices": mo.vstack([show_diff, mo.as_html(_f1)]),
-                       "Contours": mo.as_html(_f2)})
-    plt.close(_f1)
-    plt.close(_f2)
+                       "Contours": mo.as_html(_f2),
+                       "η profile (mean over stored events)": mo.as_html(_f3)})
+    for _f in (_f1, _f2, _f3):
+        plt.close(_f)
     _out
     return
 

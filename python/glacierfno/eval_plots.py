@@ -279,6 +279,79 @@ def plot_error_map(sets, channel=0, keep=('eta', 'tau'), stat='max', events=None
     return fig
 
 
+def eta_profile(ep, channel=0, tau=None, events=None):
+    """The mean over x and y of a channel against eta_s, at one tau, averaged over events.
+
+    Returns ``(eta, truth, prediction)``, each ``(neta,)``. ``events``: the stored events
+    to average (default all); one ``int`` for a single event. Reads one tau slab per event.
+    """
+    ep._need_fields()
+    c = ep.channel(channel)
+    it = ep.nearest('tau', ep.coords['tau'][0] if tau is None else tau)
+    evs = range(ep.n_events) if events is None else (
+        [events] if isinstance(events, (int, np.integer)) else list(events))
+    t = np.zeros(len(ep.coords['eta']))
+    p = np.zeros_like(t)
+    for e in evs:
+        t += np.asarray(ep.true[e, c, :, :, :, it], dtype=np.float64).mean(axis=(0, 1))
+        p += np.asarray(ep.pred[e, c, :, :, :, it], dtype=np.float64).mean(axis=(0, 1))
+    n = max(len(evs), 1)
+    return ep.coords['eta'], t / n, p / n
+
+
+def plot_eta_profile(sets, channel=0, taus=None, events=None, ratio=True,
+                     figsize_per=(4.2, 4.2)):
+    """⟨channel⟩ over x, y against η_s at a few τ: the truth (black) and each run.
+
+    One column per τ (default: the first step, ~2 and ~5 fm/c later), averaged over the
+    stored events (``events``: one event or a list). Below, with ``ratio``, prediction /
+    truth for the energy density, prediction − truth for a velocity.
+    """
+    plt = _plt()
+    sets = _as_list(sets, fields=True)
+    ref = sets[0]
+    c = ref.channel(channel)
+    taus = sweep_values(ref, 'tau') if taus is None else list(taus)
+    energy = ref.channel_names[c] in ('ε', 'e')
+    nrow = 2 if ratio else 1
+    fig, axes = plt.subplots(nrow, len(taus), squeeze=False, sharex=True,
+                             figsize=(figsize_per[0] * len(taus), figsize_per[1]),
+                             gridspec_kw={'height_ratios': [2, 1][:nrow]},
+                             constrained_layout=True)
+    name = ref.channel_names[c]
+    for j, tau in enumerate(taus):
+        ax = axes[0, j]
+        eta, t, _ = eta_profile(ref, c, tau, events)
+        ax.plot(eta, t, color='k', lw=2, label='truth')
+        for k, s in enumerate(sets):
+            _, _, pr = eta_profile(s, c, tau, events)
+            col = SET_COLORS[k % len(SET_COLORS)]
+            ax.plot(eta, pr, color=col, lw=1.3, ls='--', label=s.label)
+            if ratio:
+                with np.errstate(divide='ignore', invalid='ignore'):
+                    y = np.where(np.abs(t) > 0, pr / t, np.nan) if energy else pr - t
+                axes[1, j].plot(eta, y, color=col, lw=1.3)
+        ax.set_title(f'τ = {ref.coords["tau"][ref.nearest("tau", tau)]:.2f} fm/c', fontsize=10)
+        if j == 0:
+            ax.set_ylabel(f'⟨{name}⟩ over x, y' + (f' ({UNITS[name]})' if energy else ''))
+        if ratio:
+            axes[1, j].axhline(1.0 if energy else 0.0, color='0.4', lw=0.8, ls=':')
+            axes[1, j].set_xlabel(AXIS_LABELS['eta'])
+            if j == 0:
+                axes[1, j].set_ylabel('pred / truth' if energy else 'pred − truth')
+        else:
+            ax.set_xlabel(AXIS_LABELS['eta'])
+    axes[0, 0].legend(fontsize=8)
+    if events is None:
+        what = f'mean over {ref.n_events} stored events'
+    elif isinstance(events, (int, np.integer)):
+        what = f'event {events}'
+    else:
+        what = f'events {list(events)}'
+    fig.suptitle(f'{name} against η_s, {what}', fontsize=11)
+    return fig
+
+
 DIAG_PANELS = (
     ('S_ratio_tau', 'S with flow, |η| < window'),
     ('S0_ratio_tau', 'S0 (flow-free), whole grid'),
