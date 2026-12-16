@@ -238,6 +238,11 @@ class EvalPredictions:
             out[ax] = float(self.coords[ax][self._fixed_index(ax, at)])
         return out
 
+    def default_cut(self, axis):
+        """Where ``axis`` is cut when ``at`` leaves it out: the cell nearest 0 for x, y and
+        eta, the first predicted step for tau."""
+        return float(self.coords[axis][self._fixed_index(axis, None)])
+
     def field(self, which, event, channel):
         """The whole ``(nx, ny, neta, T)`` field of one event and channel."""
         c = self.channel(channel)

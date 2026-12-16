@@ -50,8 +50,8 @@ workflow_mlx/
   _model.py                   the MLX model factory, all five model types
   README.md, PLAN_train_mlx.md                    what exists, the plan for the full workflow
 notebooks/
-  eval_viewer.py              the marimo evaluation viewer: slices, contours, error maps and
-                              diagnostics of one or several runs' predictions.h5
+  eval_viewer.ipynb, eval_viewer.py   the evaluation viewer, Jupyter and marimo: slices,
+                              contours, error maps and diagnostics of runs' predictions.h5
 tools/
   install/                    install.sh, install_full.sh, check_install.sh, check_install_full.sh
   bench_reader.py             memory and speed of the data path

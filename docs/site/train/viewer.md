@@ -12,7 +12,8 @@ everything after that reads the stored file and needs no model, GPU or data file
 |---|---|---|
 | `evaluate.py` with `save_predictions: true` | a GPU machine | `odir/predictions.h5`: prediction and truth of the scored events, physical units, with the grid |
 | `glacierfno.eval_plots` | anywhere, in Python | figure functions on one run or several: slices, contours, error maps, diagnostics curves |
-| `notebooks/eval_viewer.py` | anywhere, with marimo | an interactive page over the same functions, for one run or several side by side |
+| `notebooks/eval_viewer.ipynb` | anywhere, with Jupyter | a notebook over the same functions: fixed figures from a few settings, and widgets |
+| `notebooks/eval_viewer.py` | anywhere, with marimo | the same as an interactive page, for one run or several side by side |
 
 ## Storing the predictions
 
@@ -41,7 +42,51 @@ the chunks it crosses.
 figures of the first event: `contours.png` (ε at η<sub>s</sub> ≈ 0, three τ) and `error_map.png`
 (the largest |Δε| over x, y and the events, on the (η<sub>s</sub>, τ) plane).
 
-## The viewer
+## The Jupyter notebook
+
+```bash
+cd glacier-ml-fno                  # the repository, or notebooks/
+jupyter lab                        # open notebooks/eval_viewer.ipynb
+```
+
+The kernel needs matplotlib, h5py and ipywidgets (pandas for the score table, optional); the
+conda environment of [Install](../start/install.md) has them. The notebook puts the repository's
+`python/` first on the import path, so it uses the `glacierfno` of the checkout it sits in.
+Start Jupyter in the repository or in `notebooks/`.
+
+1. **Which runs:** the first code cell,
+
+    ```python
+    RUNS = {
+        "P1":  "workflow_torch/runs/smoke_2x2/P1/eval_view",
+        "P1h": "workflow_torch/runs/smoke_2x2/P1h/eval_view",
+    }
+    ```
+
+    a label and an evaluation directory (the `odir` of `evaluate.py`) or `predictions.h5`;
+    relative paths start at the repository root. Edit it and *Run All*.
+
+2. **Fixed figures:** set the cut in physical units and re-run the cell:
+
+    ```python
+    EVENT   = 0
+    CHANNEL = "ε"                       # "vx", "vy", "vz"
+    PLANE   = ("x", "y")                # the axes drawn: ("x", "eta"), ("eta", "tau"), ...
+    AT      = {"eta": 0.0}              # where the other axes are cut
+    SWEEP   = ("tau", [0.6, 3.0, 6.0])  # the axis and values of the columns
+    ```
+
+    For example `AT = {"eta": 3.0}` for a forward slice, or `PLANE = ("x", "eta")`,
+    `AT = {"y": 0}` for the longitudinal plane. The titles give the cell actually used.
+
+3. **Interactive:** the same with widgets: event, channel and plane; sliders for η<sub>s</sub>,
+   τ, x and y (those on the plane or the column axis are greyed out); the column axis and its
+   values; slices or contours.
+
+4. **Errors and diagnostics:** the error map with the worst cells of each run, and the
+   field-diagnostics curves.
+
+## The marimo viewer
 
 ```bash
 bash tools/install_marimo.sh      # once; or pip install -e "python[viewer]"

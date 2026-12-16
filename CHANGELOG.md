@@ -30,8 +30,8 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
 - **Looking at predictions:** `save_predictions` in `evaluate.py` writes `predictions.h5`
   (prediction and truth in physical units, with the grid; `glacierfno.eval_store`);
   `glacierfno.eval_plots` draws slices, CDF contour overlays, error maps and the diagnostics
-  curves of one or several runs; `notebooks/eval_viewer.py` is a marimo viewer over them (the
-  `viewer` extra). `save_figures` adds `contours.png` and `error_map.png`. Replaces FNO4d's
+  curves of one or several runs; `notebooks/eval_viewer.ipynb` (Jupyter) and `notebooks/eval_viewer.py`
+  (marimo, the `viewer` extra) are viewers over them. `save_figures` adds `contours.png` and `error_map.png`. Replaces FNO4d's
   `eval_model/` and `eval_model_web/` viewers.
 - **Field diagnostics** in `evaluate.py` (`field_diagnostics:`, `glacierfno.field_diagnostics`):
   the vz bias split into its odd and even parts in η<sub>s</sub>, entropy and energy per τ slice,

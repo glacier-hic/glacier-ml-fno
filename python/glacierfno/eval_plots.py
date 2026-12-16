@@ -22,6 +22,8 @@ grids: the axes come from the stored grid, and the channels are named.
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 
 from .eval_store import AXES, AXIS_LABELS, UNITS, abs_error_map, same_events
@@ -82,20 +84,25 @@ def _aspect(plane):
     return 'equal' if set(plane) == {'x', 'y'} else 'auto'
 
 
-def default_sweep(ep, plane):
-    """Three values of the first fixed axis (tau if free): early, ~2 and ~5 fm/c later."""
-    for ax in ('tau', 'eta', 'y', 'x'):
-        if ax not in plane:
-            break
-    c = ep.coords[ax]
-    if ax == 'tau':
+def sweep_values(ep, axis):
+    """Three cell centres of ``axis`` for the columns of a figure: for tau the first
+    predicted step and ~2 and ~5 fm/c later; for eta 0 and half and 90 % of the edge;
+    for x or y 0 and a quarter and half of the edge."""
+    c = ep.coords[axis]
+    if axis == 'tau':
         vals = [c[0], c[0] + 2.0, c[0] + 5.0]
-    elif ax == 'eta':
+    elif axis == 'eta':
         vals = [0.0, 0.5 * c[-1], 0.9 * c[-1]]
     else:
         vals = [0.0, 0.25 * c[-1], 0.5 * c[-1]]
     vals = [float(c[np.argmin(np.abs(c - v))]) for v in vals]
-    return ax, list(dict.fromkeys(vals))           # unique, in order
+    return list(dict.fromkeys(vals))               # unique, in order
+
+
+def default_sweep(ep, plane):
+    """``(axis, values)`` for the columns: the first of tau, eta, y, x not on the plane."""
+    ax = next(a for a in ('tau', 'eta', 'y', 'x') if a not in plane)
+    return ax, sweep_values(ep, ax)
 
 
 def _fixed_title(ep, plane, at):
@@ -302,7 +309,9 @@ def plot_diag(sets, panels=DIAG_PANELS, vz=True, figsize_per=(3.8, 3.0)):
             tau = s.diag['tau']
             y = s.diag[key]
             if y.ndim == 2:                                  # (eta, tau) -> rms over eta
-                y = np.sqrt(np.nanmean(y ** 2, axis=0))
+                with np.errstate(invalid='ignore'), warnings.catch_warnings():
+                    warnings.simplefilter('ignore', RuntimeWarning)   # all-nan after freeze-out
+                    y = np.sqrt(np.nanmean(y ** 2, axis=0))
             ax.plot(tau, y, color=SET_COLORS[k % len(SET_COLORS)], lw=1.3, label=s.label)
         if not key.startswith('vz'):
             ax.axhline(1.0, color='0.4', lw=0.8, ls=':')

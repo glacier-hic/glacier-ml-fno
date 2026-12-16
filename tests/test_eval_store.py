@@ -152,3 +152,26 @@ def test_diag_plots(tmp_path):
             plt.close(fig)
         rows = {r['metric']: r[ep.label] for r in eval_plots.summary_rows(ep)}
         assert rows['vz_bias_odd_rms'] > 0.001
+
+
+def test_sweep_values_and_default_cut():
+    t = _truth()
+    ep = EvalPredictions.from_arrays(t, t, COORDS)
+    assert ep.default_cut('tau') == pytest.approx(0.6) and ep.default_cut('x') == -0.5
+    assert eval_plots.sweep_values(ep, 'tau') == [pytest.approx(0.6), pytest.approx(1.0)]
+    ax, vals = eval_plots.default_sweep(ep, ('eta', 'tau'))
+    assert ax == 'y' and vals[0] == -0.5
+
+
+def test_viewer_notebooks_compile():
+    """The Jupyter and marimo viewers parse (their outputs are tested by hand)."""
+    import ast
+    from pathlib import Path
+    nbdir = Path(__file__).resolve().parents[1] / 'notebooks'
+    ast.parse((nbdir / 'eval_viewer.py').read_text())
+    nb = json.loads((nbdir / 'eval_viewer.ipynb').read_text())
+    for cell in nb['cells']:
+        if cell['cell_type'] == 'code':
+            assert not cell.get('outputs'), 'commit the notebook without outputs'
+            src = ''.join(cell['source'])
+            ast.parse('\n'.join(l for l in src.splitlines() if not l.startswith('%')))

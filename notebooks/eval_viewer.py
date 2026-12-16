@@ -70,7 +70,7 @@ def _(EvalPredictions, Path, default_runs, mo, runs_form):
 
         _same = same_events(sets)
     _lines = [f"- **{s.label}**: {s.n_events} events, grid {s.shape[2:]}, "
-              f"rows {list(s.event_index)}" for s in sets]
+              f"rows {[int(i) for i in s.event_index]}" for s in sets]
     _msg = "\n".join(_lines) or "Give one or more evaluation directories above."
     if _errors:
         _msg += "\n\n**Could not open:**\n" + "\n".join(_errors)
@@ -112,7 +112,7 @@ def _(AXES, PLANES, eval_plots, mo, np, plane, sets):
     _fixed = [a for a in AXES if a not in _free and a != sweep_axis]
     _names = {"x": "x (fm)", "y": "y (fm)", "eta": "η", "tau": "τ (fm/c)"}
     fixed = {a: mo.ui.slider(steps=[round(float(v), 4) for v in _ref.coords[a]],
-                             value=float(_ref.coords[a][_ref._fixed_index(a, None)]),
+                             value=_ref.default_cut(a),
                              label=_names[a], show_value=True)
              for a in _fixed}
     sweep = mo.ui.text(value=", ".join(f"{v:.2f}" for v in _vals),

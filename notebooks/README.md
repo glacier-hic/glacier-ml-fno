@@ -4,6 +4,7 @@ Viewers that read what the workflows wrote; they load no model and need no GPU o
 
 | notebook | what |
 |---|---|
+| `eval_viewer.ipynb` | Jupyter notebook over the same: set `RUNS` (the evaluation directories) in the first code cell; fixed figures from `EVENT`, `CHANNEL`, `PLANE`, `AT`, `SWEEP` (physical units), then widgets with sliders for η, τ, x, y; error map and worst cells; diagnostics. Start Jupyter in the repository or in `notebooks/` |
 | `eval_viewer.py` | marimo app over `evaluate.py`'s `predictions.h5` (`save_predictions: true`), `metrics_eval.json` and `diag/`: slices, contours, error maps and field diagnostics of one run or several side by side |
 
 ```bash
