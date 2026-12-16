@@ -74,6 +74,30 @@ only through the pointwise skips. That is the motivation for the [LOGLO trunk](l
     entries, so the shared config key keeps all four
     ([`config.yaml`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/workflow_torch/config.yaml)).
 
+## Domain padding against the periodic wrap
+
+The Fourier layers treat every axis as periodic: the last η<sub>s</sub> cell is the
+neighbour of the first, and the last τ step of the neighbour of the first. GLACIER's
+fields do not wrap: e at the two η<sub>s</sub> edges differs, vz goes from −1 to +1, and
+after freeze-out the fields are zero while the first step is the hottest. The model then
+spends capacity on a jump that is not there, and the error lands at the edges.
+
+`domain_padding` (neuraloperator's `DomainPadding`) pads each axis on both sides by a
+fraction of its length *inside* the network: zeros in the hidden channels after the
+lifting layer, cropped again before the projection. The Fourier layers run on the larger
+box, the network fills the padded cells with whatever continuation suits it, and the wrap
+happens in cells that are never scored:
+
+```yaml
+domain_padding: {eta: 0.125, tau: 0.0625}   # 32 -> 40 eta cells, 111 -> 125 tau steps
+```
+
+It is a number (every axis), a list `[x, y, eta, tau]` or a dict; x and y need none, since
+the transverse edges are vacuum. The padding has no weights, so the checkpoint is the
+same; `evaluate.py` and `resume.py` take the key from the training config. Memory and time
+grow with the padded grid (the example above: about +40 % of the activations). Only
+`model_type: fno`; the causal and LOGLO models refuse it.
+
 ## What it costs in memory
 
 The spectral weights dominate. `workflow_torch/_model.py` builds the plain FNO with dense weights

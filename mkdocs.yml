@@ -195,6 +195,7 @@ plugins:
           - train/training.md: workflow_torch train.py and resume.py, their keys, outputs and checkpoints
           - train/windowing.md: windowing modes (trajectory, autoregressive, window, pair), Tier 1 and Tier 2 starts
           - train/evaluation.md: evaluate.py and ModelEval, the metrics (nRMSE, bRMSE, fRMSE, ...) and outputs
+          - train/viewer.md: storing predictions (save_predictions), the plots of glacierfno.eval_plots and the viewers notebooks/eval_viewer.ipynb (Jupyter) and eval_viewer.py (marimo)
           - train/overlap.md: event fingerprints, data_manifest.json, keeping trained events out of the test
           - train/memory.md: memory on unified-memory GPUs (GB10, Apple Silicon) and how to reduce it
         Data pipeline:
@@ -211,7 +212,7 @@ plugins:
           - api/index.md: the Python API reference, generated from the docstrings
           - api/data.md: glacierfno.data, build_source, EvolutionArray, datasets and loaders
           - api/norm.md: glacierfno.norm_utils, NormFn3d and LossFn (the normalizer, its array functions, the combined loss)
-          - api/eval.md: evaluation, ModelEval and the rollout
+          - api/eval.md: evaluation, ModelEval, the rollout, the prediction store and its plots
           - api/remote.md: glacierfno.remote, OSDF and GCS access
         Reference:
           - reference/index.md: the reference pages
@@ -258,6 +259,7 @@ nav:
       - "Training: workflow_torch": train/training.md
       - Windowing: train/windowing.md
       - Evaluation and metrics: train/evaluation.md
+      - Looking at predictions: train/viewer.md
       - Train, test and overlap: train/overlap.md
       - Memory on unified-memory GPUs: train/memory.md
   - Data pipeline:

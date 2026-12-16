@@ -38,7 +38,13 @@
 #   eval_batch_size  : inference batch size
 #   metric_backend   : numpy | torch
 #   odir             : output dir for metrics_eval.json + figures
-#   save_figures     : true → write dashboard + nRMSE heatmap PNGs
+#   save_figures     : true → write dashboard, nRMSE heat map, contour and error-map PNGs
+#   save_predictions : false | true | N | all → write odir/predictions.h5 (prediction and
+#                      truth in physical units) of the first 10 / N / all scored events,
+#                      for the plots and the viewers notebooks/eval_viewer.* (glacierfno.eval_store)
+#   error_summary    : true → odir/error_summary.{npz,json}: |pred - true| maps over
+#                      (eta, tau) and (x, y), per-event errors and the worst cells, over
+#                      ALL scored events (a few MB); the viewers use it
 #   eval_overlap     : exclude | report | error | off (default exclude): events that
 #                      are the same collision as a training event of this run (by
 #                      model_dir/data_manifest.json, written by train.py) are left out
@@ -156,6 +162,19 @@ eval_batch_size  = int(eval_cfg.get('eval_batch_size', 8))
 metric_backend   = eval_cfg.get('metric_backend', 'numpy')
 odir             = Path(eval_cfg.get('odir', './out_eval'))
 save_figures     = eval_cfg.get('save_figures', True)
+# prediction and truth on disk for glacierfno.eval_plots / notebooks/eval_viewer.*:
+# false (default), true (the first 10 scored events), N or 'all'
+from glacierfno.eval_store import save_predictions_count
+save_predictions = eval_cfg.get('save_predictions', False)
+save_predictions_count(save_predictions, 10 ** 9)          # refuse a bad value early
+# error maps, per-event errors and worst cells over all scored events (small)
+do_error_summary = bool(eval_cfg.get('error_summary', True))
+# field-level diagnostics (glacierfno.field_diagnostics): vz bias odd/even in eta,
+# dS/deta and dE/deta per tau, transverse power, freeze-out cells -> odir/diag/
+diag_cfg         = eval_cfg.get('field_diagnostics') or {}
+do_diag          = bool(diag_cfg.get('enabled', False)) if isinstance(diag_cfg, dict) else bool(diag_cfg)
+if not isinstance(diag_cfg, dict):
+    diag_cfg = {}
 eval_overlap     = eval_cfg.get('eval_overlap', 'exclude')
 # rollout scoring (PLAN_iterative_rollout.md §8 D / §9) — off by default because
 # it costs ~T^2/2 per-slice passes on top of the one-pass evaluation.
@@ -231,6 +250,8 @@ else:
 keep_rows, overlap_info = check_eval_overlap(
     model_dir, source_paths, lo, hi, nevents=nevents, h5_key=h5_key, unique_bg=unique_bg,
     mode=eval_overlap)
+# the source row of each scored event, for predictions.h5
+event_rows = np.arange(lo, hi) if keep_rows is None else np.arange(lo, hi)[keep_rows]
 
 # Materialise the requested events (lazy slice -> dense ndarray) and apply the
 # same xy/eta/tau trims training used, so the model sees an identical grid.
@@ -271,7 +292,8 @@ sample_x_shape = (1,) + tuple(data_test.shape[1:-1]) + (data_test.shape[-1] - 1,
 model = build_model(
     model_type, n_modes=n_modes, hidden_channels=hidden_channels, device=device,
     sample_x_shape=sample_x_shape, grid_params=grid_params,
-    causal_cfg=causal_cfg, loglo_cfg=loglo_cfg, save_embedding=False, log=print,
+    causal_cfg=causal_cfg, loglo_cfg=loglo_cfg,
+    domain_padding=train_cfg.get('domain_padding'), save_embedding=False, log=print,
     windowing_mode=windowing_mode, recorded_grid=load_embedding_grid(model_dir))
 
 if model_type in ('causal_fno4d_tau_eta', 'loglo_tau_eta'):
@@ -324,6 +346,35 @@ print(f'pred:  {model_out_phys.shape}\ntrue:  {y_true_phys.shape}')
 coords = compute_grid_coords(data_test, grid_params)
 eta_coords     = coords['eta_coords']
 tau_out_coords = coords['tau_out_coords']
+
+_n_save = save_predictions_count(save_predictions, model_out_phys.shape[0])
+if _n_save:
+    from glacierfno.eval_store import (save_predictions as _save_predictions, PREDICTIONS_FILE,
+                                       predictions_size_gib)
+    print(f'saving predictions: {_n_save} of {model_out_phys.shape[0]} scored events, '
+          f'~{predictions_size_gib(model_out_phys.shape[1:], _n_save):.1f} GiB uncompressed '
+          f'(LZF saves ~25%)')
+    _t_save = perf_counter()
+    _pred_path = _save_predictions(
+        odir / PREDICTIONS_FILE, model_out_phys, y_true_phys, coords,
+        event_index=event_rows, channel_names=['ε', 'vx', 'vy', 'vz'],
+        n_events=_n_save,
+        meta={'model_dir': str(model_dir), 'checkpoint': str(ckpt_path),
+              'checkpoint_type': checkpoint_type, 'train_config': str(_train_cfg_path),
+              'eval_config': str(args.config), 'model_type': model_type,
+              'input_files': [str(p) for p in source_paths],
+              'split': 'val' if (use_train_split and not using_eval_files) else 'all'},
+        train_config_yaml=yaml.safe_dump(train_cfg, sort_keys=False))
+    print(f'predictions → {_pred_path}  ({_n_save} events, '
+          f'{_pred_path.stat().st_size / 2**30:.2f} GiB, {perf_counter() - _t_save:.1f}s)')
+if do_error_summary:
+    from glacierfno.eval_store import compute_error_summary, save_error_summary
+    _t_err = perf_counter()
+    _err_path = save_error_summary(odir, *compute_error_summary(
+        model_out_phys, y_true_phys, coords, channel_names=['ε', 'vx', 'vy', 'vz'],
+        event_index=event_rows, k=20))
+    print(f'error summary → {_err_path} (+ .json)  ({model_out_phys.shape[0]} events, '
+          f'{perf_counter() - _t_err:.1f}s)')
 
 # ---------------------------------------------------------------------------
 # rollout vs teacher forcing (PLAN_iterative_rollout.md §8 D, gate §9)
@@ -427,6 +478,24 @@ with open(metrics_path, 'w') as f:
     json.dump(_out, f, indent=2)
 print(f'\nsummary → {metrics_path}')
 
+if do_diag:
+    from glacierfno.field_diagnostics import field_diagnostics, save_field_diagnostics
+    _arr, _dsum = field_diagnostics(
+        model_out_phys, y_true_phys, eta_coords, tau_out_coords,
+        weight_threshold=float(diag_cfg.get('weight_threshold', active_threshold or 0.3)),
+        e_fo=float(diag_cfg.get('e_fo', 0.18)),
+        eta_window=float(diag_cfg.get('eta_window', 3.0)),
+        x=coords['x_coords'], y=coords['y_coords'],
+        midrap_eta=float(diag_cfg.get('midrap_eta', 1.0)),
+        edge_eta=float(diag_cfg.get('edge_eta', 4.0)))
+    save_field_diagnostics(_arr, _dsum, odir / 'diag', title=str(model_dir),
+                           figures=save_figures)
+    print('\n=== Field diagnostics (prediction vs truth) ===')
+    for k, v in _dsum.items():
+        print(f'  {k:<24} {v}')
+    print(f'diagnostics → {odir / "diag"}')
+    del _arr
+
 # ---------------------------------------------------------------------------
 # figures (optional)
 # ---------------------------------------------------------------------------
@@ -459,5 +528,22 @@ if save_figures:
     fig2.savefig(_nrmse_path, dpi=120, bbox_inches='tight')
     plt.close(fig2)
     print(f'nRMSE map → {_nrmse_path}')
+
+    # contours of e at eta ~ 0 for the first event, and where the worst e errors sit
+    from glacierfno.eval_store import EvalPredictions
+    from glacierfno import eval_plots
+    _ep = EvalPredictions.from_arrays(model_out_phys, y_true_phys, coords,
+                                      channel_names=['ε', 'vx', 'vy', 'vz'],
+                                      event_index=event_rows, label=model_dir.parent.name
+                                      if model_dir.name == 'checkpoints' else model_dir.name)
+    for _name, _fig in (
+            ('contours.png', eval_plots.plot_contours(_ep, event=0, channel=0,
+                                                      plane=('x', 'y'), at={'eta': 0.0})),
+            ('error_map.png', eval_plots.plot_error_map(_ep, channel=0,
+                                                        keep=('eta', 'tau')))):
+        _fig.savefig(odir / _name, dpi=120, bbox_inches='tight')
+        plt.close(_fig)
+        print(f'{_name.split(".")[0]:<9} → {odir / _name}')
+    del _ep
 
 print(f'\ntotal time: {perf_counter() - t0:.1f}s')

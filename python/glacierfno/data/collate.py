@@ -60,6 +60,8 @@ correlation hazard of §5a/§5b.  It is a no-op at the ``autoregressive`` end, w
 import numpy as np
 import torch
 
+from ..norm_utils import normalizer_is_active
+
 #: Windowing modes whose ``x`` carries the real state at each tau position.
 #: ``trajectory`` is excluded — its input is a constant repeat of tau_0.
 AR_MODES = ('autoregressive', 'window', 'pair')
@@ -298,8 +300,7 @@ class _Collate:
         self.normalizer = normalizer
         self.T = int(time_steps)
         self.backend = backend
-        self.apply_norm = (normalizer is not None and
-                           getattr(normalizer, 'name', 'none') != 'none')
+        self.apply_norm = normalizer_is_active(normalizer)
         self.is_torch = backend == 'torch'
 
         # Resolution happens once, in make_collate, so presets cannot be
@@ -431,8 +432,8 @@ def make_collate(normalizer, time_steps, backend, windowing=None,
     Parameters
     ----------
     normalizer : Normalizer | None
-        Applied (vectorised) to the whole stacked batch.  ``None`` or a
-        ``name == 'none'`` normalizer is a no-op.
+        Applied (vectorised) to the whole stacked batch.  ``None``, or a
+        ``name == 'none'`` normalizer with the raw vz target, is a no-op.
     time_steps : int
         Full tau length T of an event.  Under the ``trajectory`` default the
         input is the first tau step repeated ``T-1`` times and the target is tau

@@ -1,0 +1,20 @@
+# evaluate.py config template for the smoke test; run_all.sh writes one per run
+# (RUNDIR replaced) into workflow_torch/runs/smoke_2x2/<run>/eval.yaml.
+train_config: RUNDIR/train.yaml
+model_dir:    RUNDIR/checkpoints
+checkpoint_type: best
+use_train_split: true          # score the 8 held-out events (32-39)
+nevents: -1
+eval_overlap: exclude
+active_threshold: 0.3
+eval_batch_size: 2
+metric_backend: numpy
+odir: RUNDIR/eval
+save_figures: true
+field_diagnostics:
+  enabled: true
+  weight_threshold: 0.3        # cells weighting the vz bias (true e, GeV/fm^3)
+  e_fo: 0.18                   # freeze-out cell count threshold (GeV/fm^3)
+  eta_window: 3.0              # S, E ratios inside |eta| < 3; the forward region (S_*_forward) is reported apart
+save_predictions: 8            # prediction + truth of 8 events -> RUNDIR/eval/predictions.h5,
+                               # for glacierfno.eval_plots and notebooks/eval_viewer.py

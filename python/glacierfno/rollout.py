@@ -81,7 +81,7 @@ and bypasses the normalizer: precedent, not foundation.
 import numpy as np
 import torch
 
-from .norm_utils import shifted_normalizer
+from .norm_utils import normalizer_is_active, shifted_normalizer
 
 __all__ = ['rollout_from_ic', 'growing_prefix_rollout', 'teacher_forced',
            'rollout_gap']
@@ -186,7 +186,7 @@ def rollout_from_ic(model, u0, n_steps, normalizer, device, *,
     if n_steps < 1:
         raise ValueError(f'n_steps must be >= 1, got {n_steps}')
 
-    use_norm = normalizer is not None and getattr(normalizer, 'name', 'none') != 'none'
+    use_norm = normalizer_is_active(normalizer)
     # The normalizers index their per-tau factors POSITIONALLY, so a segment must
     # be handed a normalizer whose tau index 0 is the segment's own start.
     # shifted_normalizer does that (and is a no-op copy at tau_index0 == 0); the
@@ -316,7 +316,7 @@ def teacher_forced(model, events, normalizer, device, *, n_steps=None,
         out[lo:hi] = model(x, **kwargs).detach().cpu().numpy()
         del x
 
-    if normalizer is not None and getattr(normalizer, 'name', 'none') != 'none':
+    if normalizer_is_active(normalizer):
         seeded = np.concatenate([norm[..., :1], out], axis=-1)
         out = np.asarray(normalizer.inverse(seeded), dtype=np.float32)[..., 1:]
     return out

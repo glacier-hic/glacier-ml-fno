@@ -30,11 +30,24 @@ Supported names (set via YAML key  normalization: {name: ...})
     etau75_eta_shape_3d — (ed^0.75 * tau) / shape_ref        (shape-only eta)
     cosh_etau75_3d      — (ed * cosh(eta)^alpha)^0.75 * tau  (analytic eta)
 
+Velocity target (YAML key  normalization: {vz_target: ...})
+------------------------------------------------------------
+    raw             — vz (feature 3) as stored: the Cartesian lab velocity (default)
+    minus_tanh_eta  — vz - tanh(eta_s): the deviation from Bjorken flow.  Cartesian
+                      vz runs from -1 to +1 across the eta grid, so the periodic
+                      eta axis of the spectral layers sees a jump of 2 where the
+                      edges meet; the difference has none (truncation error about
+                      100x smaller on the AuAu test grid).  Applied after the
+                      energy normalisation, independent of ``name``; the inverse
+                      adds tanh(eta_s) back and clips |vz| <= 1.  Needs the eta
+                      grid (eta_min, deta) in grid_params.
+
 YAML example
 ------------
     normalization:
       name: none          # default; change to one of the names above
       alpha: 1.0          # only used by cosh_etau75_3d
+      vz_target: raw      # raw | minus_tanh_eta
 """
 
 import numpy as np
@@ -47,6 +60,21 @@ _VALID = frozenset({
     'etau75_eta_shape_3d',
     'cosh_etau75_3d',
 })
+
+#: vz target variants (YAML ``normalization.vz_target``)
+VZ_TARGETS = ('raw', 'minus_tanh_eta')
+
+#: feature index of vz in the 4-channel layout (energy_density, vx, vy, vz)
+VZ_INDEX = 3
+
+
+def normalizer_is_active(normalizer) -> bool:
+    """True when *normalizer* changes the data: not ``None``, and not the identity
+    (``name == 'none'`` with the raw vz target)."""
+    if normalizer is None:
+        return False
+    return (getattr(normalizer, 'name', 'none') != 'none'
+            or getattr(normalizer, 'vz_target', 'raw') != 'raw')
 
 
 def accumulate_chunked(arr, n_events, xyslice, etaslice, tauslice,
@@ -103,7 +131,44 @@ class Normalizer:
         self.eta_min = float(grid_params['eta_min']) if 'eta_min' in grid_params else None
         self.deta    = float(grid_params['deta'])    if 'deta'    in grid_params else None
         self.alpha   = float(norm_cfg.get('alpha', 1.0))
+        self.vz_target = str(norm_cfg.get('vz_target', 'raw') or 'raw')
+        if self.vz_target not in VZ_TARGETS:
+            raise ValueError(f'Unknown vz_target {self.vz_target!r}. Choose from {VZ_TARGETS}')
+        if self.vz_target != 'raw' and (self.eta_min is None or self.deta is None):
+            raise ValueError(f'vz_target {self.vz_target!r} needs eta_min and deta in grid_params')
         self.ref     = None  # populated by fit_transform for data-driven norms
+
+    # ------------------------------------------------------------------
+    # vz target (applied after / undone before the energy normalisation)
+    # ------------------------------------------------------------------
+
+    def _tanh_eta(self, data: np.ndarray) -> np.ndarray:
+        """tanh(eta_s) per eta cell, shaped to broadcast over ``(..., neta, ntau)``."""
+        n_eta = data.shape[-2]
+        eta = self.eta_min + self.deta * np.arange(n_eta, dtype=np.float64)
+        return np.tanh(eta).astype(data.dtype if np.issubdtype(data.dtype, np.floating)
+                                   else np.float64)[:, None]
+
+    def _vz_view(self, data: np.ndarray) -> np.ndarray:
+        if data.ndim < 5 or data.shape[-5] <= VZ_INDEX:
+            raise ValueError(
+                f'vz_target {self.vz_target!r} needs the feature axis at -5 with vz at '
+                f'index {VZ_INDEX}; got an array of shape {data.shape}')
+        return data[..., VZ_INDEX, :, :, :, :]
+
+    def _vz_forward(self, data: np.ndarray) -> np.ndarray:
+        """In place on *data* (the caller owns it): vz -> vz - tanh(eta_s)."""
+        if self.vz_target == 'minus_tanh_eta':
+            self._vz_view(data)[...] -= self._tanh_eta(data)
+        return data
+
+    def _vz_inverse(self, data: np.ndarray) -> np.ndarray:
+        """In place on *data*: dvz -> clip(dvz + tanh(eta_s), -1, 1)."""
+        if self.vz_target == 'minus_tanh_eta':
+            vz = self._vz_view(data)
+            vz += self._tanh_eta(data)
+            np.clip(vz, -1.0, 1.0, out=vz)
+        return data
 
     # ------------------------------------------------------------------
     # forward passes
@@ -189,6 +254,14 @@ class Normalizer:
 
     def fit_transform(self, data: np.ndarray) -> np.ndarray:
         """Normalise *training* data.  Computes and stores ref for data-driven norms."""
+        if self.vz_target != 'raw':
+            out = self._fit_transform_energy(data)
+            if out is data:
+                out = data.copy()
+            return self._vz_forward(out)
+        return self._fit_transform_energy(data)
+
+    def _fit_transform_energy(self, data: np.ndarray) -> np.ndarray:
         if self.name == 'none':
             return data
         if self.name == 'etau75_3d':
@@ -229,6 +302,14 @@ class Normalizer:
         Computed in the data's own float dtype (float32 data stays float32: no float64
         temporaries over the batch). ``inplace=True`` overwrites ``data`` (the caller owns
         it, e.g. a freshly stacked batch) instead of copying it."""
+        if self.vz_target != 'raw':
+            out = self._transform_energy(data, inplace=inplace)
+            if out is data and not inplace:
+                out = data.copy()
+            return self._vz_forward(out)
+        return self._transform_energy(data, inplace=inplace)
+
+    def _transform_energy(self, data: np.ndarray, inplace: bool = False) -> np.ndarray:
         if self.name == 'none':
             return data
         if self.name == 'etau75_3d':
@@ -257,6 +338,14 @@ class Normalizer:
     def inverse(self, data: np.ndarray, inplace: bool = False) -> np.ndarray:
         """Undo normalisation — recover physical energy density units (in the data's
         dtype; ``inplace=True`` overwrites ``data``)."""
+        if self.vz_target != 'raw':
+            out = self._inverse_energy(data, inplace=inplace)
+            if out is data and not inplace:
+                out = data.copy()
+            return self._vz_inverse(out)
+        return self._inverse_energy(data, inplace=inplace)
+
+    def _inverse_energy(self, data: np.ndarray, inplace: bool = False) -> np.ndarray:
         if self.name == 'none':
             return data
         if self.name == 'etau75_3d':
@@ -289,6 +378,7 @@ class Normalizer:
             tau_min = np.array(self.tau_min),
             dtau    = np.array(self.dtau),
             alpha   = np.array(self.alpha),
+            vz_target = np.array(self.vz_target),
         )
         if self.eta_min is not None:
             kw['eta_min'] = np.array(self.eta_min)
@@ -308,7 +398,8 @@ class Normalizer:
             grid['eta_min'] = float(d['eta_min'])
         if 'deta' in d:
             grid['deta'] = float(d['deta'])
-        cfg = {'alpha': float(d['alpha'])}
+        cfg = {'alpha': float(d['alpha']),
+               'vz_target': str(d['vz_target']) if 'vz_target' in d else 'raw'}
         obj = cls(name, grid, cfg)
         if 'ref' in d:
             obj.ref = d['ref']
@@ -349,7 +440,7 @@ class Normalizer:
     def __repr__(self):
         ref_shape = None if self.ref is None else self.ref.shape
         return (f"Normalizer(name={self.name!r}, tau_min={self.tau_min}, dtau={self.dtau}, "
-                f"alpha={self.alpha}, ref={ref_shape})")
+                f"alpha={self.alpha}, vz_target={self.vz_target!r}, ref={ref_shape})")
 
 
 # ------------------------------------------------------------------
@@ -387,7 +478,7 @@ def shifted_normalizer(normalizer, tau_index: int, n_tau: int = None):
     Normalizer starting at ``tau_index``.  ``tau_index == 0`` returns an
     equivalent copy, so callers need no special case.
     """
-    if normalizer is None or getattr(normalizer, 'name', 'none') == 'none':
+    if not normalizer_is_active(normalizer):
         return normalizer
     tau_index = int(tau_index)
     if tau_index < 0:
@@ -400,7 +491,8 @@ def shifted_normalizer(normalizer, tau_index: int, n_tau: int = None):
     if normalizer.deta is not None:
         grid['deta'] = normalizer.deta
 
-    out = Normalizer(normalizer.name, grid, {'alpha': normalizer.alpha})
+    out = Normalizer(normalizer.name, grid, {'alpha': normalizer.alpha,
+                                             'vz_target': normalizer.vz_target})
     if normalizer.ref is not None:
         n_ref = normalizer.ref.shape[-1]
         stop = n_ref if n_tau is None else tau_index + int(n_tau)

@@ -18,6 +18,48 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
   commit, pyglacier's Python parts, Google Cloud Storage, and the OSDF by hand as well as in the
   workflow (`glacier-osdf`, glacier's `js_osdf.py`; the `pelican` CLI). Commands
   `glacier-fno-init`, `glacier-fno-check`, `fno-train`, `fno-resume`, `fno-evaluate`.
+- **`lr_schedule`** (PyTorch and MLX): `cosine` (one decay over `n_epochs`), `cosine_restarts`
+  (warm restarts with `period` and `period_mult`) or `cosine_fixed` (the old fixed period of
+  30); `glacierfno.lr_schedule`.
+- **`normalization.vz_target: minus_tanh_eta`**: train on vz − tanh(η<sub>s</sub>), which removes the
+  jump of the Cartesian vz at the periodic η<sub>s</sub> wrap; saved in `normalizer.npz`.
+- **`h1_periodic`** (PyTorch and MLX): per-axis choice of periodic or one-sided finite
+  differences in the H1 training loss; neuralop's periodic default differences the two ends of
+  the η<sub>s</sub> and τ axes (`glacierfno.h1_periodic`). The default is unchanged.
+- **`seed`** in `train.py`: seeds Python, NumPy, torch and the window sampler.
+- **`best_metric`** (PyTorch and MLX): the validation loss that picks the best checkpoint,
+  `l2` (default, as before) or `h1`.
+- **`vacuum_velocity_mask`** (PyTorch, trajectory windowing): leave vx, vy, vz out of the
+  training and validation losses where the true e < `e_min` (`glacierfno.vacuum_mask`).
+- **`domain_padding`** for `model_type: fno` (`_model.py`): neuraloperator's padding inside
+  the network, per axis `[x, y, eta, tau]`, so the periodic wrap of the Fourier layers falls
+  in unscored cells.
+- **Looking at predictions:** `save_predictions` in `evaluate.py` writes `predictions.h5`
+  (prediction and truth in physical units, with the grid, of the first 10 scored events;
+  N or `all` for more; `glacierfno.eval_store`); `error_summary.{npz,json}`, always written,
+  holds error maps, per-event errors and the worst cells of all scored events;
+  `glacierfno.eval_plots` draws slices, CDF contour overlays, error maps and the diagnostics
+  curves of one or several runs; `notebooks/eval_viewer.ipynb` (Jupyter) and `notebooks/eval_viewer.py`
+  (marimo, the `viewer` extra) are viewers over them. `save_figures` adds `contours.png` and `error_map.png`. Replaces FNO4d's
+  `eval_model/` and `eval_model_web/` viewers.
+- **Field diagnostics** in `evaluate.py` (`field_diagnostics:`, `glacierfno.field_diagnostics`):
+  the vz bias split into its odd and even parts in η<sub>s</sub>, entropy and energy per τ slice,
+  transverse power, freeze-out cells.
+- **Flow, peak and edge diagnostics** in `field_diagnostics`: the mid-rapidity radial flow
+  (`vr_rel_mid_*`), the net transverse drift, the energy-weighted velocity error per
+  component, the peak e and the e at the η edges (`midrap_eta`, `edge_eta`); in the
+  viewers' diagnostics and the smoke-test table (`summarize.py --eval-dir`).
+
+### Changed
+
+- **The default learning-rate schedule follows `n_epochs`.** It was `CosineAnnealingLR(T_max=30)`
+  whatever the run length, so a run longer than 30 epochs saw the rate rise again (a 60-epoch
+  run ended at the full rate). A 30-epoch run is unchanged; `lr_schedule: {name: cosine_fixed}`
+  restores the old curve for any length.
+
+### Fixed
+
+- The evaluation page listed the fourth `per_field` channel as vη; it is vz.
 
 ## 0.1.0 (2026-12-15), tag `glacier-v0.1.0`
 

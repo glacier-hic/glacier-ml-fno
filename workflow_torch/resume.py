@@ -80,7 +80,7 @@ if checkpoint_type == 'periodic' and checkpoint_epoch is None:
 import torch
 from neuralop import Trainer
 from neuralop.training import AdamW
-from neuralop import LpLoss, H1Loss
+from neuralop import LpLoss
 import warnings
 warnings.filterwarnings('ignore', category=UserWarning, module='torch')
 warnings.filterwarnings('ignore', category=UserWarning, module='neuralop')
@@ -91,6 +91,9 @@ from glacierfno.training_utils import (RunLog, patch_trainer_logging, patch_trai
                             save_last_checkpoint, load_last_checkpoint,
                             LastPositionLoss, verify_embedding_grid)
 from glacierfno.parse_training_log import TrainingHistory
+from glacierfno.lr_schedule import parse_lr_schedule, describe_lr_schedule, build_torch_scheduler
+from glacierfno.h1_periodic import parse_h1_periodic, describe_h1_periodic, build_torch_h1_loss
+from glacierfno.vacuum_mask import parse_vacuum_mask, describe_vacuum_mask, VacuumMaskedLoss
 from glacierfno.norm_utils import build_normalizer, Normalizer
 from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params, effective_grid_params
 from glacierfno.data import build_source, build_dataloaders, validate_windowing, train_split
@@ -347,6 +350,7 @@ model = build_model(
     model_type, n_modes=n_modes, hidden_channels=hidden_channels, device=device,
     sample_x_shape=_sample_x_shape, grid_params=grid_params_eff,
     causal_cfg=causal_cfg, loglo_cfg=loglo_cfg,
+    domain_padding=cfg.get('domain_padding'),
     model_dir=model_dir, save_embedding=False, log=log,
     windowing_mode=win['mode'], recorded_grid=_recorded)
 
@@ -369,12 +373,32 @@ log(f'Model memory usage: {memory_usage:.2f} MB')
 # optimizer, losses, trainer
 # ---------------------------------------------------------------------------
 optimizer = AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
-scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=30)
+# The schedule TYPE must be the original run's (lr_schedule as in its config.yaml); its
+# period and position come back from the checkpoint's scheduler state.  `n_epochs` (the
+# original run's) resolves a `cosine` period the same way train.py did.
+lr_spec = parse_lr_schedule(cfg.get('lr_schedule'), cfg.get('n_epochs', total_epochs))
+scheduler = build_torch_scheduler(optimizer, lr_spec)
 
 l2loss = LpLoss(d=4, p=2)
-h1loss = H1Loss(d=4)
+# The loss must be the original run's: h1_periodic as in its config (absent = all periodic).
+h1_periodic = parse_h1_periodic(cfg.get('h1_periodic'))
+# the validation loss that picks best_model_state_dict.pt: l2 (default) or h1
+best_metric = str(cfg.get('best_metric', 'l2')).lower()
+if best_metric not in ('l2', 'h1'):
+    raise ValueError(f"best_metric must be 'l2' or 'h1'; got {cfg.get('best_metric')!r}")
+log(f'h1 loss:          {describe_h1_periodic(h1_periodic)}')
+h1loss = build_torch_h1_loss(h1_periodic)
 train_loss  = h1loss
 eval_losses = {'h1': h1loss, 'l2': l2loss}
+vacuum_e_min = parse_vacuum_mask(cfg.get('vacuum_velocity_mask'))   # as in the original run
+# vacuum_velocity_mask: leave vx, vy, vz of near-vacuum cells (true e < e_min) out of the
+# training and validation losses (glacierfno/vacuum_mask.py); trajectory windowing only
+log(f'velocity mask:    {describe_vacuum_mask(vacuum_e_min)}')
+if vacuum_e_min is not None:
+    if win['mode'] != 'trajectory':
+        raise ValueError(f"vacuum_velocity_mask needs windowing.mode trajectory; got {win['mode']!r}")
+    train_loss  = VacuumMaskedLoss(train_loss, normalizer, vacuum_e_min)
+    eval_losses = {k: VacuumMaskedLoss(v, normalizer, vacuum_e_min) for k, v in eval_losses.items()}
 
 if win['loss_positions'] == 'last':
     train_loss  = LastPositionLoss(train_loss)
@@ -394,7 +418,8 @@ patch_trainer_logging(trainer, log, history=history)
 if checkpoint_freq is not None and checkpoint_freq > 0:
     patch_trainer_checkpoint(trainer, Trainer, checkpoint_freq, model_dir)
 
-save_best_key = f'{test_resolutions[0]}_l2'
+save_best_key = f'{test_resolutions[0]}_{best_metric}'   # as in the original run
+log(f'best checkpoint:  lowest validation {best_metric.upper()} ({save_best_key})')
 
 # ---------------------------------------------------------------------------
 # load checkpoint and determine resume epoch
@@ -448,6 +473,14 @@ if remaining_epochs <= 0:
     sys.exit(0)
 
 trainer.n_epochs = remaining_epochs
+_T = getattr(scheduler, 'T_max', None) or getattr(scheduler, 'T_0', None)
+log(f'lr_schedule: {lr_spec["name"]}, period {_T} (restored), '
+    f'lr now {optimizer.param_groups[0]["lr"]:.4g}')
+if lr_spec['name'] != 'cosine_restarts' and _T is not None and _T < total_epochs:
+    log(f'[WARN] the cosine period ({_T} epochs, from the checkpoint) ends before '
+        f'total_epochs={total_epochs}: past epoch {_T} the learning rate rises again. '
+        'To continue with restarts, train the original run with lr_schedule: '
+        'cosine_restarts (docs: Training -> Learning-rate schedule).')
 log(f'Resuming from epoch {resume_epoch}  →  training {remaining_epochs} more epochs '
     f'(target total: {total_epochs})')
 

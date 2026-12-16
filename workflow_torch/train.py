@@ -63,10 +63,21 @@ remote_mode = cfg.get('remote_mode', 'download')  # download | stream (remote so
 import torch
 from neuralop import Trainer
 from neuralop.training import AdamW
-from neuralop import LpLoss, H1Loss
+from neuralop import LpLoss
 import warnings
 warnings.filterwarnings('ignore', category=UserWarning, module='torch')
 warnings.filterwarnings('ignore', category=UserWarning, module='neuralop')
+
+# Reproducibility: `seed` seeds Python, numpy and torch (weight init, the shuffling
+# sampler) and the collate's window-start sampler.  null/absent = unseeded, as before.
+seed = cfg.get('seed')
+if seed is not None:
+    import random
+    import numpy as _np
+    seed = int(seed)
+    random.seed(seed)
+    _np.random.seed(seed)
+    torch.manual_seed(seed)          # also seeds every CUDA device
 
 sys.path.insert(0, str(Path(__file__).parent))      # for the local _model helper
 from glacierfno.memory_utils import calculate_model_memory, reset_peak_memory, log_peak_memory
@@ -74,6 +85,9 @@ from glacierfno.training_utils import (RunLog, patch_trainer_logging, patch_trai
                             LastPositionLoss,
                             save_last_checkpoint)
 from glacierfno.parse_training_log import TrainingHistory
+from glacierfno.lr_schedule import parse_lr_schedule, describe_lr_schedule, build_torch_scheduler
+from glacierfno.h1_periodic import parse_h1_periodic, describe_h1_periodic, build_torch_h1_loss
+from glacierfno.vacuum_mask import parse_vacuum_mask, describe_vacuum_mask, VacuumMaskedLoss
 from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params, effective_grid_params
 from glacierfno.data import build_source, build_dataloaders, validate_windowing, train_split
 from glacierfno.data.loader import safe_num_workers
@@ -117,6 +131,14 @@ duplicate_check = cfg.get('duplicate_check', 'warn')
 cache_dir       = cfg.get('cache_dir', cfg.get('local_data_dir', './data'))  # remote downloads
 overwrite_cache = cfg.get('overwrite_cache', False)
 n_epochs        = cfg['n_epochs']
+h1_periodic     = parse_h1_periodic(cfg.get('h1_periodic'))  # x, y, eta, tau; checked before the data loads
+vacuum_e_min    = parse_vacuum_mask(cfg.get('vacuum_velocity_mask'))   # None = off
+if vacuum_e_min is not None and (cfg.get('windowing') or {}).get('mode', 'trajectory') != 'trajectory':
+    raise ValueError('vacuum_velocity_mask needs windowing.mode trajectory')
+# the validation loss that picks best_model_state_dict.pt: l2 (default) or h1
+best_metric     = str(cfg.get('best_metric', 'l2')).lower()
+if best_metric not in ('l2', 'h1'):
+    raise ValueError(f"best_metric must be 'l2' or 'h1'; got {cfg.get('best_metric')!r}")
 batch_size      = cfg['batch_size']
 hidden_channels = cfg['hidden_channels']
 n_modes         = cfg['n_modes']
@@ -217,6 +239,7 @@ if _nw_note:
     log(_nw_note)
 log(f'eval_interval:    {eval_interval}')
 log(f'model_dir:        {model_dir}')
+log(f'seed:             {seed}')
 log(f'normalization:    {norm_cfg}')
 log(f'model_type:       {model_type}')
 log(f'windowing:        {windowing if windowing else "trajectory (default)"}')
@@ -278,7 +301,8 @@ train_loader, test_loaders, normalizer = build_dataloaders(
     backend='torch', batch_size=batch_size, test_batch_sizes=test_batch_sizes,
     num_workers=num_workers, prefetch_factor=prefetch_factor,
     downsample_cfg=downsample_cfg, locality_block=locality_block,
-    norm_chunk_size=norm_chunk_size, windowing=windowing, n_train=n_train, pin_memory=pin_memory)
+    norm_chunk_size=norm_chunk_size, windowing=windowing, n_train=n_train, pin_memory=pin_memory,
+    collate_seed=(seed or 0))
 
 # Presets resolve to one parameterized window; log what was actually built.
 win = train_loader.collate_fn.win
@@ -309,6 +333,7 @@ model = build_model(
     model_type, n_modes=n_modes, hidden_channels=hidden_channels, device=device,
     sample_x_shape=_sample_x_shape, grid_params=grid_params_eff,
     causal_cfg=causal_cfg, loglo_cfg=loglo_cfg,
+    domain_padding=cfg.get('domain_padding'),
     model_dir=model_dir, save_embedding=True, log=log,
     windowing_mode=win['mode'])
 
@@ -319,12 +344,26 @@ log(f'Model memory usage: {memory_usage:.2f} MB')
 # optimizer, losses, trainer
 # ---------------------------------------------------------------------------
 optimizer = AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
-scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=30)
+lr_spec = parse_lr_schedule(cfg.get('lr_schedule'), n_epochs)
+log(f'lr_schedule:      {describe_lr_schedule(lr_spec, n_epochs)}')
+scheduler = build_torch_scheduler(optimizer, lr_spec)
 
 l2loss = LpLoss(d=4, p=2)
-h1loss = H1Loss(d=4)
+# h1_periodic: per-axis periodicity of the H1 loss's finite differences (default: all
+# periodic, neuralop's choice).  One-sided at the eta and tau edges keeps the gradient
+# term from differencing the two ends of a non-periodic axis (glacierfno/h1_periodic.py).
+log(f'h1 loss:          {describe_h1_periodic(h1_periodic)}')
+h1loss = build_torch_h1_loss(h1_periodic)
 train_loss  = h1loss
 eval_losses = {'h1': h1loss, 'l2': l2loss}
+# vacuum_velocity_mask: leave vx, vy, vz of near-vacuum cells (true e < e_min) out of the
+# training and validation losses (glacierfno/vacuum_mask.py); trajectory windowing only
+log(f'velocity mask:    {describe_vacuum_mask(vacuum_e_min)}')
+if vacuum_e_min is not None:
+    if win['mode'] != 'trajectory':
+        raise ValueError(f"vacuum_velocity_mask needs windowing.mode trajectory; got {win['mode']!r}")
+    train_loss  = VacuumMaskedLoss(train_loss, normalizer, vacuum_e_min)
+    eval_losses = {k: VacuumMaskedLoss(v, normalizer, vacuum_e_min) for k, v in eval_losses.items()}
 
 if win['loss_positions'] == 'last':
     # The collate emits one target slice; the model still returns all W.
@@ -345,7 +384,8 @@ patch_trainer_logging(trainer, log, history=history)
 if checkpoint_freq is not None and checkpoint_freq > 0:
     patch_trainer_checkpoint(trainer, Trainer, checkpoint_freq, model_dir)
 
-save_best_key = f'{test_resolutions[0]}_l2'
+save_best_key = f'{test_resolutions[0]}_{best_metric}'
+log(f'best checkpoint:  lowest validation {best_metric.upper()} ({save_best_key})')
 
 # ---------------------------------------------------------------------------
 # train

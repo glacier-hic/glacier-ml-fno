@@ -19,7 +19,7 @@ surrogate remains the hadron observables computed on its medium.
 ```bash
 cd workflow_torch
 python evaluate.py --config config_eval.yaml
-#   -> out_eval/metrics_eval.json, dashboard.png, nrmse_heatmap.png
+#   -> out_eval/metrics_eval.json, dashboard.png, nrmse_heatmap.png, contours.png, error_map.png
 ```
 
 1. **Reads both configs.** `train_config` gives the model (`model_type`, `hidden_channels`,
@@ -64,7 +64,9 @@ python evaluate.py --config config_eval.yaml
 | `eval_batch_size` | `8` | inference batch size |
 | `metric_backend` | `numpy` | `numpy` (float64) or `torch` (float32 on the GPU, faster FFTs) |
 | `odir` | `./out_eval` | output directory |
-| `save_figures` | `true` | write `dashboard.png` and `nrmse_heatmap.png` |
+| `save_figures` | `true` | write `dashboard.png`, `nrmse_heatmap.png`, `contours.png` and `error_map.png` |
+| `save_predictions` | `false` | `true` (the first 10 scored events), N (the first N) or `all`: write prediction and truth to `predictions.h5` for the plots and the viewers ([Looking at predictions](viewer.md)) |
+| `error_summary` | `true` | write `error_summary.{npz,json}`: error maps, per-event errors and the worst cells over all scored events |
 | `rollout` | off | rollout against teacher forcing, below |
 
 `evaluate.py` does not apply the training config's `start_event`; with `start_event > 0`, its
@@ -98,9 +100,14 @@ ModelEval: active_mask set — 11.5% of cells are active
 
 | file | content |
 |---|---|
-| `metrics_eval.json` | the summary (`nRMSE`, `RMSE`, `MaxError`, `bRMSE`, `cRMSE_e0`, `cRMSE_all`, `vRMSE`, `fRMSE_low`, `fRMSE_mid`, `fRMSE_high`, `MELR`, `WLR`, `active_frac`); `per_field` (`RMSE`, `MaxError`, `nRMSE` for ε, vx, vy, vη); `data_overlap` (mode, events, how many were in train and val, excluded rows, manifest); `rollout` if enabled |
+| `metrics_eval.json` | the summary (`nRMSE`, `RMSE`, `MaxError`, `bRMSE`, `cRMSE_e0`, `cRMSE_all`, `vRMSE`, `fRMSE_low`, `fRMSE_mid`, `fRMSE_high`, `MELR`, `WLR`, `active_frac`); `per_field` (`RMSE`, `MaxError`, `nRMSE` for ε, vx, vy, vz); `data_overlap` (mode, events, how many were in train and val, excluded rows, manifest); `rollout` if enabled |
 | `dashboard.png` | `ModelEval.plot_dashboard` for the energy density at the $\eta_s$ bin nearest 0 and the τ nearest 3 fm/c |
 | `nrmse_heatmap.png` | nRMSE over $(\eta_s, \tau)$, one panel per channel |
+| `contours.png` | the energy density of the first event at the $\eta_s$ bin nearest 0, three τ: the truth, its CDF contour lines and the prediction's ([Looking at predictions](viewer.md)) |
+| `error_map.png` | the largest $\lvert\Delta e\rvert$ over x, y and the events, on the $(\eta_s, \tau)$ plane: shows whether the worst cells sit at an edge |
+| `predictions.h5` | with `save_predictions`: prediction and truth in physical units, with the grid, for [Looking at predictions](viewer.md) |
+| `error_summary.{npz,json}` | \|prediction − truth\| over (η<sub>s</sub>, τ) and (x, y), per-event errors and the 20 worst cells per channel, over all scored events ([The error summary](viewer.md#the-error-summary-all-events)) |
+| `diag/field_diagnostics.{json,npz,png}` | with `field_diagnostics.enabled`: see [Field diagnostics](#field-diagnostics) |
 
 The summary averages over channels, $\eta_s$ and τ. Use `per_field` to see the velocities on
 their own: an improvement of the energy density can come with a worse fourth channel
@@ -163,6 +170,34 @@ their per-τ relative error of the volume-averaged energy density; the gap betwe
 curves is the exposure bias. Frames past freeze-out are not reported. The curves go into
 `metrics_eval.json` under `rollout`. It costs about $T^2/2$ single-slice forward passes and is
 refused for `model_type: fno`, which mixes τ non-causally.
+
+## Field diagnostics
+
+`field_diagnostics: {enabled: true}` adds checks on the physical fields that the averaged
+metrics hide ([`field_diagnostics.py`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/python/glacierfno/field_diagnostics.py)),
+written to `odir/diag/`:
+
+| quantity | how | what it shows |
+|---|---|---|
+| vz bias | $\langle v_z^{\rm pred} - v_z^{\rm true}\rangle$ per $(\eta_s, \tau)$, weighted by the true $e$ above `weight_threshold`, split into the part odd in $\eta_s$ and the even part | odd: the signature of the periodic $\eta_s$ wrap ([The vz target](../norm/index.md#the-vz-target)); even: a parity-violating bias |
+| `S0_ratio` | $\sum e^{3/4}\tau$ of prediction over truth, per τ, the whole grid | entropy without flow; a rise at fixed energy means the prediction is too smooth |
+| `S_ratio`, `E_ratio` | $\sum s\,u^\tau\tau$ and $\sum T^{\tau\tau}\tau$ ($s = e^{3/4}$, $P = e/3$), prediction over truth, per τ, inside $\lvert\eta_s\rvert$ < `eta_window` | entropy and energy through each τ slice, near mid-rapidity |
+| `S_ratio_forward` | the same beyond `eta_window` | the forward region apart |
+| power ratio | transverse power spectrum of $e$, prediction over truth, per $\lvert k\rvert$ bin, at a few τ | below 1 at high $k$ = too smooth |
+| `fo_ratio` | cells above `e_fo`, prediction over truth, per τ | size of the freeze-out region |
+| `vr_rel_mid` | radial velocity about each slice's energy centroid, weighted by the true $e$, inside $\lvert\eta_s\rvert$ < `midrap_eta`: prediction over truth − 1, averaged over the τ steps where the true $v_r$ > 0.05 | transverse expansion, hence the mean $p_T$; negative = too little flow |
+| `drift` | energy-weighted $\langle v_x\rangle$, $\langle v_y\rangle$ per $\eta_s$, prediction − truth, rms over $\eta_s$, per τ | a spurious net transverse flow (the truth averages to about 0) |
+| `vel_err_ew_vx`, `_vy`, `_vz` | $\sqrt{\sum e\,\Delta v^2 / \sum e}$ per component, per τ | the velocity error where the matter is; steadier than the per-slice nRMSE, whose denominator vanishes in the first τ steps |
+| `peak_ratio` | largest $e$ per event and τ, prediction over truth | hot spots smoothed away (below 1) |
+| `e_edge_ratio` | $\sum e$ over $\lvert\eta_s\rvert$ ≥ `edge_eta`, prediction over truth, per τ | the periodic $\eta_s$ of the Fourier layers at the window's edges |
+
+All flow quantities weight prediction and truth by the *true* $e$, so a difference is a
+velocity error and not a shift of the weights. The flow-weighted sums need $u^\tau = \gamma(\cosh\eta_s - v_z\sinh\eta_s)$. Near the $\eta_s$
+edges $v_z \approx \tanh\eta_s \approx \pm 1$ and this is a near-cancellation, so a small $v_z$
+error there changes $u^\tau$ a lot. That is why those two ratios are taken inside the window and
+the forward region is reported on its own; a predicted $|v| \ge 1$ is scaled back to 0.999. The
+JSON holds the summary numbers (first three τ steps, means), the NPZ the full arrays, the PNG
+the profiles.
 
 ## In your own code
 

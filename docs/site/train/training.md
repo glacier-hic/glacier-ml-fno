@@ -26,10 +26,14 @@ key, and the files they leave behind.
    and cuts `x` and `y`. The normalizer is saved as `model_dir/normalizer.npz`.
 7. **Builds the model** for the first batch's shape (for the default:
    `x` and `y` of shape `(1, 4, 64, 64, 32, 111)`).
-8. **Trains** with neuraloperator's `Trainer`: AdamW, a cosine learning-rate schedule with
-   `T_max = 30` epochs, `H1Loss(d=4)` as the training loss, `H1Loss` and `LpLoss(d=4, p=2)` on
+8. **Trains** with neuraloperator's `Trainer`: AdamW, a per-epoch cosine learning-rate
+   schedule (by default one decay over `n_epochs`; [Learning-rate schedule](#learning-rate-schedule)),
+   `H1Loss(d=4)` as the training loss, `H1Loss` and `LpLoss(d=4, p=2)` on
    the validation split every `eval_interval` epochs ([Losses](../norm/losses.md)). The epoch
-   with the lowest validation $L^2$ is saved as `best_model_state_dict.pt`.
+   with the lowest validation $L^2$ (or $H^1$, with `best_metric: h1`) is saved as
+   `best_model_state_dict.pt`. The validation events pick the checkpoint, so for scores
+   independent of that choice evaluate on separate files (`eval_input_files`,
+   [Evaluation and metrics](evaluation.md)).
 9. **Saves** `last_model.pt` (model, optimizer, scheduler, epoch) and a copy of the config,
    writes `metrics.json` and `training_curves.svg`, logs the peak memory, and uploads `odir`
    and `model_dir` if `output_prefix` is set.
@@ -84,6 +88,7 @@ with an empty default must be given.
 |---|---|---|
 | `normalization.name` | `none` | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](../norm/index.md)) |
 | `normalization.alpha` | `1.0` | exponent of `cosh_etau75_3d` |
+| `normalization.vz_target` | `raw` | `raw`, or `minus_tanh_eta`: train on vz − tanh(η<sub>s</sub>), the deviation from Bjorken flow ([Normalization](../norm/index.md)) |
 | `norm_chunk_size` | `64` | events per chunk when fitting a data-driven table from a non-lazy source |
 | `downsample` | off | `spatial_factor`, `tau_stride`, `reduce`: coarsen the grid before the slices ([Downsampling](../data/tools.md)) |
 | `train_ratio` | `0.8` | fraction of rows for training |
@@ -106,6 +111,9 @@ with an empty default must be given.
 | `n_epochs` | | epochs to train (1 in the shipped config) |
 | `batch_size` | | events per training batch (1) |
 | `lr`, `weight_decay` | required, `1e-4` | AdamW (`8e-3` in the shipped config) |
+| `lr_schedule` | `cosine` over `n_epochs` | `name`, `period`, `period_mult`, `eta_min` ([Learning-rate schedule](#learning-rate-schedule)) |
+| `h1_periodic` | `true` | periodic or one-sided differences of the H1 loss per axis ([The H1 loss at the edges](#the-h1-loss-at-the-edges)) |
+| `seed` | `null` | seeds Python, NumPy and torch (weight init, shuffling) and the window sampler; `null` = unseeded |
 | `eval_interval` | `2` | validate every this many epochs |
 | `test_batch_sizes` | `[10]` | one validation loader per entry (`[2]` in the shipped config) |
 | `checkpoint_freq` | `null` | write `checkpoint_<epoch>/` every this many epochs |
@@ -118,6 +126,104 @@ with an empty default must be given.
 | `odir`, `model_dir` | required, `odir` | logs and metrics; checkpoints (`./out`, `./checkpoints`) |
 | `log_directly` | `true` | also write the console log to `odir/training.log` |
 | `output_prefix` | | `osdf:///...` or `gs://...`: upload `odir` and `model_dir` after the run |
+
+## Learning-rate schedule
+
+The learning rate follows a cosine, stepped once per epoch. `lr_schedule` picks its shape:
+
+```yaml
+lr_schedule:
+  name: cosine          # cosine | cosine_restarts | cosine_fixed
+  period: null          # epochs; null = n_epochs for cosine, 30 for the other two
+  period_mult: 1        # cosine_restarts only: each cycle this many times longer
+  eta_min: 0.0          # lowest learning rate
+```
+
+| `name` | PyTorch scheduler | the learning rate |
+|---|---|---|
+| `cosine` (default) | `CosineAnnealingLR(T_max=period)`, period = `n_epochs` | falls once from `lr` to `eta_min` over the whole run |
+| `cosine_restarts` | `CosineAnnealingWarmRestarts(T_0=period, T_mult=period_mult)` | falls over `period` epochs, jumps back to `lr`, and repeats; each cycle `period_mult` times longer |
+| `cosine_fixed` | `CosineAnnealingLR(T_max=period)`, period 30 | the schedule of every run before this key: falls over 30 epochs whatever `n_epochs` is, then rises again, smoothly, back to `lr` at epoch 60 |
+
+**Which to use.**
+
+- **`cosine`** is the standard choice when the length of the run is fixed. The rate is high
+  long enough to explore and decays once to settle; every run of a comparison follows the
+  same curve, so the best-validation checkpoint means the same thing in each. It cannot tell
+  you whether more epochs would have helped, and extending a finished run means a new decay.
+- **`cosine_restarts`** suits a run whose length is still open. Every cycle ends at a low rate
+  with a usable model, so the cycle ends compare short against long training: with
+  `period: 30`, `period_mult: 2` and `n_epochs: 90` the cycles end at epochs 30 and 90. The
+  price is a jump back to the full `lr` at each restart. The loss spikes and the start of each
+  cycle partly undoes the last one, so for the same total epochs the end result is usually
+  equal to or a little worse than one long cosine, and which cycle holds the best checkpoint
+  can differ between otherwise equal runs. Save a checkpoint at each cycle end
+  (`checkpoint_freq` set to the period) to keep them.
+- **`cosine_fixed`** reproduces earlier runs. With `n_epochs` above 30 it is rarely what you
+  want: a run of 60 epochs ends at the full learning rate. The log flags that case:
+
+```text
+lr_schedule:      cosine_fixed, period 30 (rises again after epoch 30), eta_min 0  [run ends while the rate is rising: n_epochs 60]
+```
+
+With `n_epochs: 30` the default `cosine` is the same curve as `cosine_fixed`, so a 30-epoch
+run is unchanged. The first line of the training log names the schedule, and every epoch logs
+its rate (`lr=`). The MLX workflow reads the same key and follows the same curve
+([MLX training](../mlx/training.md)).
+
+## The H1 loss at the edges
+
+The training loss is neuralop's relative H1 loss: the field and its first derivatives along
+x, y, η<sub>s</sub> and τ. neuralop takes those derivatives with periodic differences, so on
+each axis the last slice is differenced against the first. Our axes are not periodic:
+
+- **η<sub>s</sub>:** the Cartesian vz goes from about −1 to +1 across the wrap, a target
+  derivative of about 2/Δη<sub>s</sub>, the largest in the field (unless `vz_target:
+  minus_tanh_eta`).
+- **τ:** every channel is zero after the hydro ends, so the wrap steps from 0 back to the
+  τ<sub>0</sub> value.
+
+The loss then rewards reproducing a jump that only the wrap creates, and the jump inflates the
+target norm the relative loss divides by. `h1_periodic` sets the differences per axis
+`[x, y, eta, tau]`: `true` periodic (the default, as before), `false` one-sided at the two
+edges.
+
+```yaml
+h1_periodic: false                        # one-sided on all four axes
+h1_periodic: {eta: false, tau: false}     # or [true, true, false, false]; unnamed axes stay true
+```
+
+x and y matter too, although the energy density is near zero at those edges: the near-vacuum
+cells there carry outward velocities of opposite sign at the two edges (vx ≈ −0.24 and +0.23 at
+late τ), so the periodic difference across the x wrap sees a jump of about 0.5. In a smoke test
+(32 training events, 30 epochs), one-sided on all four axes gave the lowest errors; see
+[Velocities in near-vacuum cells](#velocities-in-near-vacuum-cells) for the cells themselves.
+An axis shorter than three points always uses periodic differences (with `loss_positions:
+last`, τ is one slice). The training log names the setting (`h1 loss:`); the validation `h1`
+uses the same loss, so compare validation losses only between runs with the same setting.
+`resume.py` must be given the original run's value; the MLX workflow reads the same key.
+
+## Velocities in near-vacuum cells
+
+GLACIER's files carry a velocity in every cell, also where the energy density is close to zero.
+At the transverse edges these point outward and reach |v| ≈ 0.9, in cells far below freeze-out
+that are never particlized (in the Au+Au 0–10 % test production, 61 % of the cells have
+e < 0.01 GeV/fm³ at τ step 30). The evaluation leaves them out (`active_threshold`), but the
+relative L2 and H1 training losses run over every cell, so the network spends capacity on them.
+
+```yaml
+vacuum_velocity_mask: {e_min: 0.05}       # GeV/fm^3, true e
+```
+
+sets vx, vy and vz of prediction and target to zero where the true e is below `e_min` before the
+training and validation losses are taken; the energy density keeps every cell. The loss sees the
+normalized target, and every normalization here is increasing in e at each (η<sub>s</sub>, τ),
+so the threshold is e_min passed once through the run's own normalizer
+([`vacuum_mask.py`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/python/glacierfno/vacuum_mask.py)).
+Keep `e_min` below the freeze-out energy (~0.18 GeV/fm³), so the velocities at the freeze-out
+surface stay in the loss. Off by default; trajectory windowing and PyTorch only (the MLX workflow
+refuses the key); `resume.py` needs the original run's value. Validation losses with and without
+the mask are not comparable.
 
 ## The files it writes
 
@@ -169,6 +275,11 @@ What it keeps from the original run:
   without `save_best`), `optimizer.pt` and `scheduler.pt`. A missing optimizer or scheduler file
   is reported and that part restarts from the config. If the run is already at
   `total_epochs`, it says so and stops.
+- **The learning-rate schedule.** Give the resume config the original run's `lr_schedule`
+  (and `n_epochs`): the scheduler type must match, while its period and position come back from
+  the checkpoint. A `cosine` or `cosine_fixed` period that ends before `total_epochs` is
+  reported, since past it the rate rises again; to plan for a longer run, train with
+  `cosine_restarts` from the start.
 
 `checkpoint_<N>/` is written at the start of epoch N and holds the state after epochs
 0 … N−1, so a periodic resume continues at epoch N:

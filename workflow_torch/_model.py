@@ -136,10 +136,45 @@ def embedding_scales(cfg, *, tau_origin, dtau, n_tau, eta_min, deta, n_eta,
     return cfg
 
 
+PADDING_AXES = ('x', 'y', 'eta', 'tau')
+
+
+def parse_domain_padding(value):
+    """The ``domain_padding`` config key as a list ``[x, y, eta, tau]``, or None for none.
+
+    Accepts None or 0 (no padding), one number (every axis), a list or tuple of four,
+    or a dict of axis names (missing axes 0), each a fraction >= 0 of that axis's
+    length padded on BOTH sides (neuralop's DomainPadding, in hidden-channel space
+    after the lifting layer, cropped before the projection).
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise TypeError(f'domain_padding must be a number, a list or a dict; got {value!r}')
+    if isinstance(value, (int, float)):
+        pad = [float(value)] * 4
+    elif isinstance(value, dict):
+        unknown = set(value) - set(PADDING_AXES)
+        if unknown:
+            raise ValueError(f'domain_padding: unknown axes {sorted(unknown)}; '
+                             f'use {PADDING_AXES}')
+        pad = [float(value.get(a, 0.0)) for a in PADDING_AXES]
+    elif isinstance(value, (list, tuple)):
+        if len(value) != 4:
+            raise ValueError(f'domain_padding: a list needs 4 entries {PADDING_AXES}; '
+                             f'got {len(value)}')
+        pad = [float(v) for v in value]
+    else:
+        raise TypeError(f'domain_padding must be a number, a list or a dict; got {value!r}')
+    if any(p < 0 or p > 1 for p in pad):
+        raise ValueError(f'domain_padding fractions must be in [0, 1]; got {pad}')
+    return pad if any(p > 0 for p in pad) else None
+
+
 def build_model(model_type, *, n_modes, hidden_channels, device,
                 sample_x_shape=None, grid_params=None, causal_cfg=None,
                 loglo_cfg=None, model_dir=None, save_embedding=False, log=print,
-                windowing_mode='trajectory', recorded_grid=None):
+                windowing_mode='trajectory', recorded_grid=None, domain_padding=None):
     """Build the selected model and move it to ``device``.
 
     Parameters
@@ -161,6 +196,10 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
         evaluation): its tau_max/eta_max fill those the config leaves out.
     save_embedding : bool               write the embedding grid (training only).
     log          : callable             logger (defaults to print).
+    domain_padding : number | list | dict | None   fno only: the fraction of each axis
+        [x, y, eta, tau] zero-padded on both sides inside the network (after lifting,
+        cropped before projection), so the periodic wrap of the Fourier layers falls in
+        cells that are not scored; see ``parse_domain_padding``.
     windowing_mode : str                'trajectory' (default) | 'autoregressive' |
         'window' | 'pair'.  Selects the tau-grid labeling — see the module
         docstring.  Must match the collate the loaders were built with, or the
@@ -174,12 +213,18 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
     """
     causal_cfg = causal_cfg or {}
     loglo_cfg = dict(loglo_cfg or {})
+    padding = parse_domain_padding(domain_padding)
+    if padding is not None and model_type != 'fno':
+        raise ValueError(f'domain_padding is implemented for model_type fno only; '
+                         f'got {model_type!r} with domain_padding={padding}')
 
     if model_type == 'fno':
+        if padding is not None:
+            log(f'domain_padding:   {dict(zip(PADDING_AXES, padding))} (fraction per side)')
         return FNO(
             in_channels=4, out_channels=4,
             n_modes=n_modes, hidden_channels=hidden_channels,
-            projection_channel_ratio=2,
+            projection_channel_ratio=2, domain_padding=padding,
         ).to(device)
 
     if model_type == 'causal_fno4d':

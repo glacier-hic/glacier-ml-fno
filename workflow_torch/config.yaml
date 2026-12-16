@@ -69,6 +69,11 @@ overwrite_cache:   false     # fetch again even if the cached copy has the remot
 normalization:
   name: none              # none | etau75_3d | etau75_eta_3d |
                           # etau75_eta_shape_3d | cosh_etau75_3d
+  # vz_target: raw        # raw | minus_tanh_eta: train on vz - tanh(eta_s), the deviation
+                          #   from Bjorken flow. The Cartesian vz runs from -1 to +1 across
+                          #   the eta grid, a jump of 2 at the periodic eta wrap of the
+                          #   spectral layers; the difference has none. Inverted (and |vz|
+                          #   clipped to 1) wherever the normalizer is undone.
 norm_chunk_size: 64       # [data-driven] events per chunk when fitting the ref
 
 # --- downsampling (optional) -----------------------------------------------
@@ -160,6 +165,12 @@ n_modes: [32, 32, 16, 16] # [x, y, eta, tau] -- ONE key shared by every model_ty
                           # A 3-entry list gives a bit-identical causal/loglo model,
                           # but note FNO ACCEPTS three entries and silently becomes a
                           # 3D operator, so do not drop the 4th if you may switch back.
+# domain_padding (model_type fno only): pad each axis [x, y, eta, tau] on both sides by
+# this fraction INSIDE the network (zeros after the lifting layer, cropped before the
+# projection), so the periodic wrap of the Fourier layers falls in cells nobody scores
+# and the network learns its own continuation there.  A number, a list of 4, or
+# {eta: 0.125, tau: 0.0625}.  Costs memory and time in proportion to the padded grid.
+#domain_padding: {eta: 0.125, tau: 0.0625}
 #causal_fno4d:            # extra kwargs for the causal variants
 #  n_layers: 7
 #  tau_max: 12.4          # causal_fno4d_tau_eta only; 2*tau_max must exceed the tau span
@@ -196,6 +207,8 @@ n_modes: [32, 32, 16, 16] # [x, y, eta, tau] -- ONE key shared by every model_ty
 #  n_modes_spatial: [32, 32, 16]   # explicit override of the n_modes[:3] default
 
 # --- training --------------------------------------------------------------
+# seed: 1234              # seeds python, numpy, torch (init, shuffling) and the window
+                          #   sampler; absent/null = unseeded
 n_epochs: 1
 batch_size: 1
 checkpoint_freq: null     # periodic checkpoint every N epochs; null = off
@@ -213,5 +226,27 @@ loader:
 
 # --- optimizer / logging ---------------------------------------------------
 lr: 8.0e-3
+lr_schedule:              # per epoch (glacierfno/lr_schedule.py; website: Training)
+  name: cosine            # cosine          one decay from lr to eta_min over the whole run
+                          # cosine_restarts warm restarts: decay over `period`, jump back to lr;
+                          #                 cycles x period_mult longer each time
+                          # cosine_fixed    fixed period regardless of n_epochs, the schedule
+                          #                 before this option (period 30); rises again after it
+  period: null            # epochs; null = n_epochs (cosine) or 30 (the other two)
+  period_mult: 1          # cosine_restarts only, integer: 2 gives cycles of 30, 60, 120, ...
+  eta_min: 0.0            # lowest learning rate
+# h1_periodic: per axis [x, y, eta, tau], periodic (true) or one-sided (false) finite
+# differences in the H1 training loss (glacierfno/h1_periodic.py; website: Training).
+# true everywhere is neuralop's default and the old behaviour; periodic differences
+# across the eta and tau edges compare the two ends of a non-periodic axis (raw vz jumps
+# from -1 to +1, the target from 0 after freeze-out back to tau0).
+#h1_periodic: {eta: false, tau: false}
+# vacuum_velocity_mask: leave vx, vy, vz out of the training and validation losses where the
+# TRUE e is below e_min (GeV/fm^3): near-vacuum cells carry large outward velocities that
+# are never particlized.  Off by default; trajectory windowing only (glacierfno/vacuum_mask.py).
+#vacuum_velocity_mask: {e_min: 0.05}
+# best_metric: the validation loss that picks best_model_state_dict.pt, l2 (default) or
+# h1 (the training loss; with h1_periodic: false free of the wrap jumps).
+#best_metric: l2
 weight_decay: 1.0e-4
 log_directly: true

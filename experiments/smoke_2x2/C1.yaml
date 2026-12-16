@@ -1,0 +1,63 @@
+# ---------------------------------------------------------------------------
+# vz / tau-wrap smoke test, run C1 (README.md in this directory).
+# Run from workflow_torch/:  python train.py --config ../experiments/smoke_2x2/B0.yaml
+# The five configs differ only in: run name (odir/model_dir), model_type,
+# normalization.vz_target and seed.  Check with  diff B0.yaml P1.yaml
+# ---------------------------------------------------------------------------
+data_source: osdf
+remote_mode: download
+odir:      ./runs/smoke_2x2/C1/out
+model_dir: ./runs/smoke_2x2/C1/checkpoints
+
+# GLACIER AuAu 0-10% hydro test production: 8 files x 5 events, 64x64x32x112
+input_dir: osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro
+input_files:
+  - AuAu_0_10_glacierfno_test_0001.h5
+  - AuAu_0_10_glacierfno_test_0002.h5
+  - AuAu_0_10_glacierfno_test_0003.h5
+  - AuAu_0_10_glacierfno_test_0004.h5
+  - AuAu_0_10_glacierfno_test_0005.h5
+  - AuAu_0_10_glacierfno_test_0006.h5
+  - AuAu_0_10_glacierfno_test_0007.h5
+  - AuAu_0_10_glacierfno_test_0008.h5
+cache_dir: ../data/cache
+nevents_in: -1
+start_event: 0
+lazy: true
+reader: pyglacier
+duplicate_check: warn
+
+normalization:
+  name: etau75_3d
+  vz_target: minus_tanh_eta              # raw | minus_tanh_eta
+norm_chunk_size: 64
+
+train_ratio: 0.8              # file order: events 0-31 train, 32-39 validate and score
+xyslice:  [null, null]
+etaslice: [null, null]
+tauslice: [null, null]
+# windowing: absent = trajectory (one shot from tau_0)
+
+model_type: causal_fno4d_tau_eta               # fno | causal_fno4d_tau_eta
+hidden_channels: 16
+n_modes: [32, 32, 16, 16]     # tau entry unused by causal_fno4d_tau_eta
+causal_fno4d:
+  n_layers: 7
+  tau_max: 12.4               # 2*tau_max > tau span (11 fm)
+
+seed: 1234
+n_epochs: 30                  # = the hard-coded CosineAnnealingLR T_max
+batch_size: 1
+checkpoint_freq: null
+min_save_epoch: null
+save_last: false              # smoke test: keep only the best state dict
+eval_interval: 2
+test_batch_sizes: [2]
+
+loader:
+  num_workers: 1
+  prefetch_factor: 1
+
+lr: 8.0e-3
+weight_decay: 1.0e-4
+log_directly: true

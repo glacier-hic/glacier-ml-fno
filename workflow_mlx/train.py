@@ -39,8 +39,9 @@ args = parser.parse_args()
 with open(args.config) as f:
     cfg = yaml.safe_load(f)
 
-from neuralop_mlx import Trainer, LpLoss, H1Loss, AdamW
-from neuralop_mlx.training import cosine_annealing
+from neuralop_mlx import Trainer, LpLoss, AdamW
+from glacierfno.lr_schedule import parse_lr_schedule, describe_lr_schedule, make_lr_fn
+from glacierfno.h1_periodic import parse_h1_periodic, describe_h1_periodic, build_mlx_h1_loss
 from neuralop_mlx.models import FNO
 from neuralop_mlx.utils import count_model_params
 
@@ -203,10 +204,20 @@ model = FNO(in_channels=4, out_channels=4, n_modes=n_modes,
 log(f'Model memory usage: {calculate_model_memory(model, count_fn=count_model_params):.2f} MB')
 
 optimizer = AdamW(lr=lr, weight_decay=weight_decay)
-# per epoch, as workflow_torch's CosineAnnealingLR(T_max=30); mlx.optimizers.cosine_decay
-# would count batches, not epochs (neuralop_mlx.training.schedules)
-scheduler = cosine_annealing(lr, 30)
-l2loss, h1loss = LpLoss(d=4, p=2), H1Loss(d=4)
+# per epoch, the same curve as workflow_torch (glacierfno.lr_schedule, YAML lr_schedule);
+# mlx.optimizers.cosine_decay would count batches, not epochs (neuralop_mlx.training.schedules)
+lr_spec = parse_lr_schedule(cfg.get('lr_schedule'), n_epochs)
+log(f'lr_schedule:      {describe_lr_schedule(lr_spec, n_epochs)}')
+scheduler = make_lr_fn(lr_spec, lr)
+h1_periodic = parse_h1_periodic(cfg.get('h1_periodic'))     # as in workflow_torch
+if cfg.get('vacuum_velocity_mask'):
+    raise NotImplementedError('vacuum_velocity_mask is implemented in workflow_torch only')
+# the validation loss that picks best_model_state_dict.pt: l2 (default) or h1
+best_metric = str(cfg.get('best_metric', 'l2')).lower()
+if best_metric not in ('l2', 'h1'):
+    raise ValueError(f"best_metric must be 'l2' or 'h1'; got {cfg.get('best_metric')!r}")
+log(f'h1 loss:          {describe_h1_periodic(h1_periodic)}')
+l2loss, h1loss = LpLoss(d=4, p=2), build_mlx_h1_loss(h1_periodic)
 
 trainer = Trainer(model=model, n_epochs=n_epochs, device='gpu', wandb_log=False,
                   eval_interval=eval_interval, use_distributed=False, verbose=True)
@@ -218,7 +229,7 @@ if checkpoint_freq:
 reset_peak_memory(mlx=True)
 trainer.train(train_loader=train_loader, test_loaders=test_loaders,
               optimizer=optimizer, scheduler=scheduler, regularizer=False,
-              save_dir=model_dir, save_best=f'{test_resolutions[0]}_l2',
+              save_dir=model_dir, save_best=f'{test_resolutions[0]}_{best_metric}',
               min_save_epoch=min_save_epoch or 0,
               training_loss=h1loss, eval_losses={'h1': h1loss, 'l2': l2loss})
 if save_last:
