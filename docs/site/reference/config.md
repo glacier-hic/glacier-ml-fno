@@ -113,6 +113,7 @@ the target from its input. A causal model at a window of 1 (`pair`) is refused t
 | `model_type` | `fno` | `fno` | `fno`, `causal_fno4d`, `causal_fno4d_tau_eta`, `loglo_tau_eta` ([Models](../models/index.md)) |
 | `hidden_channels` | `16` | *required* | width of the FNO layers |
 | `n_modes` | `[32, 32, 16, 16]` | *required* | Fourier modes `[x, y, eta, tau]`, one key for every model type; `fno` uses all four, the causal and LOGLO models the first three |
+| `domain_padding` | *commented* | none | `fno` only: fraction of each axis `[x, y, eta, tau]` zero-padded on both sides inside the network (after lifting, cropped before projection), so the periodic wrap lands in unscored cells; a number, a list or `{eta: 0.125, tau: 0.0625}` ([Domain padding](../models/fno4d.md#domain-padding-against-the-periodic-wrap)) |
 | `causal_fno4d` | *commented* | `{}` | keyword arguments of `CausalFNO4D` / `CausalFNO4DTauEta`, below |
 | `loglo_tau_eta` | *commented* | `{}` | keyword arguments of `LogLoTauEta`, below |
 
@@ -168,6 +169,8 @@ are the constructor's, except `eta_max`:
 | `lr_schedule.period_mult` | `1` | `1` | `cosine_restarts`: each cycle this many times longer (integer) |
 | `lr_schedule.eta_min` | `0.0` | `0.0` | lowest learning rate |
 | `h1_periodic` | *commented* | `true` | H1 loss finite differences per axis `[x, y, eta, tau]`: `true` periodic, `false` one-sided at the edges; a bool, a list or `{eta: false, tau: false}` ([The H1 loss at the edges](../train/training.md#the-h1-loss-at-the-edges)) |
+| `best_metric` | *commented* | `l2` | the validation loss that picks `best_model_state_dict.pt`: `l2` or `h1` |
+| `vacuum_velocity_mask` | *commented* | off | `{e_min: 0.05}`: leave vx, vy, vz out of the training and validation losses where the true e < e_min (GeV/fm³); trajectory windowing only ([Velocities in near-vacuum cells](../train/training.md#velocities-in-near-vacuum-cells)) |
 | `seed` | *commented* | `null` | seeds Python, NumPy, torch and the window sampler; `null` = unseeded |
 | `weight_decay` | `1.0e-4` | `1e-4` | AdamW weight decay |
 | `log_directly` | `true` | `true` | write `odir/training.log` |
@@ -278,6 +281,7 @@ script uses if a key is missing.
 | `lr` | `0.001` | *required* | AdamW learning rate at epoch 0 |
 | `lr_schedule` | `cosine` | `cosine` over `n_epochs` | as in `workflow_torch`, the same curve per epoch |
 | `h1_periodic` | *commented* | `true` | as in `workflow_torch` |
+| `best_metric` |  | `l2` | as in `workflow_torch` |
 | `weight_decay` | `0.0001` | `1e-4` | AdamW weight decay |
 | `eval_interval` | `1` | `2` | validate every N epochs |
 | `checkpoint_freq`, `min_save_epoch` |  | none, none | as above |

@@ -292,7 +292,8 @@ sample_x_shape = (1,) + tuple(data_test.shape[1:-1]) + (data_test.shape[-1] - 1,
 model = build_model(
     model_type, n_modes=n_modes, hidden_channels=hidden_channels, device=device,
     sample_x_shape=sample_x_shape, grid_params=grid_params,
-    causal_cfg=causal_cfg, loglo_cfg=loglo_cfg, save_embedding=False, log=print,
+    causal_cfg=causal_cfg, loglo_cfg=loglo_cfg,
+    domain_padding=train_cfg.get('domain_padding'), save_embedding=False, log=print,
     windowing_mode=windowing_mode, recorded_grid=load_embedding_grid(model_dir))
 
 if model_type in ('causal_fno4d_tau_eta', 'loglo_tau_eta'):

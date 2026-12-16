@@ -27,6 +27,13 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
   differences in the H1 training loss; neuralop's periodic default differences the two ends of
   the η<sub>s</sub> and τ axes (`glacierfno.h1_periodic`). The default is unchanged.
 - **`seed`** in `train.py`: seeds Python, NumPy, torch and the window sampler.
+- **`best_metric`** (PyTorch and MLX): the validation loss that picks the best checkpoint,
+  `l2` (default, as before) or `h1`.
+- **`vacuum_velocity_mask`** (PyTorch, trajectory windowing): leave vx, vy, vz out of the
+  training and validation losses where the true e < `e_min` (`glacierfno.vacuum_mask`).
+- **`domain_padding`** for `model_type: fno` (`_model.py`): neuraloperator's padding inside
+  the network, per axis `[x, y, eta, tau]`, so the periodic wrap of the Fourier layers falls
+  in unscored cells.
 - **Looking at predictions:** `save_predictions` in `evaluate.py` writes `predictions.h5`
   (prediction and truth in physical units, with the grid, of the first 10 scored events;
   N or `all` for more; `glacierfno.eval_store`); `error_summary.{npz,json}`, always written,

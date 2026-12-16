@@ -165,6 +165,12 @@ n_modes: [32, 32, 16, 16] # [x, y, eta, tau] -- ONE key shared by every model_ty
                           # A 3-entry list gives a bit-identical causal/loglo model,
                           # but note FNO ACCEPTS three entries and silently becomes a
                           # 3D operator, so do not drop the 4th if you may switch back.
+# domain_padding (model_type fno only): pad each axis [x, y, eta, tau] on both sides by
+# this fraction INSIDE the network (zeros after the lifting layer, cropped before the
+# projection), so the periodic wrap of the Fourier layers falls in cells nobody scores
+# and the network learns its own continuation there.  A number, a list of 4, or
+# {eta: 0.125, tau: 0.0625}.  Costs memory and time in proportion to the padded grid.
+#domain_padding: {eta: 0.125, tau: 0.0625}
 #causal_fno4d:            # extra kwargs for the causal variants
 #  n_layers: 7
 #  tau_max: 12.4          # causal_fno4d_tau_eta only; 2*tau_max must exceed the tau span
@@ -235,5 +241,12 @@ lr_schedule:              # per epoch (glacierfno/lr_schedule.py; website: Train
 # across the eta and tau edges compare the two ends of a non-periodic axis (raw vz jumps
 # from -1 to +1, the target from 0 after freeze-out back to tau0).
 #h1_periodic: {eta: false, tau: false}
+# vacuum_velocity_mask: leave vx, vy, vz out of the training and validation losses where the
+# TRUE e is below e_min (GeV/fm^3): near-vacuum cells carry large outward velocities that
+# are never particlized.  Off by default; trajectory windowing only (glacierfno/vacuum_mask.py).
+#vacuum_velocity_mask: {e_min: 0.05}
+# best_metric: the validation loss that picks best_model_state_dict.pt, l2 (default) or
+# h1 (the training loss; with h1_periodic: false free of the wrap jumps).
+#best_metric: l2
 weight_decay: 1.0e-4
 log_directly: true

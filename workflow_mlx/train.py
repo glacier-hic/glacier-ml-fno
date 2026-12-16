@@ -210,6 +210,12 @@ lr_spec = parse_lr_schedule(cfg.get('lr_schedule'), n_epochs)
 log(f'lr_schedule:      {describe_lr_schedule(lr_spec, n_epochs)}')
 scheduler = make_lr_fn(lr_spec, lr)
 h1_periodic = parse_h1_periodic(cfg.get('h1_periodic'))     # as in workflow_torch
+if cfg.get('vacuum_velocity_mask'):
+    raise NotImplementedError('vacuum_velocity_mask is implemented in workflow_torch only')
+# the validation loss that picks best_model_state_dict.pt: l2 (default) or h1
+best_metric = str(cfg.get('best_metric', 'l2')).lower()
+if best_metric not in ('l2', 'h1'):
+    raise ValueError(f"best_metric must be 'l2' or 'h1'; got {cfg.get('best_metric')!r}")
 log(f'h1 loss:          {describe_h1_periodic(h1_periodic)}')
 l2loss, h1loss = LpLoss(d=4, p=2), build_mlx_h1_loss(h1_periodic)
 
@@ -223,7 +229,7 @@ if checkpoint_freq:
 reset_peak_memory(mlx=True)
 trainer.train(train_loader=train_loader, test_loaders=test_loaders,
               optimizer=optimizer, scheduler=scheduler, regularizer=False,
-              save_dir=model_dir, save_best=f'{test_resolutions[0]}_l2',
+              save_dir=model_dir, save_best=f'{test_resolutions[0]}_{best_metric}',
               min_save_epoch=min_save_epoch or 0,
               training_loss=h1loss, eval_losses={'h1': h1loss, 'l2': l2loss})
 if save_last:

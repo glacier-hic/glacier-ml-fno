@@ -30,7 +30,10 @@ key, and the files they leave behind.
    schedule (by default one decay over `n_epochs`; [Learning-rate schedule](#learning-rate-schedule)),
    `H1Loss(d=4)` as the training loss, `H1Loss` and `LpLoss(d=4, p=2)` on
    the validation split every `eval_interval` epochs ([Losses](../norm/losses.md)). The epoch
-   with the lowest validation $L^2$ is saved as `best_model_state_dict.pt`.
+   with the lowest validation $L^2$ (or $H^1$, with `best_metric: h1`) is saved as
+   `best_model_state_dict.pt`. The validation events pick the checkpoint, so for scores
+   independent of that choice evaluate on separate files (`eval_input_files`,
+   [Evaluation and metrics](evaluation.md)).
 9. **Saves** `last_model.pt` (model, optimizer, scheduler, epoch) and a copy of the config,
    writes `metrics.json` and `training_curves.svg`, logs the peak memory, and uploads `odir`
    and `model_dir` if `output_prefix` is set.
@@ -186,14 +189,41 @@ target norm the relative loss divides by. `h1_periodic` sets the differences per
 edges.
 
 ```yaml
+h1_periodic: false                        # one-sided on all four axes
 h1_periodic: {eta: false, tau: false}     # or [true, true, false, false]; unnamed axes stay true
 ```
 
-Along x and y the choice hardly matters, since the energy density is near zero at those edges.
+x and y matter too, although the energy density is near zero at those edges: the near-vacuum
+cells there carry outward velocities of opposite sign at the two edges (vx ≈ −0.24 and +0.23 at
+late τ), so the periodic difference across the x wrap sees a jump of about 0.5. In a smoke test
+(32 training events, 30 epochs), one-sided on all four axes gave the lowest errors; see
+[Velocities in near-vacuum cells](#velocities-in-near-vacuum-cells) for the cells themselves.
 An axis shorter than three points always uses periodic differences (with `loss_positions:
 last`, τ is one slice). The training log names the setting (`h1 loss:`); the validation `h1`
 uses the same loss, so compare validation losses only between runs with the same setting.
 `resume.py` must be given the original run's value; the MLX workflow reads the same key.
+
+## Velocities in near-vacuum cells
+
+GLACIER's files carry a velocity in every cell, also where the energy density is close to zero.
+At the transverse edges these point outward and reach |v| ≈ 0.9, in cells far below freeze-out
+that are never particlized (in the Au+Au 0–10 % test production, 61 % of the cells have
+e < 0.01 GeV/fm³ at τ step 30). The evaluation leaves them out (`active_threshold`), but the
+relative L2 and H1 training losses run over every cell, so the network spends capacity on them.
+
+```yaml
+vacuum_velocity_mask: {e_min: 0.05}       # GeV/fm^3, true e
+```
+
+sets vx, vy and vz of prediction and target to zero where the true e is below `e_min` before the
+training and validation losses are taken; the energy density keeps every cell. The loss sees the
+normalized target, and every normalization here is increasing in e at each (η<sub>s</sub>, τ),
+so the threshold is e_min passed once through the run's own normalizer
+([`vacuum_mask.py`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/python/glacierfno/vacuum_mask.py)).
+Keep `e_min` below the freeze-out energy (~0.18 GeV/fm³), so the velocities at the freeze-out
+surface stay in the loss. Off by default; trajectory windowing and PyTorch only (the MLX workflow
+refuses the key); `resume.py` needs the original run's value. Validation losses with and without
+the mask are not comparable.
 
 ## The files it writes
 
