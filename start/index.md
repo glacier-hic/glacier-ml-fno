@@ -1,20 +1,38 @@
 # Get started
 
-Three steps take you from a clone to a trained model and its evaluation: install the packages into a Python environment that has PyTorch, train with the default config on GLACIER's public test production, and score the checkpoint on the held-out events. The default config downloads its data from the OSDF by itself, with no login, so the only thing to prepare is the environment.
+There are two ways to run glacier-ml-fno. On **Linux with an NVIDIA GPU** (a workstation, a cluster, a cloud instance, the GB10) the training image has everything installed: pull it, copy the configs, train. **From a clone**, `tools/install/install.sh` installs the packages into a conda environment: the way to change the code, and the way on a Mac. Either way the default config trains on GLACIER's public test production, which it downloads from the OSDF by itself, with no login, and `evaluate.py` scores the checkpoint on the held-out events.
 
 ```mermaid
 flowchart LR
-  A["clone<br/>glacier-ml-fno"] --> B["tools/install/install.sh<br/>venv/ on a conda env"]
-  B --> C["train.py --config config.yaml<br/>(fetches the test production)"]
-  C --> D["evaluate.py --config config_eval.yaml<br/>metrics_eval.json, figures"]
+  A1["Linux + NVIDIA GPU<br/>docker pull / apptainer pull<br/>ghcr.io/glacier-hic/glacier-ml-fno"] --> I["glacier-fno-init<br/>(the configs)"]
+  I --> C1["fno-train<br/>(fetches the test production)"]
+  C1 --> D1["fno-evaluate<br/>metrics_eval.json, figures"]
+  A2["any machine: clone<br/>glacier-ml-fno"] --> B2["tools/install/install.sh<br/>venv/ on a conda env"]
+  B2 --> C2["train.py --config config.yaml"]
+  C2 --> D2["evaluate.py --config config_eval.yaml"]
 ```
 
-| You need                                                                                              | For                                                             |
-| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| a conda environment with Python and PyTorch: GLACIER's `js_fno` on Linux, an MLX environment on a Mac | the base `install.sh` builds on                                 |
-| an NVIDIA GPU with CUDA                                                                               | training at full size; without CUDA, `train.py` runs on the CPU |
-| about 1.2 GB of disk for the test production and about 7 GB for one run's checkpoints                 | the default run                                                 |
-| network access to the OSDF                                                                            | the default data source; a local directory works too            |
+| Your machine and aim                                       | Route                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Linux with an NVIDIA GPU, to train and evaluate            | the training image, `:cu126` (V100 … H100, GH200) or `:cu130` (also Blackwell and the GB10), with Docker or Apptainer: [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md)                                                                                 |
+| Linux with an NVIDIA GPU, to change the code               | a clone with `install.sh` on GLACIER's `js_fno`, or a clone mounted into the image ([Developing with the image](https://glacier-hic.github.io/glacier-ml-fno/start/container/#developing-with-the-image)): [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md) |
+| Mac (Apple Silicon), PyTorch on the CPU and MLX on the GPU | a clone with `install.sh` on an MLX conda environment: [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md)                                                                                                                                                     |
+
+| You need                                                                                                                             | For                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| the image: Docker with the NVIDIA container toolkit, or Apptainer; an NVIDIA driver R560 or later (`cu126`), R580 or later (`cu130`) | the container route                                             |
+| from a clone: a conda environment with Python and PyTorch, GLACIER's `js_fno` on Linux or an MLX environment on a Mac                | what `install.sh` builds on                                     |
+| an NVIDIA GPU with CUDA                                                                                                              | training at full size; without CUDA, `train.py` runs on the CPU |
+| about 1.2 GB of disk for the test production and about 7 GB for one run's checkpoints                                                | the default run                                                 |
+| network access to the OSDF                                                                                                           | the default data source; a local directory works too            |
+
+- **Container**
+
+  ______________________________________________________________________
+
+  Linux with an NVIDIA GPU: the training image with Docker or Apptainer, a first run step by step, SLURM, the OSDF from inside.
+
+  [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md)
 
 - **Install**
 

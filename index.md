@@ -62,11 +62,26 @@ The repository extends the 4D FNO of a minimal fork of [neuraloperator](https://
 
 ## Quick start
 
-macOS wheel: in the works
+**Linux + NVIDIA GPU: the container:**
 
-For clusters and cloud GPUs there is a training image, `ghcr.io/glacier-hic/glacier-ml-fno:cu126` and `:cu130` (amd64 and arm64): [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md). A macOS wheel, as GLACIER has one, is being prepared; until then, install from a clone with `tools/install/install.sh` into a conda environment, as below and in [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md).
+The training image has PyTorch with CUDA, `glacierfno` and the OSDF tools; nothing to install. `:cu126` for V100 … H100 and GH200, `:cu130` also for Blackwell and the GB10 (amd64 and arm64):
 
-On a Linux machine with an NVIDIA GPU, in GLACIER's `js_fno` conda environment:
+```bash
+mkdir -p ~/fno-runs/test01 && cd ~/fno-runs/test01
+docker run --rm -it --gpus all --ipc=host --user "$(id -u):$(id -g)" \
+    -v "$PWD:/work" ghcr.io/glacier-hic/glacier-ml-fno:cu130
+# inside the container, in /work:
+glacier-fno-init       # config.yaml, config_resume.yaml, config_eval.yaml
+glacier-fno-check      # build, GPU, shared memory, the OSDF
+fno-train              # 10 test events from the OSDF, one epoch on the GPU
+fno-evaluate           # metrics and figures on held-out events
+```
+
+Apptainer on a cluster, SLURM and the OSDF from inside: [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md).
+
+**From a clone (conda):**
+
+To change the code, or on a Mac. On Linux, in GLACIER's `js_fno` conda environment:
 
 ```bash
 git clone https://github.com/glacier-hic/glacier-ml-fno.git
@@ -80,7 +95,9 @@ python train.py    --config config.yaml       # 10 test events from the OSDF, on
 python evaluate.py --config config_eval.yaml  # metrics and figures on held-out events
 ```
 
-The default configuration downloads two files of the test production (10 events of 64×64×32×112) from the OSDF into `data/cache/` and trains a plain FNO for one epoch, about a minute on an NVIDIA GB10. [Get started](https://glacier-hic.github.io/glacier-ml-fno/start/index.md) covers the Mac, the options and what the outputs are.
+The Mac and the install options: [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md). A macOS wheel, as GLACIER has one, is being prepared.
+
+The default configuration downloads two files of the test production (10 events of 64×64×32×112) from the OSDF into `data/cache/` and trains a plain FNO for one epoch, about a minute on an NVIDIA GB10. [Get started](https://glacier-hic.github.io/glacier-ml-fno/start/index.md) compares the two routes and says what the outputs are.
 
 ## The repository
 

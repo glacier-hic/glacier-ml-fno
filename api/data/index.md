@@ -335,7 +335,7 @@ Build a picklable `collate_fn`.
 
 Parameters:
 
-- **`normalizer`** (`Normalizer | None`) – Applied (vectorised) to the whole stacked batch. None or a name == 'none' normalizer is a no-op.
+- **`normalizer`** (`Normalizer | None`) – Applied (vectorised) to the whole stacked batch. None, or a name == 'none' normalizer with the raw vz target, is a no-op.
 - **`time_steps`** (`int`) – Full tau length T of an event. Under the trajectory default the input is the first tau step repeated T-1 times and the target is tau steps 1..T-1; under a window it bounds the legal starts.
 - **`backend`** – "torch" -> torch tensors; otherwise float32 numpy arrays (the MLX trainer converts to mx.array).
 - **`windowing`** – {mode, window, start, loss_positions}; None is the trajectory default, which reproduces the previous behaviour exactly. See the module docstring.

@@ -86,12 +86,27 @@ etau75_eta_shape_3d — (ed^0.75 * tau) / shape_ref        (shape-only eta)
 cosh_etau75_3d      — (ed * cosh(eta)^alpha)^0.75 * tau  (analytic eta)
 ```
 
+Velocity target (YAML key normalization: {vz_target: ...})
+
+```text
+raw             — vz (feature 3) as stored: the Cartesian lab velocity (default)
+minus_tanh_eta  — vz - tanh(eta_s): the deviation from Bjorken flow.  Cartesian
+                  vz runs from -1 to +1 across the eta grid, so the periodic
+                  eta axis of the spectral layers sees a jump of 2 where the
+                  edges meet; the difference has none (truncation error about
+                  100x smaller on the AuAu test grid).  Applied after the
+                  energy normalisation, independent of ``name``; the inverse
+                  adds tanh(eta_s) back and clips |vz| <= 1.  Needs the eta
+                  grid (eta_min, deta) in grid_params.
+```
+
 YAML example
 
 ```text
 normalization:
   name: none          # default; change to one of the names above
   alpha: 1.0          # only used by cosh_etau75_3d
+  vz_target: raw      # raw | minus_tanh_eta
 ```
 
 #### `Normalizer(name: str, grid_params: dict, norm_cfg: dict)`

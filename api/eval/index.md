@@ -2,13 +2,15 @@
 
 Scoring a trained model: inference through the training data path, the metric battery of `ModelEval`, the growing-prefix rollout and its teacher-forced comparison, and the helpers the training scripts share (run log, checkpoints, the τ/η embedding grid, memory). The guides are [Evaluation and metrics](https://glacier-hic.github.io/glacier-ml-fno/train/evaluation/index.md), [Trajectory or autoregressive](https://glacier-hic.github.io/glacier-ml-fno/models/trajectory/index.md) and [Training: workflow_torch](https://glacier-hic.github.io/glacier-ml-fno/train/training/index.md).
 
-| module                      | what it holds                                                                                                                                           |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `glacierfno.eval`           | `run_inference` (the collate and normalizer of training, batched), `compute_grid_coords`, `load_torch_model`                                            |
-| `glacierfno.model_eval`     | `ModelEval`: pointwise, spectral and temporal metrics on numpy arrays, with no dependency on PyTorch or MLX (`backend="torch"` moves the FFTs to a GPU) |
-| `glacierfno.rollout`        | `rollout_from_ic`, `growing_prefix_rollout`, `teacher_forced`, `rollout_gap`; PyTorch only for now                                                      |
-| `glacierfno.training_utils` | `RunLog`, checkpoint saving and loading, `LastPositionLoss`, the embedding-grid file and its check                                                      |
-| `glacierfno.memory_utils`   | peak memory of the process and the GPU, model size                                                                                                      |
+| module                      | what it holds                                                                                                                                                                                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `glacierfno.eval`           | `run_inference` (the collate and normalizer of training, batched), `compute_grid_coords`, `load_torch_model`                                                                                                                                            |
+| `glacierfno.model_eval`     | `ModelEval`: pointwise, spectral and temporal metrics on numpy arrays, with no dependency on PyTorch or MLX (`backend="torch"` moves the FFTs to a GPU)                                                                                                 |
+| `glacierfno.rollout`        | `rollout_from_ic`, `growing_prefix_rollout`, `teacher_forced`, `rollout_gap`; PyTorch only for now                                                                                                                                                      |
+| `glacierfno.eval_store`     | `save_predictions`, `compute_error_summary`, `EvalPredictions` (a stored or in-memory evaluation, read by slices), `worst_cells`, `abs_error_map`, `event_table`                                                                                        |
+| `glacierfno.eval_plots`     | figures of one or several evaluations: `plot_planes`, `plot_contours`, `plot_eta_profile`, `plot_error_map`, `plot_diag`, `plot_vz_bias`, `summary_rows` ([Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md)) |
+| `glacierfno.training_utils` | `RunLog`, checkpoint saving and loading, `LastPositionLoss`, the embedding-grid file and its check                                                                                                                                                      |
+| `glacierfno.memory_utils`   | peak memory of the process and the GPU, model size                                                                                                                                                                                                      |
 
 ## Examples
 
@@ -368,6 +370,235 @@ Returns:
 - ``` excluded steps) and ``live_frac``, the scalars ``final_gap`` / ``mean_gap`` ``` –
 - ``` / ``final_rollout`` / ``final_teacher`` evaluated over reported steps only, ``` –
 - ``` and ``n_steps_reported``. ``` –
+
+## Viewing predictions
+
+`evaluate.py` with `save_predictions: true` writes `predictions.h5`; these read it, or arrays in memory, and draw it. The guide, with the viewer notebook, is [Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md).
+
+```python
+from glacierfno.eval_store import EvalPredictions
+from glacierfno import eval_plots
+
+with EvalPredictions.open("runs/A/eval") as a:
+    fig = eval_plots.plot_contours(a, event=0, channel="ε", plane=("x", "y"),
+                                   at={"eta": 0.0}, sweep=("tau", [0.6, 3.0, 6.0]))
+    fig.savefig("contours.pdf")
+```
+
+### `glacierfno.eval_store`
+
+Store an evaluation's predictions on disk and read them back for viewing.
+
+`evaluate.py` writes two things for the plots and the viewers (`notebooks/`):
+
+- `<odir>/predictions.h5` with `save_predictions`: the predicted and the true fields of the first scored events (10 by default), in physical units, with their grid;
+- `<odir>/error_summary.{npz,json}`, always: small reductions of |pred - true| over *all* scored events, so a large test set can be searched for its worst events and cells without storing their fields.
+
+Plots and viewers then need no model, no GPU and no data files: they read these files, the `metrics_eval.json` and the `diag/` beside them.
+
+`predictions.h5` (`FORMAT_VERSION` 1)::
+
+```text
+pred, true     (N, C, nx, ny, neta, T) float32, LZF-compressed, one chunk per event,
+               channel and 4 tau steps, so a plane reads only the chunks it crosses
+x, y, eta, tau the cell centres (fm, fm, -, fm/c); tau are the predicted steps
+event_index    (N,) the row of each event in the evaluated source (lo..hi of the split)
+attrs          format_version, channel_names (JSON), meta (JSON: model_dir, checkpoint,
+               train_config, ...), train_config_yaml
+```
+
+`error_summary.npz`: `x, y, eta, tau`, `event_index` (all scored events), and per channel `max_eta_tau`, `mean_eta_tau` `(C, neta, T)` and `max_xy`, `mean_xy` `(C, nx, ny)` (|pred - true| reduced over the other axes and the events), `event_max`, `event_rms` and `true_max` `(N, C)`. `error_summary.json`: the channel names, the number of events, and the `k` worst cells per channel.
+
+`EvalPredictions` reads these lazily (`h5py` datasets, sliced on demand), or wraps arrays already in memory (`from_arrays`), so the plots in `glacierfno.eval_plots` work on both. An evaluation without `predictions.h5` opens from its summary alone: error maps, worst cells, event table and diagnostics then work, slices and contours do not.
+
+#### `EvalPredictions(pred, true, x, y, eta, tau, *, channel_names=None, event_index=None, meta=None, label=None, diag=None, metrics=None, errors=None, train_config_yaml=None, _file=None)`
+
+Predicted and true fields of one evaluation, from a file or from arrays.
+
+`pred` and `true` are `(N, C, nx, ny, neta, T)`: `h5py` datasets when opened from a file (read on slicing), numpy arrays otherwise, or `None` for an evaluation opened from its error summary alone (`has_fields` False). Use `plane` and `field` to read parts; `errors`, `diag` and `metrics` hold the evaluation's other outputs if found.
+
+##### `has_fields`
+
+True if prediction and truth fields are stored (`save_predictions`).
+
+##### `n_events`
+
+Events with stored fields (0 without `predictions.h5`).
+
+##### `n_scored`
+
+Events the evaluation scored: from the error summary, else the stored ones.
+
+##### `from_arrays(pred, true, coords, **kw)`
+
+Wrap in-memory arrays; `coords` as `compute_grid_coords` returns them.
+
+##### `open(path, label=None)`
+
+Open an evaluation directory (`odir` of `evaluate.py`) or its `predictions.h5`.
+
+Loads `predictions.h5` if there, the error summary, `metrics_eval.json` and `diag/field_diagnostics.*` when present. Without `predictions.h5` the evaluation opens from its error summary alone. `label` defaults to the run's directory name.
+
+##### `channel(ch)`
+
+Channel index from an index or a name (`'e'` is accepted for `'ε'`).
+
+##### `nearest(axis, value)`
+
+Index of the cell centre on `axis` nearest to `value`.
+
+##### `plane(which, event, channel, plane=('x', 'y'), at=None)`
+
+A 2D slice `(n_a, n_b)` of `'pred'`, `'true'` or `'diff'` (pred - true).
+
+`plane` names the two free axes, in display order (horizontal, vertical); `at` gives the other two in physical units (nearest cell); missing ones default to 0 for x, y and eta and to the first predicted step for tau.
+
+##### `fixed_values(plane, at=None)`
+
+The physical values the two fixed axes of `plane` are actually taken at.
+
+##### `default_cut(axis)`
+
+Where `axis` is cut when `at` leaves it out: the cell nearest 0 for x, y and eta, the first predicted step for tau.
+
+##### `field(which, event, channel)`
+
+The whole `(nx, ny, neta, T)` field of one event and channel.
+
+#### `save_predictions(path, pred, true, coords, *, event_index=None, channel_names=None, meta=None, train_config_yaml=None, n_events=None)`
+
+Write predicted and true fields to `path` (an `.h5` file).
+
+Parameters:
+
+- **`pred`** (`array(N, C, nx, ny, neta, T)`) – Physical units, as run_inference returns them (initial condition dropped).
+- **`true`** (`array(N, C, nx, ny, neta, T)`) – Physical units, as run_inference returns them (initial condition dropped).
+- **`coords`** (`dict`) – x_coords, y_coords, eta_coords, tau_out_coords, as glacierfno.eval.compute_grid_coords returns them.
+- **`event_index`** (`array(N)`, default: `None` ) – Row of each event in the evaluated source; default 0..N-1.
+- **`n_events`** (`int`, default: `None` ) – Keep only the first n_events events.
+- **`meta`** (`dict`, default: `None` ) – Anything JSON-serialisable describing the run (model_dir, checkpoint, ...).
+
+#### `save_predictions_count(value, n_scored)`
+
+How many events `save_predictions: value` stores out of `n_scored`.
+
+`false`/`null` -> 0; `true` -> the first `DEFAULT_SAVE_EVENTS` (10); `'all'` -> all; a number N -> the first N. Anything else raises `ValueError`.
+
+#### `compute_error_summary(pred, true, coords, *, channel_names=None, event_index=None, k=20)`
+
+Reductions of |pred - true| over all events: maps, per-event numbers, worst cells.
+
+`pred` and `true` are `(N, C, nx, ny, neta, T)`, numpy arrays or anything that returns one event by `pred[e]` (an `h5py` dataset); one event is read at a time. `coords` as `compute_grid_coords` returns them. Returns `(arrays, info)`, what `save_error_summary` writes.
+
+#### `save_error_summary(odir, arrays, info)`
+
+Write `error_summary.npz` and `error_summary.json` into `odir`.
+
+#### `load_error_summary(odir)`
+
+The summary in `odir` as one dict (arrays and info), or None.
+
+#### `worst_cells(ep, channel=0, k=10, events=None, source='auto')`
+
+The `k` cells with the largest |pred - true|, over the events given (default all).
+
+Returns a list of dicts, largest first: event (position among the scored events), event_index (its source row), the cell indices (ix, iy, ieta, itau), their coordinates, pred, true and the error, and the distance in cells to the nearest edge of each axis (`edge_x` ... `edge_tau`; 0 = on the edge). From the error summary (all scored events) when present and `k` is within what it kept, else from the stored fields.
+
+#### `abs_error_map(ep, channel, keep=('eta', 'tau'), stat='max', events=None, source='auto', return_n=False)`
+
+|pred - true| reduced over the events and the axes not in `keep`.
+
+`stat` is `'max'` or `'mean'`. Returns an array over `keep` (array axis order). `source='auto'` takes the error summary (all scored events) for keep = (eta, tau) or (x, y) when present and `events` is None, else the stored fields (one event read at a time). With `return_n`, also the number of events it covers.
+
+#### `event_table(ep, channel=0)`
+
+One row per scored event, largest error first: max and rms |pred - true| of the channel, the largest |true| value, and whether its fields are stored (viewable).
+
+#### `same_events(sets)`
+
+True if all sets hold the same events on the same grid (so one truth serves all).
+
+### `glacierfno.eval_plots`
+
+Plots of an evaluation: slices, contours, error maps and the field diagnostics.
+
+Every function takes one `EvalPredictions` or a list of them (`glacierfno.eval_store`) and returns a matplotlib `Figure`; nothing is shown or saved. With several sets (runs evaluated on the same events) the truth is drawn once and each run gets its prediction and its difference to the truth, on shared colour scales, so the runs compare directly.
+
+Coordinates are physical: x and y in fm, η_s, τ in fm/c; a slice is taken at the cell nearest the value asked for, and the titles give the value actually used.
+
+```text
+from glacierfno.eval_store import EvalPredictions
+from glacierfno import eval_plots as ep
+a = EvalPredictions.open("runs/smoke_2x2/P1/eval_view")
+b = EvalPredictions.open("runs/smoke_2x2/P1h/eval_view")
+ep.plot_planes([a, b], event=0, channel="ε", plane=("x", "eta"), at={"y": 0})
+ep.plot_contours([a, b], event=0, sweep=("tau", [1.0, 3.0, 6.0]))
+ep.plot_error_map([a, b], channel="ε", keep=("eta", "tau"))
+```
+
+This replaces the plotting of FNO4d's `contour_v_plot` (kept, unused) for the current grids: the axes come from the stored grid, and the channels are named.
+
+#### `plot_planes(sets, event=0, channel=0, plane=('x', 'y'), at=None, sweep=None, show_diff=True, cmap='viridis', figsize_per=(3.4, 3.0))`
+
+Truth, then each run's prediction (and difference) on a plane, for a few slices.
+
+Rows: the truth, then per run its prediction and, with `show_diff`, prediction minus truth. Columns: the values of `sweep = (axis, [values])` (default: three τ, or three η if τ is on the plane). `at` fixes the remaining axis in physical units. Truth and predictions share a colour scale per column; the differences share a symmetric one per column.
+
+#### `plot_contours(sets, event=0, channel=0, plane=('x', 'y'), at=None, sweep=None, fracs=(0.1, 0.3, 0.6, 0.9), levels=None, cmap='viridis', figsize_per=(4.2, 3.8))`
+
+The truth as an image with its contours (solid) and each run's (dashed).
+
+Contour levels: for the energy density the CDF levels of `fracs` (the hottest cells that hold that fraction of the total, `cdf_level`) of the truth in each panel; for a velocity, or with `levels` given, those values. The same levels are drawn for truth and predictions, so a shifted or swollen dashed line is the model's error.
+
+#### `plot_eta_profile(sets, channel=0, taus=None, events=None, ratio=True, figsize_per=(4.2, 3.6))`
+
+Transverse averages against η_s at a few τ: the truth (black) and each run.
+
+`channel`: one channel (index or name), `'vr'` or `'vT'`, a list of them, or `'all'` (ε, vx, vy, vz, v_r; one pair of rows each). ε is the plain mean over x and y; velocities are energy-weighted (`eta_profiles`). One column per τ (default: the first step, ~2 and ~5 fm/c later), averaged over the stored events (`events`: one event or a list). Under each profile, with `ratio`, prediction / truth for ε and prediction − truth for a velocity.
+
+#### `eta_profiles(ep, quantities=PROFILE_QUANTITIES, tau=None, events=None)`
+
+Transverse averages against eta_s at one tau: `{q: (truth, prediction)}` and eta.
+
+Quantities: `'ε'` (or `'e'`) the plain mean over x and y; `'vx'`, `'vy'`, `'vz'` the energy-weighted means sum(e v) / sum(e); `'vr'` the energy-weighted radial velocity about the slice's energy centroid; `'vT'` the energy-weighted |v_T|. The weights are the TRUE e for both truth and prediction, so a difference is a velocity error, not a shift of the weights. Averaged over the stored events (`events`: one event or a list); a slice without energy gives NaN.
+
+#### `eta_profile(ep, channel=0, tau=None, events=None)`
+
+One quantity of `eta_profiles`: `(eta, truth, prediction)`. `channel` is a channel (index or name) or `'vr'` / `'vT'`.
+
+#### `plot_error_map(sets, channel=0, keep=('eta', 'tau'), stat='max', events=None, log=False, source='auto', figsize_per=(4.4, 3.4))`
+
+|prediction − truth| over two axes, reduced over the rest and the events.
+
+`stat='max'` finds where the worst cells sit (an edge of the η or τ window shows as a band along that edge); `'mean'` the typical error. One panel per run, one scale. For keep = (η, τ) or (x, y) the error summary covers all scored events; other planes, or `events` given, read the stored fields (`source`: `'auto'`, `'summary'`, `'fields'`; see `eval_store.abs_error_map`).
+
+#### `plot_diag(sets, panels=DIAG_PANELS, vz=True, figsize_per=(3.8, 3.0))`
+
+The field-diagnostics curves against τ, one line per run (prediction / truth).
+
+Needs `diag/field_diagnostics.npz` next to each evaluation (`field_diagnostics: enabled`). With `vz`, two more panels: the rms over η of the odd and the even part of the vz bias, per τ.
+
+#### `plot_vz_bias(sets, part='odd', figsize_per=(4.4, 3.4))`
+
+The vz bias (`part` = 'odd', 'even' or 'all') over (η, τ), one panel per run.
+
+#### `summary_rows(sets, keys=SUMMARY_KEYS)`
+
+One row per metric, one column per run: per-field nRMSE and MaxError from `metrics_eval.json` and the diagnostics summary. For a table widget or pandas.
+
+#### `cdf_level(field, frac)`
+
+The value above which the cells hold `frac` of the field's total.
+
+For a non-negative field such as the energy density: the contour at `cdf_level(e, 0.3)` encloses the hottest cells that together carry 30 % of the energy (the CDF levels of FNO4d's contour plots).
+
+#### `sweep_values(ep, axis)`
+
+Three cell centres of `axis` for the columns of a figure: for tau the first predicted step and ~2 and ~5 fm/c later; for eta 0 and half and 90 % of the edge; for x or y 0 and a quarter and half of the edge.
+
+#### `default_sweep(ep, plane)`
+
+`(axis, values)` for the columns: the first of tau, eta, y, x not on the plane.
 
 ## Training helpers
 

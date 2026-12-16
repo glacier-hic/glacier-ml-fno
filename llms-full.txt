@@ -87,11 +87,26 @@ The repository extends the 4D FNO of a minimal fork of [neuraloperator](https://
 
 ## Quick start
 
-macOS wheel: in the works
+**Linux + NVIDIA GPU: the container:**
 
-For clusters and cloud GPUs there is a training image, `ghcr.io/glacier-hic/glacier-ml-fno:cu126` and `:cu130` (amd64 and arm64): [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md). A macOS wheel, as GLACIER has one, is being prepared; until then, install from a clone with `tools/install/install.sh` into a conda environment, as below and in [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md).
+The training image has PyTorch with CUDA, `glacierfno` and the OSDF tools; nothing to install. `:cu126` for V100 … H100 and GH200, `:cu130` also for Blackwell and the GB10 (amd64 and arm64):
 
-On a Linux machine with an NVIDIA GPU, in GLACIER's `js_fno` conda environment:
+```bash
+mkdir -p ~/fno-runs/test01 && cd ~/fno-runs/test01
+docker run --rm -it --gpus all --ipc=host --user "$(id -u):$(id -g)" \
+    -v "$PWD:/work" ghcr.io/glacier-hic/glacier-ml-fno:cu130
+# inside the container, in /work:
+glacier-fno-init       # config.yaml, config_resume.yaml, config_eval.yaml
+glacier-fno-check      # build, GPU, shared memory, the OSDF
+fno-train              # 10 test events from the OSDF, one epoch on the GPU
+fno-evaluate           # metrics and figures on held-out events
+```
+
+Apptainer on a cluster, SLURM and the OSDF from inside: [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md).
+
+**From a clone (conda):**
+
+To change the code, or on a Mac. On Linux, in GLACIER's `js_fno` conda environment:
 
 ```bash
 git clone https://github.com/glacier-hic/glacier-ml-fno.git
@@ -105,7 +120,9 @@ python train.py    --config config.yaml       # 10 test events from the OSDF, on
 python evaluate.py --config config_eval.yaml  # metrics and figures on held-out events
 ```
 
-The default configuration downloads two files of the test production (10 events of 64×64×32×112) from the OSDF into `data/cache/` and trains a plain FNO for one epoch, about a minute on an NVIDIA GB10. [Get started](https://glacier-hic.github.io/glacier-ml-fno/start/index.md) covers the Mac, the options and what the outputs are.
+The Mac and the install options: [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md). A macOS wheel, as GLACIER has one, is being prepared.
+
+The default configuration downloads two files of the test production (10 events of 64×64×32×112) from the OSDF into `data/cache/` and trains a plain FNO for one epoch, about a minute on an NVIDIA GB10. [Get started](https://glacier-hic.github.io/glacier-ml-fno/start/index.md) compares the two routes and says what the outputs are.
 
 ## The repository
 
@@ -122,21 +139,39 @@ glacier-ml-fno is the former FNO4d; its last state is the tag `fno4d-final` ([hi
 
 # Get started
 
-Three steps take you from a clone to a trained model and its evaluation: install the packages into a Python environment that has PyTorch, train with the default config on GLACIER's public test production, and score the checkpoint on the held-out events. The default config downloads its data from the OSDF by itself, with no login, so the only thing to prepare is the environment.
+There are two ways to run glacier-ml-fno. On **Linux with an NVIDIA GPU** (a workstation, a cluster, a cloud instance, the GB10) the training image has everything installed: pull it, copy the configs, train. **From a clone**, `tools/install/install.sh` installs the packages into a conda environment: the way to change the code, and the way on a Mac. Either way the default config trains on GLACIER's public test production, which it downloads from the OSDF by itself, with no login, and `evaluate.py` scores the checkpoint on the held-out events.
 
 ```mermaid
 flowchart LR
-  A["clone<br/>glacier-ml-fno"] --> B["tools/install/install.sh<br/>venv/ on a conda env"]
-  B --> C["train.py --config config.yaml<br/>(fetches the test production)"]
-  C --> D["evaluate.py --config config_eval.yaml<br/>metrics_eval.json, figures"]
+  A1["Linux + NVIDIA GPU<br/>docker pull / apptainer pull<br/>ghcr.io/glacier-hic/glacier-ml-fno"] --> I["glacier-fno-init<br/>(the configs)"]
+  I --> C1["fno-train<br/>(fetches the test production)"]
+  C1 --> D1["fno-evaluate<br/>metrics_eval.json, figures"]
+  A2["any machine: clone<br/>glacier-ml-fno"] --> B2["tools/install/install.sh<br/>venv/ on a conda env"]
+  B2 --> C2["train.py --config config.yaml"]
+  C2 --> D2["evaluate.py --config config_eval.yaml"]
 ```
 
-| You need                                                                                              | For                                                             |
-| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| a conda environment with Python and PyTorch: GLACIER's `js_fno` on Linux, an MLX environment on a Mac | the base `install.sh` builds on                                 |
-| an NVIDIA GPU with CUDA                                                                               | training at full size; without CUDA, `train.py` runs on the CPU |
-| about 1.2 GB of disk for the test production and about 7 GB for one run's checkpoints                 | the default run                                                 |
-| network access to the OSDF                                                                            | the default data source; a local directory works too            |
+| Your machine and aim                                       | Route                                                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Linux with an NVIDIA GPU, to train and evaluate            | the training image, `:cu126` (V100 … H100, GH200) or `:cu130` (also Blackwell and the GB10), with Docker or Apptainer: [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md)                                                                                 |
+| Linux with an NVIDIA GPU, to change the code               | a clone with `install.sh` on GLACIER's `js_fno`, or a clone mounted into the image ([Developing with the image](https://glacier-hic.github.io/glacier-ml-fno/start/container/#developing-with-the-image)): [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md) |
+| Mac (Apple Silicon), PyTorch on the CPU and MLX on the GPU | a clone with `install.sh` on an MLX conda environment: [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md)                                                                                                                                                     |
+
+| You need                                                                                                                             | For                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| the image: Docker with the NVIDIA container toolkit, or Apptainer; an NVIDIA driver R560 or later (`cu126`), R580 or later (`cu130`) | the container route                                             |
+| from a clone: a conda environment with Python and PyTorch, GLACIER's `js_fno` on Linux or an MLX environment on a Mac                | what `install.sh` builds on                                     |
+| an NVIDIA GPU with CUDA                                                                                                              | training at full size; without CUDA, `train.py` runs on the CPU |
+| about 1.2 GB of disk for the test production and about 7 GB for one run's checkpoints                                                | the default run                                                 |
+| network access to the OSDF                                                                                                           | the default data source; a local directory works too            |
+
+- **Container**
+
+  ______________________________________________________________________
+
+  Linux with an NVIDIA GPU: the training image with Docker or Apptainer, a first run step by step, SLURM, the OSDF from inside.
+
+  [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md)
 
 - **Install**
 
@@ -164,11 +199,21 @@ flowchart LR
 
 # Install
 
+Linux with an NVIDIA GPU: the training image needs no install
+
+To train and evaluate on Linux with an NVIDIA GPU (a workstation, a cluster, a cloud instance, the GB10), pull `ghcr.io/glacier-hic/glacier-ml-fno:cu126` or `:cu130`; PyTorch with CUDA, `glacierfno`, the neuraloperator fork and the OSDF tools are in it: [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md). Install from a clone, as on this page, to change the code, to work next to a GLACIER checkout in `js_fno`, or on a Mac.
+
+```bash
+docker run --rm -it --gpus all --ipc=host --user "$(id -u):$(id -g)" \
+    -v "$PWD:/work" ghcr.io/glacier-hic/glacier-ml-fno:cu130    # :cu126 before Blackwell
+glacier-fno-init && glacier-fno-check && fno-train                # inside
+```
+
 glacier-ml-fno installs on top of a conda environment that already has Python and, on Linux, PyTorch for the GPU. `tools/install/install.sh` makes a virtual environment `venv/` on the active conda environment's Python with `--system-site-packages`, so it sees everything the conda environment has, and adds only what is missing: PyTorch if it is not there, `pyglacier` if it lacks `pyglacier.evolution_layout`, and the repository's own packages, editable. On the GB10 and other Linux machines with an NVIDIA GPU, build on GLACIER's `js_fno` environment; on a Mac, on an environment with MLX.
 
 macOS wheel: in the works
 
-For clusters and cloud GPUs (Lambda, ...) the training image needs no install: [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md). A macOS wheel, as GLACIER has one, is being prepared; until then, install from a clone with `tools/install/install.sh` into a conda environment, as described here.
+A macOS wheel, as GLACIER has one, is being prepared; until then, install from a clone with `tools/install/install.sh` into a conda environment, as described here.
 
 ## 1. Install
 
@@ -270,14 +315,14 @@ On the GB10: 451 passed, 45 skipped (the MLX tests, without mlx), 1 expected fai
 
 ## Other install scripts
 
-| Script                                                                                              | What it does                                                                                                                                                            |
-| --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tools/install/install_full.sh --venv` or `--conda`, with `[--name NAME] [--torch VERSION] [--gcs]` | a fully isolated environment, a venv (default name `venv_fno4d`) or a new conda environment (default `fno4d`), with nothing inherited; `--torch` pins the torch version |
-| `tools/install/check_install.sh [--gcs] [--conda]`                                                  | dry run of `install.sh`: probes every step, installs nothing                                                                                                            |
-| `tools/install/check_install_full.sh` (the flags of `install_full.sh`)                              | dry run of `install_full.sh`; the exit code is the number of failures                                                                                                   |
-| `tools/install_kernel.sh`                                                                           | registers the active environment as a Jupyter kernel (`KERNEL_NAME=...` to name it)                                                                                     |
-| `tools/install_marimo.sh`                                                                           | installs marimo into the active environment, for the interactive notebooks; not part of the base install                                                                |
-| `tools/setup_nbstripout.sh`                                                                         | the nbstripout git filter on its own                                                                                                                                    |
+| Script                                                                                              | What it does                                                                                                                                                                                                                                                 |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tools/install/install_full.sh --venv` or `--conda`, with `[--name NAME] [--torch VERSION] [--gcs]` | a fully isolated environment, a venv (default name `venv_fno4d`) or a new conda environment (default `fno4d`), with nothing inherited; `--torch` pins the torch version                                                                                      |
+| `tools/install/check_install.sh [--gcs] [--conda]`                                                  | dry run of `install.sh`: probes every step, installs nothing                                                                                                                                                                                                 |
+| `tools/install/check_install_full.sh` (the flags of `install_full.sh`)                              | dry run of `install_full.sh`; the exit code is the number of failures                                                                                                                                                                                        |
+| `tools/install_kernel.sh`                                                                           | registers the active environment as a Jupyter kernel (`KERNEL_NAME=...` to name it)                                                                                                                                                                          |
+| `tools/install_marimo.sh`                                                                           | installs marimo into the active environment, for the viewer `notebooks/eval_viewer.py` ([Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md)); not part of the base install (also `pip install -e "python[viewer]"`) |
+| `tools/setup_nbstripout.sh`                                                                         | the nbstripout git filter on its own                                                                                                                                                                                                                         |
 
 ## This site
 
@@ -1180,6 +1225,18 @@ Keep four entries
 
 `FNO` infers its dimension from `len(n_modes)`. Given three entries it silently becomes a 3D operator over the last three axes. The other model types use only the first three entries, so the shared config key keeps all four ([`config.yaml`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/workflow_torch/config.yaml)).
 
+## Domain padding against the periodic wrap
+
+The Fourier layers treat every axis as periodic: the last ηs cell is the neighbour of the first, and the last τ step of the neighbour of the first. GLACIER's fields do not wrap: e at the two ηs edges differs, vz goes from −1 to +1, and after freeze-out the fields are zero while the first step is the hottest. The model then spends capacity on a jump that is not there, and the error lands at the edges.
+
+`domain_padding` (neuraloperator's `DomainPadding`) pads each axis on both sides by a fraction of its length *inside* the network: zeros in the hidden channels after the lifting layer, cropped again before the projection. The Fourier layers run on the larger box, the network fills the padded cells with whatever continuation suits it, and the wrap happens in cells that are never scored:
+
+```yaml
+domain_padding: {eta: 0.125, tau: 0.0625}   # 32 -> 40 eta cells, 111 -> 125 tau steps
+```
+
+It is a number (every axis), a list `[x, y, eta, tau]` or a dict; x and y need none, since the transverse edges are vacuum. The padding has no weights, so the checkpoint is the same; `evaluate.py` and `resume.py` take the key from the training config. Memory and time grow with the padded grid (the example above: about +40 % of the activations). Only `model_type: fno`; the causal and LOGLO models refuse it.
+
 ## What it costs in memory
 
 The spectral weights dominate. `workflow_torch/_model.py` builds the plain FNO with dense weights (no factorization), so every layer holds a complex tensor of shape `$(C, C, n_x, n_y, n_\eta, n_\tau/2+1)$`. With the default `hidden_channels: 16`:
@@ -1850,6 +1907,25 @@ What remains of the τ and `$\eta_s$` dependence after each, on the same 8 test 
 
 The two data-driven names reach exactly 1 because the table was fitted on these same events; on other events they are close to 1, not equal. The τ range left by `etau75_3d` comes from the last few fm/c: `$e^{3/4}\tau$` falls from 4.8 at 8.5 fm/c to 0.48 at 11.5 fm/c (table above).
 
+## The vz target
+
+`normalization: vz_target:` sets what the model learns for the velocity channel 3, after whichever energy normalization `name` selects:
+
+| `vz_target`      | channel 3 becomes                                      |
+| ---------------- | ------------------------------------------------------ |
+| `raw` (default)  | `$v_z$`, the Cartesian lab-frame velocity              |
+| `minus_tanh_eta` | `$v_z - \tanh\eta_s$`, the deviation from Bjorken flow |
+
+The files carry the Cartesian `$v_z$` (MUSIC boosts its Milne `$u^\eta$` to the lab frame). With Bjorken-like flow `$v_z \approx \tanh\eta_s$`, which runs from about −1 to +1 across the `$\eta_s$` grid. The spectral layers treat `$\eta_s$` as periodic, so they see a jump of about 2 where the two edges meet; the modes they keep cannot represent it, and the error rings across the whole `$\eta_s$` range, odd in `$\eta_s$`. The difference `$v_z - \tanh\eta_s$` is small and has no jump: keeping half of the `$\eta_s$` modes of the 64 × 64 × 32 test grid leaves an rms error of 0.068 for `$v_z$` and 0.0006 for the difference (cells with `$e > 0.1$` GeV/fm³). Since `$\tanh$` is odd, the difference changes sign under `$\eta_s \to -\eta_s$` like `$v_z$` does, so `$\eta$`-mirror augmentation stays valid.
+
+The inverse adds `$\tanh\eta_s$` back and caps `$|v_z|$` at 1. The setting is saved in `normalizer.npz`, so evaluation, rollout and resume apply it; a file written before the key existed loads as `raw`. It needs the `$\eta_s$` grid (`eta_min`, `deta`), which every run has.
+
+```yaml
+normalization:
+  name: etau75_3d
+  vz_target: minus_tanh_eta   # raw | minus_tanh_eta
+```
+
 ## How a run uses it
 
 ```mermaid
@@ -2224,7 +2300,7 @@ Normalization, which every one of these steps depends on, has its own section: [
 1. **Fingerprints every train and validation event** and writes `model_dir/data_manifest.json`.
 1. **Builds the normalizer and the loaders** with `build_dataloaders`: a data-driven normalizer is fitted on the training rows; a batched collate normalizes each batch in place and cuts `x` and `y`. The normalizer is saved as `model_dir/normalizer.npz`.
 1. **Builds the model** for the first batch's shape (for the default: `x` and `y` of shape `(1, 4, 64, 64, 32, 111)`).
-1. **Trains** with neuraloperator's `Trainer`: AdamW, a cosine learning-rate schedule with `T_max = 30` epochs, `H1Loss(d=4)` as the training loss, `H1Loss` and `LpLoss(d=4, p=2)` on the validation split every `eval_interval` epochs ([Losses](https://glacier-hic.github.io/glacier-ml-fno/norm/losses/index.md)). The epoch with the lowest validation `$L^2$` is saved as `best_model_state_dict.pt`.
+1. **Trains** with neuraloperator's `Trainer`: AdamW, a per-epoch cosine learning-rate schedule (by default one decay over `n_epochs`; [Learning-rate schedule](#learning-rate-schedule)), `H1Loss(d=4)` as the training loss, `H1Loss` and `LpLoss(d=4, p=2)` on the validation split every `eval_interval` epochs ([Losses](https://glacier-hic.github.io/glacier-ml-fno/norm/losses/index.md)). The epoch with the lowest validation `$L^2$` (or `$H^1$`, with `best_metric: h1`) is saved as `best_model_state_dict.pt`. The validation events pick the checkpoint, so for scores independent of that choice evaluate on separate files (`eval_input_files`, [Evaluation and metrics](https://glacier-hic.github.io/glacier-ml-fno/train/evaluation/index.md)).
 1. **Saves** `last_model.pt` (model, optimizer, scheduler, epoch) and a copy of the config, writes `metrics.json` and `training_curves.svg`, logs the peak memory, and uploads `odir` and `model_dir` if `output_prefix` is set.
 
 The first lines of a run's log show what was built; from the default configuration on the GB10:
@@ -2269,15 +2345,16 @@ total time: 50.2s
 
 ### Normalization, grid and windowing
 
-| key                               | default        | meaning                                                                                                                                                         |
-| --------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `normalization.name`              | `none`         | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md))     |
-| `normalization.alpha`             | `1.0`          | exponent of `cosh_etau75_3d`                                                                                                                                    |
-| `norm_chunk_size`                 | `64`           | events per chunk when fitting a data-driven table from a non-lazy source                                                                                        |
-| `downsample`                      | off            | `spatial_factor`, `tau_stride`, `reduce`: coarsen the grid before the slices ([Downsampling](https://glacier-hic.github.io/glacier-ml-fno/data/tools/index.md)) |
-| `train_ratio`                     | `0.8`          | fraction of rows for training                                                                                                                                   |
-| `xyslice`, `etaslice`, `tauslice` | `[null, null]` | Python slices `[start, stop]` of the grid; `[null, -1]` drops the last bin                                                                                      |
-| `windowing`                       | `trajectory`   | how `x`/`y` are cut from an event ([Windowing](https://glacier-hic.github.io/glacier-ml-fno/train/windowing/index.md))                                          |
+| key                               | default        | meaning                                                                                                                                                           |
+| --------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `normalization.name`              | `none`         | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md))       |
+| `normalization.alpha`             | `1.0`          | exponent of `cosh_etau75_3d`                                                                                                                                      |
+| `normalization.vz_target`         | `raw`          | `raw`, or `minus_tanh_eta`: train on vz − tanh(ηs), the deviation from Bjorken flow ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md)) |
+| `norm_chunk_size`                 | `64`           | events per chunk when fitting a data-driven table from a non-lazy source                                                                                          |
+| `downsample`                      | off            | `spatial_factor`, `tau_stride`, `reduce`: coarsen the grid before the slices ([Downsampling](https://glacier-hic.github.io/glacier-ml-fno/data/tools/index.md))   |
+| `train_ratio`                     | `0.8`          | fraction of rows for training                                                                                                                                     |
+| `xyslice`, `etaslice`, `tauslice` | `[null, null]` | Python slices `[start, stop]` of the grid; `[null, -1]` drops the last bin                                                                                        |
+| `windowing`                       | `trajectory`   | how `x`/`y` are cut from an event ([Windowing](https://glacier-hic.github.io/glacier-ml-fno/train/windowing/index.md))                                            |
 
 ### Model
 
@@ -2290,23 +2367,82 @@ total time: 50.2s
 
 ### Training, loader, output
 
-| key                      | default          | meaning                                                                                                                 |
-| ------------------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `n_epochs`               |                  | epochs to train (1 in the shipped config)                                                                               |
-| `batch_size`             |                  | events per training batch (1)                                                                                           |
-| `lr`, `weight_decay`     | required, `1e-4` | AdamW (`8e-3` in the shipped config)                                                                                    |
-| `eval_interval`          | `2`              | validate every this many epochs                                                                                         |
-| `test_batch_sizes`       | `[10]`           | one validation loader per entry (`[2]` in the shipped config)                                                           |
-| `checkpoint_freq`        | `null`           | write `checkpoint_<epoch>/` every this many epochs                                                                      |
-| `min_save_epoch`         | `null`           | no best-model saves before this epoch                                                                                   |
-| `save_last`              | `true`           | write `last_model.pt`; needed to resume                                                                                 |
-| `loader.num_workers`     | `0`              | DataLoader worker processes (4 in the shipped config)                                                                   |
-| `loader.prefetch_factor` | `2`              | batches queued per worker                                                                                               |
-| `loader.pin_memory`      | `null`           | `null` = on only for a discrete CUDA GPU ([Memory](https://glacier-hic.github.io/glacier-ml-fno/train/memory/index.md)) |
-| `loader.locality_block`  | `null`           | `BlockBatchSampler` block size for sequential reads                                                                     |
-| `odir`, `model_dir`      | required, `odir` | logs and metrics; checkpoints (`./out`, `./checkpoints`)                                                                |
-| `log_directly`           | `true`           | also write the console log to `odir/training.log`                                                                       |
-| `output_prefix`          |                  | `osdf:///...` or `gs://...`: upload `odir` and `model_dir` after the run                                                |
+| key                      | default                  | meaning                                                                                                                 |
+| ------------------------ | ------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `n_epochs`               |                          | epochs to train (1 in the shipped config)                                                                               |
+| `batch_size`             |                          | events per training batch (1)                                                                                           |
+| `lr`, `weight_decay`     | required, `1e-4`         | AdamW (`8e-3` in the shipped config)                                                                                    |
+| `lr_schedule`            | `cosine` over `n_epochs` | `name`, `period`, `period_mult`, `eta_min` ([Learning-rate schedule](#learning-rate-schedule))                          |
+| `h1_periodic`            | `true`                   | periodic or one-sided differences of the H1 loss per axis ([The H1 loss at the edges](#the-h1-loss-at-the-edges))       |
+| `seed`                   | `null`                   | seeds Python, NumPy and torch (weight init, shuffling) and the window sampler; `null` = unseeded                        |
+| `eval_interval`          | `2`                      | validate every this many epochs                                                                                         |
+| `test_batch_sizes`       | `[10]`                   | one validation loader per entry (`[2]` in the shipped config)                                                           |
+| `checkpoint_freq`        | `null`                   | write `checkpoint_<epoch>/` every this many epochs                                                                      |
+| `min_save_epoch`         | `null`                   | no best-model saves before this epoch                                                                                   |
+| `save_last`              | `true`                   | write `last_model.pt`; needed to resume                                                                                 |
+| `loader.num_workers`     | `0`                      | DataLoader worker processes (4 in the shipped config)                                                                   |
+| `loader.prefetch_factor` | `2`                      | batches queued per worker                                                                                               |
+| `loader.pin_memory`      | `null`                   | `null` = on only for a discrete CUDA GPU ([Memory](https://glacier-hic.github.io/glacier-ml-fno/train/memory/index.md)) |
+| `loader.locality_block`  | `null`                   | `BlockBatchSampler` block size for sequential reads                                                                     |
+| `odir`, `model_dir`      | required, `odir`         | logs and metrics; checkpoints (`./out`, `./checkpoints`)                                                                |
+| `log_directly`           | `true`                   | also write the console log to `odir/training.log`                                                                       |
+| `output_prefix`          |                          | `osdf:///...` or `gs://...`: upload `odir` and `model_dir` after the run                                                |
+
+## Learning-rate schedule
+
+The learning rate follows a cosine, stepped once per epoch. `lr_schedule` picks its shape:
+
+```yaml
+lr_schedule:
+  name: cosine          # cosine | cosine_restarts | cosine_fixed
+  period: null          # epochs; null = n_epochs for cosine, 30 for the other two
+  period_mult: 1        # cosine_restarts only: each cycle this many times longer
+  eta_min: 0.0          # lowest learning rate
+```
+
+| `name`             | PyTorch scheduler                                             | the learning rate                                                                                                                            |
+| ------------------ | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cosine` (default) | `CosineAnnealingLR(T_max=period)`, period = `n_epochs`        | falls once from `lr` to `eta_min` over the whole run                                                                                         |
+| `cosine_restarts`  | `CosineAnnealingWarmRestarts(T_0=period, T_mult=period_mult)` | falls over `period` epochs, jumps back to `lr`, and repeats; each cycle `period_mult` times longer                                           |
+| `cosine_fixed`     | `CosineAnnealingLR(T_max=period)`, period 30                  | the schedule of every run before this key: falls over 30 epochs whatever `n_epochs` is, then rises again, smoothly, back to `lr` at epoch 60 |
+
+**Which to use.**
+
+- **`cosine`** is the standard choice when the length of the run is fixed. The rate is high long enough to explore and decays once to settle; every run of a comparison follows the same curve, so the best-validation checkpoint means the same thing in each. It cannot tell you whether more epochs would have helped, and extending a finished run means a new decay.
+- **`cosine_restarts`** suits a run whose length is still open. Every cycle ends at a low rate with a usable model, so the cycle ends compare short against long training: with `period: 30`, `period_mult: 2` and `n_epochs: 90` the cycles end at epochs 30 and 90. The price is a jump back to the full `lr` at each restart. The loss spikes and the start of each cycle partly undoes the last one, so for the same total epochs the end result is usually equal to or a little worse than one long cosine, and which cycle holds the best checkpoint can differ between otherwise equal runs. Save a checkpoint at each cycle end (`checkpoint_freq` set to the period) to keep them.
+- **`cosine_fixed`** reproduces earlier runs. With `n_epochs` above 30 it is rarely what you want: a run of 60 epochs ends at the full learning rate. The log flags that case:
+
+```text
+lr_schedule:      cosine_fixed, period 30 (rises again after epoch 30), eta_min 0  [run ends while the rate is rising: n_epochs 60]
+```
+
+With `n_epochs: 30` the default `cosine` is the same curve as `cosine_fixed`, so a 30-epoch run is unchanged. The first line of the training log names the schedule, and every epoch logs its rate (`lr=`). The MLX workflow reads the same key and follows the same curve ([MLX training](https://glacier-hic.github.io/glacier-ml-fno/mlx/training/index.md)).
+
+## The H1 loss at the edges
+
+The training loss is neuralop's relative H1 loss: the field and its first derivatives along x, y, ηs and τ. neuralop takes those derivatives with periodic differences, so on each axis the last slice is differenced against the first. Our axes are not periodic:
+
+- **ηs:** the Cartesian vz goes from about −1 to +1 across the wrap, a target derivative of about 2/Δηs, the largest in the field (unless `vz_target: minus_tanh_eta`).
+- **τ:** every channel is zero after the hydro ends, so the wrap steps from 0 back to the τ0 value.
+
+The loss then rewards reproducing a jump that only the wrap creates, and the jump inflates the target norm the relative loss divides by. `h1_periodic` sets the differences per axis `[x, y, eta, tau]`: `true` periodic (the default, as before), `false` one-sided at the two edges.
+
+```yaml
+h1_periodic: false                        # one-sided on all four axes
+h1_periodic: {eta: false, tau: false}     # or [true, true, false, false]; unnamed axes stay true
+```
+
+x and y matter too, although the energy density is near zero at those edges: the near-vacuum cells there carry outward velocities of opposite sign at the two edges (vx ≈ −0.24 and +0.23 at late τ), so the periodic difference across the x wrap sees a jump of about 0.5. In a smoke test (32 training events, 30 epochs), one-sided on all four axes gave the lowest errors; see [Velocities in near-vacuum cells](#velocities-in-near-vacuum-cells) for the cells themselves. An axis shorter than three points always uses periodic differences (with `loss_positions: last`, τ is one slice). The training log names the setting (`h1 loss:`); the validation `h1` uses the same loss, so compare validation losses only between runs with the same setting. `resume.py` must be given the original run's value; the MLX workflow reads the same key.
+
+## Velocities in near-vacuum cells
+
+GLACIER's files carry a velocity in every cell, also where the energy density is close to zero. At the transverse edges these point outward and reach |v| ≈ 0.9, in cells far below freeze-out that are never particlized (in the Au+Au 0–10 % test production, 61 % of the cells have e < 0.01 GeV/fm³ at τ step 30). The evaluation leaves them out (`active_threshold`), but the relative L2 and H1 training losses run over every cell, so the network spends capacity on them.
+
+```yaml
+vacuum_velocity_mask: {e_min: 0.05}       # GeV/fm^3, true e
+```
+
+sets vx, vy and vz of prediction and target to zero where the true e is below `e_min` before the training and validation losses are taken; the energy density keeps every cell. The loss sees the normalized target, and every normalization here is increasing in e at each (ηs, τ), so the threshold is e_min passed once through the run's own normalizer ([`vacuum_mask.py`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/python/glacierfno/vacuum_mask.py)). Keep `e_min` below the freeze-out energy (~0.18 GeV/fm³), so the velocities at the freeze-out surface stay in the loss. Off by default; trajectory windowing and PyTorch only (the MLX workflow refuses the key); `resume.py` needs the original run's value. Validation losses with and without the mask are not comparable.
 
 ## The files it writes
 
@@ -2346,6 +2482,7 @@ What it keeps from the original run:
 - **The training events.** The new `data_manifest.json` keeps the original run's train rows as well, since the model has seen them.
 - **The τ/η grid** of embedding models, checked against `embedding_grid.json` (`verify_embedding_grid`).
 - **Optimizer, scheduler and epoch** from `last_model.pt`, or with `checkpoint_type: periodic` from `checkpoint_<N>/`: the weights (`best_model_state_dict.pt`, or `model_state_dict.pt` without `save_best`), `optimizer.pt` and `scheduler.pt`. A missing optimizer or scheduler file is reported and that part restarts from the config. If the run is already at `total_epochs`, it says so and stops.
+- **The learning-rate schedule.** Give the resume config the original run's `lr_schedule` (and `n_epochs`): the scheduler type must match, while its period and position come back from the checkpoint. A `cosine` or `cosine_fixed` period that ends before `total_epochs` is reported, since past it the rate rises again; to plan for a longer run, train with `cosine_restarts` from the start.
 
 `checkpoint_<N>/` is written at the start of epoch N and holds the state after epochs 0 … N−1, so a periodic resume continues at epoch N:
 
@@ -2481,7 +2618,7 @@ The repository's metric documentation says the `ModelEval` metrics are not fully
 ```bash
 cd workflow_torch
 python evaluate.py --config config_eval.yaml
-#   -> out_eval/metrics_eval.json, dashboard.png, nrmse_heatmap.png
+#   -> out_eval/metrics_eval.json, dashboard.png, nrmse_heatmap.png, contours.png, error_map.png
 ```
 
 1. **Reads both configs.** `train_config` gives the model (`model_type`, `hidden_channels`, `n_modes`, ...), the windowing, `train_ratio`, the slices, `downsample:` and, by default, the input files and data source.
@@ -2497,23 +2634,25 @@ python evaluate.py --config config_eval.yaml
 
 [`config_eval.yaml`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/workflow_torch/config_eval.yaml):
 
-| key                                       | default                           | meaning                                                                                                                   |
-| ----------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `train_config`                            |                                   | the run's training config: architecture, windowing, slicing, normalization name, inputs                                   |
-| `model_dir`                               | the training config's `model_dir` | checkpoint directory, with `normalizer.npz` and `data_manifest.json`                                                      |
-| `checkpoint_type`                         | `best`                            | `best` (`best_model_state_dict.pt`), `last` (`last_model.pt`), `checkpoint_N` (`checkpoint_<N>/best_model_state_dict.pt`) |
-| `checkpoint_epoch`                        | `10`                              | N, for `checkpoint_N`                                                                                                     |
-| `use_train_split`                         | `true`                            | score the validation rows of the training files                                                                           |
-| `eval_input_files`, `eval_input_dir`      |                                   | score all events of these files instead (local, or `osdf://` / `gs://`)                                                   |
-| `data_source`, `remote_mode`, `cache_dir` | the training run's                | where the files come from                                                                                                 |
-| `nevents`                                 | `-1`                              | cap on the rows read                                                                                                      |
-| `eval_overlap`                            | `exclude`                         | events that are a training event of the run: `exclude`, `report`, `error`, `off`                                          |
-| `active_threshold`                        | `0.3`                             | GeV/fm³ mask for the relative metrics; `0` turns it off                                                                   |
-| `eval_batch_size`                         | `8`                               | inference batch size                                                                                                      |
-| `metric_backend`                          | `numpy`                           | `numpy` (float64) or `torch` (float32 on the GPU, faster FFTs)                                                            |
-| `odir`                                    | `./out_eval`                      | output directory                                                                                                          |
-| `save_figures`                            | `true`                            | write `dashboard.png` and `nrmse_heatmap.png`                                                                             |
-| `rollout`                                 | off                               | rollout against teacher forcing, below                                                                                    |
+| key                                       | default                           | meaning                                                                                                                                                                                                                                    |
+| ----------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `train_config`                            |                                   | the run's training config: architecture, windowing, slicing, normalization name, inputs                                                                                                                                                    |
+| `model_dir`                               | the training config's `model_dir` | checkpoint directory, with `normalizer.npz` and `data_manifest.json`                                                                                                                                                                       |
+| `checkpoint_type`                         | `best`                            | `best` (`best_model_state_dict.pt`), `last` (`last_model.pt`), `checkpoint_N` (`checkpoint_<N>/best_model_state_dict.pt`)                                                                                                                  |
+| `checkpoint_epoch`                        | `10`                              | N, for `checkpoint_N`                                                                                                                                                                                                                      |
+| `use_train_split`                         | `true`                            | score the validation rows of the training files                                                                                                                                                                                            |
+| `eval_input_files`, `eval_input_dir`      |                                   | score all events of these files instead (local, or `osdf://` / `gs://`)                                                                                                                                                                    |
+| `data_source`, `remote_mode`, `cache_dir` | the training run's                | where the files come from                                                                                                                                                                                                                  |
+| `nevents`                                 | `-1`                              | cap on the rows read                                                                                                                                                                                                                       |
+| `eval_overlap`                            | `exclude`                         | events that are a training event of the run: `exclude`, `report`, `error`, `off`                                                                                                                                                           |
+| `active_threshold`                        | `0.3`                             | GeV/fm³ mask for the relative metrics; `0` turns it off                                                                                                                                                                                    |
+| `eval_batch_size`                         | `8`                               | inference batch size                                                                                                                                                                                                                       |
+| `metric_backend`                          | `numpy`                           | `numpy` (float64) or `torch` (float32 on the GPU, faster FFTs)                                                                                                                                                                             |
+| `odir`                                    | `./out_eval`                      | output directory                                                                                                                                                                                                                           |
+| `save_figures`                            | `true`                            | write `dashboard.png`, `nrmse_heatmap.png`, `contours.png` and `error_map.png`                                                                                                                                                             |
+| `save_predictions`                        | `false`                           | `true` (the first 10 scored events), N (the first N) or `all`: write prediction and truth to `predictions.h5` for the plots and the viewers ([Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md)) |
+| `error_summary`                           | `true`                            | write `error_summary.{npz,json}`: error maps, per-event errors and the worst cells over all scored events                                                                                                                                  |
+| `rollout`                                 | off                               | rollout against teacher forcing, below                                                                                                                                                                                                     |
 
 `evaluate.py` does not apply the training config's `start_event`; with `start_event > 0`, its "validation split" is not the one training used, and the overlap check then excludes any training events in it.
 
@@ -2539,11 +2678,16 @@ The fourth channel is `$v_z$`
 
 `evaluate.py` and `ModelEval` name the four channels `ε, vx, vy, vz`, in the console, in `per_field` of `metrics_eval.json` and in the figures: the Cartesian lab-frame velocity (`feature_names` = `energy_density, vx, vy, vz` and the `velocity_convention` attribute of the files), not `$v_\eta$`. Runs evaluated before 2026-12-15 label it `vη`.
 
-| file                | content                                                                                                                                                                                                                                                                                                                               |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `metrics_eval.json` | the summary (`nRMSE`, `RMSE`, `MaxError`, `bRMSE`, `cRMSE_e0`, `cRMSE_all`, `vRMSE`, `fRMSE_low`, `fRMSE_mid`, `fRMSE_high`, `MELR`, `WLR`, `active_frac`); `per_field` (`RMSE`, `MaxError`, `nRMSE` for ε, vx, vy, vη); `data_overlap` (mode, events, how many were in train and val, excluded rows, manifest); `rollout` if enabled |
-| `dashboard.png`     | `ModelEval.plot_dashboard` for the energy density at the `$\eta_s$` bin nearest 0 and the τ nearest 3 fm/c                                                                                                                                                                                                                            |
-| `nrmse_heatmap.png` | nRMSE over `$(\eta_s, \tau)$`, one panel per channel                                                                                                                                                                                                                                                                                  |
+| file                                    | content                                                                                                                                                                                                                                                                                                                               |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `metrics_eval.json`                     | the summary (`nRMSE`, `RMSE`, `MaxError`, `bRMSE`, `cRMSE_e0`, `cRMSE_all`, `vRMSE`, `fRMSE_low`, `fRMSE_mid`, `fRMSE_high`, `MELR`, `WLR`, `active_frac`); `per_field` (`RMSE`, `MaxError`, `nRMSE` for ε, vx, vy, vz); `data_overlap` (mode, events, how many were in train and val, excluded rows, manifest); `rollout` if enabled |
+| `dashboard.png`                         | `ModelEval.plot_dashboard` for the energy density at the `$\eta_s$` bin nearest 0 and the τ nearest 3 fm/c                                                                                                                                                                                                                            |
+| `nrmse_heatmap.png`                     | nRMSE over `$(\eta_s, \tau)$`, one panel per channel                                                                                                                                                                                                                                                                                  |
+| `contours.png`                          | the energy density of the first event at the `$\eta_s$` bin nearest 0, three τ: the truth, its CDF contour lines and the prediction's ([Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md))                                                                                                  |
+| `error_map.png`                         | the largest `$\lvert\Delta e\rvert$` over x, y and the events, on the `$(\eta_s, \tau)$` plane: shows whether the worst cells sit at an edge                                                                                                                                                                                          |
+| `predictions.h5`                        | with `save_predictions`: prediction and truth in physical units, with the grid, for [Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md)                                                                                                                                                      |
+| `error_summary.{npz,json}`              |                                                                                                                                                                                                                                                                                                                                       |
+| `diag/field_diagnostics.{json,npz,png}` | with `field_diagnostics.enabled`: see [Field diagnostics](#field-diagnostics)                                                                                                                                                                                                                                                         |
 
 The summary averages over channels, `$\eta_s$` and τ. Use `per_field` to see the velocities on their own: an improvement of the energy density can come with a worse fourth channel ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/#what-an-unnormalized-fno-does-with-that)).
 
@@ -2585,6 +2729,26 @@ rollout:
 
 It runs `growing_prefix_rollout` (from the initial condition, feeding back each prediction) and `teacher_forced` (the true prefix at every step) on the same events, and `rollout_gap` compares their per-τ relative error of the volume-averaged energy density; the gap between the two curves is the exposure bias. Frames past freeze-out are not reported. The curves go into `metrics_eval.json` under `rollout`. It costs about `$T^2/2$` single-slice forward passes and is refused for `model_type: fno`, which mixes τ non-causally.
 
+## Field diagnostics
+
+`field_diagnostics: {enabled: true}` adds checks on the physical fields that the averaged metrics hide ([`field_diagnostics.py`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/python/glacierfno/field_diagnostics.py)), written to `odir/diag/`:
+
+| quantity                      | how                                                                                                                                                                                                              | what it shows                                                                                                                                                         |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| vz bias                       | `$\langle v_z^{\rm pred} - v_z^{\rm true}\rangle$` per `$(\eta_s, \tau)$`, weighted by the true `$e$` above `weight_threshold`, split into the part odd in `$\eta_s$` and the even part                          | odd: the signature of the periodic `$\eta_s$` wrap ([The vz target](https://glacier-hic.github.io/glacier-ml-fno/norm/#the-vz-target)); even: a parity-violating bias |
+| `S0_ratio`                    | `$\sum e^{3/4}\tau$` of prediction over truth, per τ, the whole grid                                                                                                                                             | entropy without flow; a rise at fixed energy means the prediction is too smooth                                                                                       |
+| `S_ratio`, `E_ratio`          | `$\sum s\,u^\tau\tau$` and `$\sum T^{\tau\tau}\tau$` (`$s = e^{3/4}$`, `$P = e/3$`), prediction over truth, per τ, inside `$\lvert\eta_s\rvert$` < `eta_window`                                                  | entropy and energy through each τ slice, near mid-rapidity                                                                                                            |
+| `S_ratio_forward`             | the same beyond `eta_window`                                                                                                                                                                                     | the forward region apart                                                                                                                                              |
+| power ratio                   | transverse power spectrum of `$e$`, prediction over truth, per `$\lvert k\rvert$` bin, at a few τ                                                                                                                | below 1 at high `$k$` = too smooth                                                                                                                                    |
+| `fo_ratio`                    | cells above `e_fo`, prediction over truth, per τ                                                                                                                                                                 | size of the freeze-out region                                                                                                                                         |
+| `vr_rel_mid`                  | radial velocity about each slice's energy centroid, weighted by the true `$e$`, inside `$\lvert\eta_s\rvert$` < `midrap_eta`: prediction over truth − 1, averaged over the τ steps where the true `$v_r$` > 0.05 | transverse expansion, hence the mean `$p_T$`; negative = too little flow                                                                                              |
+| `drift`                       | energy-weighted `$\langle v_x\rangle$`, `$\langle v_y\rangle$` per `$\eta_s$`, prediction − truth, rms over `$\eta_s$`, per τ                                                                                    | a spurious net transverse flow (the truth averages to about 0)                                                                                                        |
+| `vel_err_ew_vx`, `_vy`, `_vz` | `$\sqrt{\sum e\,\Delta v^2 / \sum e}$` per component, per τ                                                                                                                                                      | the velocity error where the matter is; steadier than the per-slice nRMSE, whose denominator vanishes in the first τ steps                                            |
+| `peak_ratio`                  | largest `$e$` per event and τ, prediction over truth                                                                                                                                                             | hot spots smoothed away (below 1)                                                                                                                                     |
+| `e_edge_ratio`                | `$\sum e$` over `$\lvert\eta_s\rvert$` ≥ `edge_eta`, prediction over truth, per τ                                                                                                                                | the periodic `$\eta_s$` of the Fourier layers at the window's edges                                                                                                   |
+
+All flow quantities weight prediction and truth by the *true* `$e$`, so a difference is a velocity error and not a shift of the weights. The flow-weighted sums need `$u^\tau = \gamma(\cosh\eta_s - v_z\sinh\eta_s)$`. Near the `$\eta_s$` edges `$v_z \approx \tanh\eta_s \approx \pm 1$` and this is a near-cancellation, so a small `$v_z$` error there changes `$u^\tau$` a lot. That is why those two ratios are taken inside the window and the forward region is reported on its own; a predicted `$|v| \ge 1$` is scaled back to 0.999. The JSON holds the summary numbers (first three τ steps, means), the NPZ the full arrays, the PNG the profiles.
+
 ## In your own code
 
 The pieces of `evaluate.py` are importable. `ModelEval` takes any pair of arrays in physical units; here it scores the simplest baseline, the initial condition held fixed, on the two validation events:
@@ -2610,6 +2774,144 @@ fig = ev.plot_dashboard(channel=0, ieta=16, itau=24)
 ```
 
 For a trained model, `glacierfno.eval.run_inference(model, "torch", device, data, normalizer, batch_size=8, windowing={"mode": "trajectory"})` returns the predicted and true fields in physical units, as `evaluate.py` uses it. The API is on [Evaluation](https://glacier-hic.github.io/glacier-ml-fno/api/eval/index.md).
+
+# Looking at predictions
+
+The metrics of [Evaluation and metrics](https://glacier-hic.github.io/glacier-ml-fno/train/evaluation/index.md) average over cells, and the field diagnostics over the transverse plane. To see *where* a model goes wrong (at an ηs edge, in the first τ steps, at the fireball's rim), look at the fields: slices of truth and prediction, their difference, contour lines of both, and maps of the largest errors.
+
+This takes two steps. `evaluate.py` runs the model once and stores what the viewers need; everything after that reads the stored files and needs no model, GPU or data files:
+
+| step                                        | where                  | what                                                                                                     |
+| ------------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------- |
+| `evaluate.py` with `save_predictions: true` | a GPU machine          | `odir/predictions.h5`: prediction and truth of the first 10 scored events, physical units, with the grid |
+| `evaluate.py`, always                       | a GPU machine          | `odir/error_summary.{npz,json}`: where the errors are, over **all** scored events, in a few hundred kB   |
+| `glacierfno.eval_plots`                     | anywhere, in Python    | figure functions on one run or several: slices, contours, error maps, diagnostics curves                 |
+| `notebooks/eval_viewer.ipynb`               | anywhere, with Jupyter | a notebook over the same functions: fixed figures from a few settings, and widgets                       |
+| `notebooks/eval_viewer.py`                  | anywhere, with marimo  | the same as an interactive page, for one run or several side by side                                     |
+
+## Storing the predictions
+
+Add to the eval config:
+
+```yaml
+save_predictions: true     # the first 10 scored events; N for the first N, all for every one
+field_diagnostics:
+  enabled: true            # optional: the viewers show these curves too
+```
+
+| `save_predictions` | events stored                            |
+| ------------------ | ---------------------------------------- |
+| `false` (default)  | none; the error summary is still written |
+| `true`             | the first 10 of the scored events        |
+| N                  | the first N                              |
+| `all`              | all of them                              |
+
+`evaluate.py` prints how many it stores and the expected size before writing.
+
+`odir/predictions.h5` then holds `pred` and `true`, both `(N, 4, nx, ny, neta, T-1)` float32, the cell centres `x`, `y`, `eta`, `tau`, the source row of each event (`event_index`), and the run's training config and checkpoint path as attributes. The format is documented in [`eval_store.py`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/python/glacierfno/eval_store.py). It is LZF-compressed in chunks of one event, one channel and four τ steps, so a slice reads only the chunks it crosses.
+
+Size
+
+Uncompressed, one 64 × 64 × 32 × 111 event (four channels, float32) is 233 MB for the prediction and as much for the truth. LZF saves about a quarter: 8 events of the Au+Au 0–10 % test production take 2.7–2.8 GiB. This is why `true` stores 10 events, not all: for a large test set the error summary finds the events worth looking at.
+
+`save_figures` also writes two figures, whatever `save_predictions` says: `contours.png` (ε of the first event at ηs ≈ 0, three τ) and `error_map.png` (the largest |Δε| over x, y and all scored events, on the (ηs, τ) plane).
+
+## The error summary: all events
+
+Stored fields cover a few events; the error summary covers every scored event at a fixed size (about 270 kB, however many events). `evaluate.py` writes it unless `error_summary: false`:
+
+| in `error_summary.npz` / `.json`     | what                                                                                      |
+| ------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `max_eta_tau`, `mean_eta_tau`        | the largest and the mean                                                                  |
+| `max_xy`, `mean_xy`                  | the same over (x, y), taken over ηs, τ and the events                                     |
+| `event_max`, `event_rms`, `true_max` | per event and channel: the largest and the rms error, and the largest                     |
+| `worst` (JSON)                       | the 20 worst cells per channel: event, position, prediction, truth, distance to each edge |
+
+The viewers use it for the error maps, the worst cells and a table of the events ranked by their largest error, which also says whether an event's fields are stored. To look at an event that is not, evaluate again with `save_predictions: all`, or with `eval_input_files` and `nevents` narrowed to it. An evaluation directory without `predictions.h5` opens from its summary alone: then the error maps, tables and diagnostics show, and slices and contours do not.
+
+## The Jupyter notebook
+
+```bash
+cd glacier-ml-fno                  # the repository, or notebooks/
+jupyter lab                        # open notebooks/eval_viewer.ipynb
+```
+
+The kernel needs matplotlib, h5py and ipywidgets (pandas for the score table, optional); the conda environment of [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md) has them. The notebook puts the repository's `python/` first on the import path, so it uses the `glacierfno` of the checkout it sits in. Start Jupyter in the repository or in `notebooks/`.
+
+1. **Which runs:** the first code cell,
+
+   ```python
+   RUNS = {
+       "P1":  "workflow_torch/runs/smoke_2x2/P1/eval_view",
+       "P1h": "workflow_torch/runs/smoke_2x2/P1h/eval_view",
+   }
+   ```
+
+   a label and an evaluation directory (the `odir` of `evaluate.py`) or `predictions.h5`; relative paths start at the repository root. Edit it and *Run All*.
+
+1. **Fixed figures:** set the cut in physical units and re-run the cell:
+
+   ```python
+   EVENT   = 0
+   CHANNEL = "ε"                       # "vx", "vy", "vz"
+   PLANE   = ("x", "y")                # the axes drawn: ("x", "eta"), ("eta", "tau"), ...
+   AT      = {"eta": 0.0}              # where the other axes are cut
+   SWEEP   = ("tau", [0.6, 3.0, 6.0])  # the axis and values of the columns
+   ```
+
+   For example `AT = {"eta": 3.0}` for a forward slice, or `PLANE = ("x", "eta")`, `AT = {"y": 0}` for the longitudinal plane. The titles give the cell actually used.
+
+Below, **ηs profiles**: transverse averages against ηs at the τ in `TAUS`, truth and runs, with prediction / truth (ε) or prediction − truth (velocities) underneath; averaged over the stored events or for one (`PROFILE_EVENTS`). `PROFILE_CHANNEL = "all"` shows ε, vx, vy, vz and the radial flow vr. ε is the plain mean over x and y; the velocities are energy-weighted, Σ e·v / Σ e with the true e for both, because a plain mean of vx or vy over the plane cancels by symmetry and is dominated by near-vacuum cells. vr is taken about each slice's energy centroid.
+
+1. **Interactive:** the same with widgets: event, channel and plane; sliders for ηs, τ, x and y (those on the plane or the column axis are greyed out); the column axis and its values; slices, contours or the ηs profile.
+1. **Errors and diagnostics:** from the error summary, over all scored events: the error map, the worst cells and the events ranked by their largest error; then the field-diagnostics curves.
+
+## The marimo viewer
+
+```bash
+bash tools/install_marimo.sh      # once; or pip install -e "python[viewer]"
+marimo run notebooks/eval_viewer.py -- --runs "runs/A/eval runs/B/eval"
+```
+
+`marimo run` opens it as an app in the browser; `marimo edit` opens it as an editable notebook. On a remote machine such as the GB10, add `--host 0.0.0.0 --port 2718` and open `http://<machine>:2718`. The runs can also be typed into the page (one evaluation directory or `predictions.h5` per line; `label=path` names one), or set in `GLACIER_EVAL_RUNS`.
+
+The page has four parts:
+
+1. **Scores:** per-field nRMSE and MaxError from `metrics_eval.json` and the summary of the field diagnostics, one column per run.
+1. **Slices and contours:** pick the event, the channel and the plane (x–y, x–η, y–η, η–τ, x–τ); sliders fix the other axes. The columns sweep the remaining axis (by default three τ). *Slices* shows the truth, then per run the prediction and prediction − truth, on shared scales. *Contours* draws the truth with its contour lines (white) and each run's lines (dashed) at the same levels: for ε, the CDF levels (the hottest cells holding 10, 30, 60, 90 % of the energy in the slice); for a velocity, evenly spaced levels. *η profiles* shows the transverse averages of ε and the energy-weighted vx, vy, vz and vr against ηs at three τ, averaged over the stored events.
+1. **Where the errors are:** the largest (or mean) |prediction − truth| on a plane, over the other axes and all scored events, a table of the 10 worst cells per run, with their position and their distance to the nearest edge of each axis, and the events ranked by their largest error. From the error summary; a plane other than η–τ or x–y reads the stored events.
+1. **Field diagnostics:** the ratios of [Field diagnostics](https://glacier-hic.github.io/glacier-ml-fno/train/evaluation/#field-diagnostics) against τ and the odd and even parts of the vz bias over (ηs, τ).
+
+Runs shown together must be evaluated on the same events (the same `event_index` and grid); the viewer says so if they are not. The truth is drawn once, from the first run.
+
+The viewer is not in the training image, which stays lean: copy the evaluation directories to a laptop, or run it in the conda environment.
+
+## In Python
+
+```python
+from glacierfno.eval_store import EvalPredictions, event_table, worst_cells
+from glacierfno import eval_plots
+
+a = EvalPredictions.open("runs/smoke_2x2/P1/eval_view", label="P1")
+b = EvalPredictions.open("runs/smoke_2x2/P1h/eval_view", label="P1h")
+
+eval_plots.plot_planes([a, b], event=0, channel="ε", plane=("x", "eta"), at={"y": 0})
+eval_plots.plot_contours([a, b], event=0, sweep=("tau", [0.6, 3.0, 6.0]))
+eval_plots.plot_error_map([a, b], channel="ε", keep=("eta", "tau"), stat="max")
+eval_plots.plot_eta_profile([a, b], channel="all", taus=[0.6, 2.6, 5.6])  # ε, vx, vy, vz, v_r vs eta
+eval_plots.plot_diag([a, b])
+worst_cells(b, channel="ε", k=5)        # list of dicts: event, x, y, eta, tau, error, edge_*
+event_table(b, channel="ε")[:5]         # events by their largest error; 'stored': fields kept
+
+e = b.field("diff", 0, "ε")             # (nx, ny, neta, T) of one event, read on demand
+s = b.plane("true", 0, "vz", ("eta", "tau"), at={"x": 0, "y": 0})
+```
+
+The figure functions return a matplotlib `Figure`. `EvalPredictions.from_arrays(pred, true, coords)` wraps arrays already in memory, such as those of `run_inference`, so the same plots work without a file. The API is on [Evaluation](https://glacier-hic.github.io/glacier-ml-fno/api/eval/#viewing-predictions).
+
+## From FNO4d
+
+FNO4d had three viewers that each loaded the model and ran inference themselves: a Jupyter notebook with widgets and a marimo notebook (`eval_model/`), and a Panel app (`eval_model_web/`). Their modes `basic` (truth and prediction grids) and `cont` (CDF contour overlays at three τ) are the *Slices* and *Contours* tabs here; `metric` is `evaluate.py`. Their plotting module `contour_v_plot` is still in the package, unused; it assumes FNO4d's 65 × 65 grid.
 
 # Train, test and overlap
 
@@ -3361,7 +3663,7 @@ Every key is listed on [Config keys](https://glacier-hic.github.io/glacier-ml-fn
 
 ## The learning rate
 
-The script uses `neuralop_mlx.training.cosine_annealing(lr, 30)`, the same per-epoch curve as the PyTorch workflow's `CosineAnnealingLR(T_max=30)`: the `Trainer` sets the rate at the start of every epoch and logs it (`lr=`). MLX's own `mlx.optimizers.cosine_decay` counts optimizer updates, not epochs: handed to the optimizer with `decay_steps=30`, it reaches zero after 30 batches, at 10 batches per epoch within the fourth epoch.
+The script reads `lr_schedule` as `workflow_torch` does ([Learning-rate schedule](https://glacier-hic.github.io/glacier-ml-fno/train/training/#learning-rate-schedule)) and hands the `Trainer` `glacierfno.lr_schedule.make_lr_fn(spec, lr)`, the closed form of the same PyTorch scheduler (`CosineAnnealingLR` or `CosineAnnealingWarmRestarts`), epoch for epoch: the `Trainer` sets the rate at the start of every epoch and logs it (`lr=`). `neuralop_mlx.training.cosine_annealing(lr, T_max)` stays available for a fixed period. MLX's own `mlx.optimizers.cosine_decay` counts optimizer updates, not epochs: handed to the optimizer with `decay_steps=30`, it reaches zero after 30 batches, at 10 batches per epoch within the fourth epoch.
 
 ```python
 from neuralop_mlx.training import Trainer, cosine_annealing
@@ -4419,7 +4721,7 @@ Build a picklable `collate_fn`.
 
 Parameters:
 
-- **`normalizer`** (`Normalizer | None`) – Applied (vectorised) to the whole stacked batch. None or a name == 'none' normalizer is a no-op.
+- **`normalizer`** (`Normalizer | None`) – Applied (vectorised) to the whole stacked batch. None, or a name == 'none' normalizer with the raw vz target, is a no-op.
 - **`time_steps`** (`int`) – Full tau length T of an event. Under the trajectory default the input is the first tau step repeated T-1 times and the target is tau steps 1..T-1; under a window it bounds the legal starts.
 - **`backend`** – "torch" -> torch tensors; otherwise float32 numpy arrays (the MLX trainer converts to mx.array).
 - **`windowing`** – {mode, window, start, loss_positions}; None is the trajectory default, which reproduces the previous behaviour exactly. See the module docstring.
@@ -4865,12 +5167,27 @@ etau75_eta_shape_3d — (ed^0.75 * tau) / shape_ref        (shape-only eta)
 cosh_etau75_3d      — (ed * cosh(eta)^alpha)^0.75 * tau  (analytic eta)
 ```
 
+Velocity target (YAML key normalization: {vz_target: ...})
+
+```text
+raw             — vz (feature 3) as stored: the Cartesian lab velocity (default)
+minus_tanh_eta  — vz - tanh(eta_s): the deviation from Bjorken flow.  Cartesian
+                  vz runs from -1 to +1 across the eta grid, so the periodic
+                  eta axis of the spectral layers sees a jump of 2 where the
+                  edges meet; the difference has none (truncation error about
+                  100x smaller on the AuAu test grid).  Applied after the
+                  energy normalisation, independent of ``name``; the inverse
+                  adds tanh(eta_s) back and clips |vz| <= 1.  Needs the eta
+                  grid (eta_min, deta) in grid_params.
+```
+
 YAML example
 
 ```text
 normalization:
   name: none          # default; change to one of the names above
   alpha: 1.0          # only used by cosh_etau75_3d
+  vz_target: raw      # raw | minus_tanh_eta
 ```
 
 #### `Normalizer(name: str, grid_params: dict, norm_cfg: dict)`
@@ -5323,13 +5640,15 @@ eval_losses = loss_fn.as_eval_dict()
 
 Scoring a trained model: inference through the training data path, the metric battery of `ModelEval`, the growing-prefix rollout and its teacher-forced comparison, and the helpers the training scripts share (run log, checkpoints, the τ/η embedding grid, memory). The guides are [Evaluation and metrics](https://glacier-hic.github.io/glacier-ml-fno/train/evaluation/index.md), [Trajectory or autoregressive](https://glacier-hic.github.io/glacier-ml-fno/models/trajectory/index.md) and [Training: workflow_torch](https://glacier-hic.github.io/glacier-ml-fno/train/training/index.md).
 
-| module                      | what it holds                                                                                                                                           |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `glacierfno.eval`           | `run_inference` (the collate and normalizer of training, batched), `compute_grid_coords`, `load_torch_model`                                            |
-| `glacierfno.model_eval`     | `ModelEval`: pointwise, spectral and temporal metrics on numpy arrays, with no dependency on PyTorch or MLX (`backend="torch"` moves the FFTs to a GPU) |
-| `glacierfno.rollout`        | `rollout_from_ic`, `growing_prefix_rollout`, `teacher_forced`, `rollout_gap`; PyTorch only for now                                                      |
-| `glacierfno.training_utils` | `RunLog`, checkpoint saving and loading, `LastPositionLoss`, the embedding-grid file and its check                                                      |
-| `glacierfno.memory_utils`   | peak memory of the process and the GPU, model size                                                                                                      |
+| module                      | what it holds                                                                                                                                                                                                                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `glacierfno.eval`           | `run_inference` (the collate and normalizer of training, batched), `compute_grid_coords`, `load_torch_model`                                                                                                                                            |
+| `glacierfno.model_eval`     | `ModelEval`: pointwise, spectral and temporal metrics on numpy arrays, with no dependency on PyTorch or MLX (`backend="torch"` moves the FFTs to a GPU)                                                                                                 |
+| `glacierfno.rollout`        | `rollout_from_ic`, `growing_prefix_rollout`, `teacher_forced`, `rollout_gap`; PyTorch only for now                                                                                                                                                      |
+| `glacierfno.eval_store`     | `save_predictions`, `compute_error_summary`, `EvalPredictions` (a stored or in-memory evaluation, read by slices), `worst_cells`, `abs_error_map`, `event_table`                                                                                        |
+| `glacierfno.eval_plots`     | figures of one or several evaluations: `plot_planes`, `plot_contours`, `plot_eta_profile`, `plot_error_map`, `plot_diag`, `plot_vz_bias`, `summary_rows` ([Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md)) |
+| `glacierfno.training_utils` | `RunLog`, checkpoint saving and loading, `LastPositionLoss`, the embedding-grid file and its check                                                                                                                                                      |
+| `glacierfno.memory_utils`   | peak memory of the process and the GPU, model size                                                                                                                                                                                                      |
 
 ## Examples
 
@@ -5690,6 +6009,235 @@ Returns:
 - ``` / ``final_rollout`` / ``final_teacher`` evaluated over reported steps only, ``` –
 - ``` and ``n_steps_reported``. ``` –
 
+## Viewing predictions
+
+`evaluate.py` with `save_predictions: true` writes `predictions.h5`; these read it, or arrays in memory, and draw it. The guide, with the viewer notebook, is [Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md).
+
+```python
+from glacierfno.eval_store import EvalPredictions
+from glacierfno import eval_plots
+
+with EvalPredictions.open("runs/A/eval") as a:
+    fig = eval_plots.plot_contours(a, event=0, channel="ε", plane=("x", "y"),
+                                   at={"eta": 0.0}, sweep=("tau", [0.6, 3.0, 6.0]))
+    fig.savefig("contours.pdf")
+```
+
+### `glacierfno.eval_store`
+
+Store an evaluation's predictions on disk and read them back for viewing.
+
+`evaluate.py` writes two things for the plots and the viewers (`notebooks/`):
+
+- `<odir>/predictions.h5` with `save_predictions`: the predicted and the true fields of the first scored events (10 by default), in physical units, with their grid;
+- `<odir>/error_summary.{npz,json}`, always: small reductions of |pred - true| over *all* scored events, so a large test set can be searched for its worst events and cells without storing their fields.
+
+Plots and viewers then need no model, no GPU and no data files: they read these files, the `metrics_eval.json` and the `diag/` beside them.
+
+`predictions.h5` (`FORMAT_VERSION` 1)::
+
+```text
+pred, true     (N, C, nx, ny, neta, T) float32, LZF-compressed, one chunk per event,
+               channel and 4 tau steps, so a plane reads only the chunks it crosses
+x, y, eta, tau the cell centres (fm, fm, -, fm/c); tau are the predicted steps
+event_index    (N,) the row of each event in the evaluated source (lo..hi of the split)
+attrs          format_version, channel_names (JSON), meta (JSON: model_dir, checkpoint,
+               train_config, ...), train_config_yaml
+```
+
+`error_summary.npz`: `x, y, eta, tau`, `event_index` (all scored events), and per channel `max_eta_tau`, `mean_eta_tau` `(C, neta, T)` and `max_xy`, `mean_xy` `(C, nx, ny)` (|pred - true| reduced over the other axes and the events), `event_max`, `event_rms` and `true_max` `(N, C)`. `error_summary.json`: the channel names, the number of events, and the `k` worst cells per channel.
+
+`EvalPredictions` reads these lazily (`h5py` datasets, sliced on demand), or wraps arrays already in memory (`from_arrays`), so the plots in `glacierfno.eval_plots` work on both. An evaluation without `predictions.h5` opens from its summary alone: error maps, worst cells, event table and diagnostics then work, slices and contours do not.
+
+#### `EvalPredictions(pred, true, x, y, eta, tau, *, channel_names=None, event_index=None, meta=None, label=None, diag=None, metrics=None, errors=None, train_config_yaml=None, _file=None)`
+
+Predicted and true fields of one evaluation, from a file or from arrays.
+
+`pred` and `true` are `(N, C, nx, ny, neta, T)`: `h5py` datasets when opened from a file (read on slicing), numpy arrays otherwise, or `None` for an evaluation opened from its error summary alone (`has_fields` False). Use `plane` and `field` to read parts; `errors`, `diag` and `metrics` hold the evaluation's other outputs if found.
+
+##### `has_fields`
+
+True if prediction and truth fields are stored (`save_predictions`).
+
+##### `n_events`
+
+Events with stored fields (0 without `predictions.h5`).
+
+##### `n_scored`
+
+Events the evaluation scored: from the error summary, else the stored ones.
+
+##### `from_arrays(pred, true, coords, **kw)`
+
+Wrap in-memory arrays; `coords` as `compute_grid_coords` returns them.
+
+##### `open(path, label=None)`
+
+Open an evaluation directory (`odir` of `evaluate.py`) or its `predictions.h5`.
+
+Loads `predictions.h5` if there, the error summary, `metrics_eval.json` and `diag/field_diagnostics.*` when present. Without `predictions.h5` the evaluation opens from its error summary alone. `label` defaults to the run's directory name.
+
+##### `channel(ch)`
+
+Channel index from an index or a name (`'e'` is accepted for `'ε'`).
+
+##### `nearest(axis, value)`
+
+Index of the cell centre on `axis` nearest to `value`.
+
+##### `plane(which, event, channel, plane=('x', 'y'), at=None)`
+
+A 2D slice `(n_a, n_b)` of `'pred'`, `'true'` or `'diff'` (pred - true).
+
+`plane` names the two free axes, in display order (horizontal, vertical); `at` gives the other two in physical units (nearest cell); missing ones default to 0 for x, y and eta and to the first predicted step for tau.
+
+##### `fixed_values(plane, at=None)`
+
+The physical values the two fixed axes of `plane` are actually taken at.
+
+##### `default_cut(axis)`
+
+Where `axis` is cut when `at` leaves it out: the cell nearest 0 for x, y and eta, the first predicted step for tau.
+
+##### `field(which, event, channel)`
+
+The whole `(nx, ny, neta, T)` field of one event and channel.
+
+#### `save_predictions(path, pred, true, coords, *, event_index=None, channel_names=None, meta=None, train_config_yaml=None, n_events=None)`
+
+Write predicted and true fields to `path` (an `.h5` file).
+
+Parameters:
+
+- **`pred`** (`array(N, C, nx, ny, neta, T)`) – Physical units, as run_inference returns them (initial condition dropped).
+- **`true`** (`array(N, C, nx, ny, neta, T)`) – Physical units, as run_inference returns them (initial condition dropped).
+- **`coords`** (`dict`) – x_coords, y_coords, eta_coords, tau_out_coords, as glacierfno.eval.compute_grid_coords returns them.
+- **`event_index`** (`array(N)`, default: `None` ) – Row of each event in the evaluated source; default 0..N-1.
+- **`n_events`** (`int`, default: `None` ) – Keep only the first n_events events.
+- **`meta`** (`dict`, default: `None` ) – Anything JSON-serialisable describing the run (model_dir, checkpoint, ...).
+
+#### `save_predictions_count(value, n_scored)`
+
+How many events `save_predictions: value` stores out of `n_scored`.
+
+`false`/`null` -> 0; `true` -> the first `DEFAULT_SAVE_EVENTS` (10); `'all'` -> all; a number N -> the first N. Anything else raises `ValueError`.
+
+#### `compute_error_summary(pred, true, coords, *, channel_names=None, event_index=None, k=20)`
+
+Reductions of |pred - true| over all events: maps, per-event numbers, worst cells.
+
+`pred` and `true` are `(N, C, nx, ny, neta, T)`, numpy arrays or anything that returns one event by `pred[e]` (an `h5py` dataset); one event is read at a time. `coords` as `compute_grid_coords` returns them. Returns `(arrays, info)`, what `save_error_summary` writes.
+
+#### `save_error_summary(odir, arrays, info)`
+
+Write `error_summary.npz` and `error_summary.json` into `odir`.
+
+#### `load_error_summary(odir)`
+
+The summary in `odir` as one dict (arrays and info), or None.
+
+#### `worst_cells(ep, channel=0, k=10, events=None, source='auto')`
+
+The `k` cells with the largest |pred - true|, over the events given (default all).
+
+Returns a list of dicts, largest first: event (position among the scored events), event_index (its source row), the cell indices (ix, iy, ieta, itau), their coordinates, pred, true and the error, and the distance in cells to the nearest edge of each axis (`edge_x` ... `edge_tau`; 0 = on the edge). From the error summary (all scored events) when present and `k` is within what it kept, else from the stored fields.
+
+#### `abs_error_map(ep, channel, keep=('eta', 'tau'), stat='max', events=None, source='auto', return_n=False)`
+
+|pred - true| reduced over the events and the axes not in `keep`.
+
+`stat` is `'max'` or `'mean'`. Returns an array over `keep` (array axis order). `source='auto'` takes the error summary (all scored events) for keep = (eta, tau) or (x, y) when present and `events` is None, else the stored fields (one event read at a time). With `return_n`, also the number of events it covers.
+
+#### `event_table(ep, channel=0)`
+
+One row per scored event, largest error first: max and rms |pred - true| of the channel, the largest |true| value, and whether its fields are stored (viewable).
+
+#### `same_events(sets)`
+
+True if all sets hold the same events on the same grid (so one truth serves all).
+
+### `glacierfno.eval_plots`
+
+Plots of an evaluation: slices, contours, error maps and the field diagnostics.
+
+Every function takes one `EvalPredictions` or a list of them (`glacierfno.eval_store`) and returns a matplotlib `Figure`; nothing is shown or saved. With several sets (runs evaluated on the same events) the truth is drawn once and each run gets its prediction and its difference to the truth, on shared colour scales, so the runs compare directly.
+
+Coordinates are physical: x and y in fm, η_s, τ in fm/c; a slice is taken at the cell nearest the value asked for, and the titles give the value actually used.
+
+```text
+from glacierfno.eval_store import EvalPredictions
+from glacierfno import eval_plots as ep
+a = EvalPredictions.open("runs/smoke_2x2/P1/eval_view")
+b = EvalPredictions.open("runs/smoke_2x2/P1h/eval_view")
+ep.plot_planes([a, b], event=0, channel="ε", plane=("x", "eta"), at={"y": 0})
+ep.plot_contours([a, b], event=0, sweep=("tau", [1.0, 3.0, 6.0]))
+ep.plot_error_map([a, b], channel="ε", keep=("eta", "tau"))
+```
+
+This replaces the plotting of FNO4d's `contour_v_plot` (kept, unused) for the current grids: the axes come from the stored grid, and the channels are named.
+
+#### `plot_planes(sets, event=0, channel=0, plane=('x', 'y'), at=None, sweep=None, show_diff=True, cmap='viridis', figsize_per=(3.4, 3.0))`
+
+Truth, then each run's prediction (and difference) on a plane, for a few slices.
+
+Rows: the truth, then per run its prediction and, with `show_diff`, prediction minus truth. Columns: the values of `sweep = (axis, [values])` (default: three τ, or three η if τ is on the plane). `at` fixes the remaining axis in physical units. Truth and predictions share a colour scale per column; the differences share a symmetric one per column.
+
+#### `plot_contours(sets, event=0, channel=0, plane=('x', 'y'), at=None, sweep=None, fracs=(0.1, 0.3, 0.6, 0.9), levels=None, cmap='viridis', figsize_per=(4.2, 3.8))`
+
+The truth as an image with its contours (solid) and each run's (dashed).
+
+Contour levels: for the energy density the CDF levels of `fracs` (the hottest cells that hold that fraction of the total, `cdf_level`) of the truth in each panel; for a velocity, or with `levels` given, those values. The same levels are drawn for truth and predictions, so a shifted or swollen dashed line is the model's error.
+
+#### `plot_eta_profile(sets, channel=0, taus=None, events=None, ratio=True, figsize_per=(4.2, 3.6))`
+
+Transverse averages against η_s at a few τ: the truth (black) and each run.
+
+`channel`: one channel (index or name), `'vr'` or `'vT'`, a list of them, or `'all'` (ε, vx, vy, vz, v_r; one pair of rows each). ε is the plain mean over x and y; velocities are energy-weighted (`eta_profiles`). One column per τ (default: the first step, ~2 and ~5 fm/c later), averaged over the stored events (`events`: one event or a list). Under each profile, with `ratio`, prediction / truth for ε and prediction − truth for a velocity.
+
+#### `eta_profiles(ep, quantities=PROFILE_QUANTITIES, tau=None, events=None)`
+
+Transverse averages against eta_s at one tau: `{q: (truth, prediction)}` and eta.
+
+Quantities: `'ε'` (or `'e'`) the plain mean over x and y; `'vx'`, `'vy'`, `'vz'` the energy-weighted means sum(e v) / sum(e); `'vr'` the energy-weighted radial velocity about the slice's energy centroid; `'vT'` the energy-weighted |v_T|. The weights are the TRUE e for both truth and prediction, so a difference is a velocity error, not a shift of the weights. Averaged over the stored events (`events`: one event or a list); a slice without energy gives NaN.
+
+#### `eta_profile(ep, channel=0, tau=None, events=None)`
+
+One quantity of `eta_profiles`: `(eta, truth, prediction)`. `channel` is a channel (index or name) or `'vr'` / `'vT'`.
+
+#### `plot_error_map(sets, channel=0, keep=('eta', 'tau'), stat='max', events=None, log=False, source='auto', figsize_per=(4.4, 3.4))`
+
+|prediction − truth| over two axes, reduced over the rest and the events.
+
+`stat='max'` finds where the worst cells sit (an edge of the η or τ window shows as a band along that edge); `'mean'` the typical error. One panel per run, one scale. For keep = (η, τ) or (x, y) the error summary covers all scored events; other planes, or `events` given, read the stored fields (`source`: `'auto'`, `'summary'`, `'fields'`; see `eval_store.abs_error_map`).
+
+#### `plot_diag(sets, panels=DIAG_PANELS, vz=True, figsize_per=(3.8, 3.0))`
+
+The field-diagnostics curves against τ, one line per run (prediction / truth).
+
+Needs `diag/field_diagnostics.npz` next to each evaluation (`field_diagnostics: enabled`). With `vz`, two more panels: the rms over η of the odd and the even part of the vz bias, per τ.
+
+#### `plot_vz_bias(sets, part='odd', figsize_per=(4.4, 3.4))`
+
+The vz bias (`part` = 'odd', 'even' or 'all') over (η, τ), one panel per run.
+
+#### `summary_rows(sets, keys=SUMMARY_KEYS)`
+
+One row per metric, one column per run: per-field nRMSE and MaxError from `metrics_eval.json` and the diagnostics summary. For a table widget or pandas.
+
+#### `cdf_level(field, frac)`
+
+The value above which the cells hold `frac` of the field's total.
+
+For a non-negative field such as the energy density: the contour at `cdf_level(e, 0.3)` encloses the hottest cells that together carry 30 % of the energy (the CDF levels of FNO4d's contour plots).
+
+#### `sweep_values(ep, axis)`
+
+Three cell centres of `axis` for the columns of a figure: for tau the first predicted step and ~2 and ~5 fm/c later; for eta 0 and half and 90 % of the edge; for x or y 0 and a quarter and half of the edge.
+
+#### `default_sweep(ep, plane)`
+
+`(axis, values)` for the columns: the first of tau, eta, y, x not on the plane.
+
 ## Training helpers
 
 ### `glacierfno.training_utils`
@@ -5985,11 +6533,12 @@ Read by `train.py`. `resume.py` reads the same keys ([below](#workflow_torchconf
 
 ### Normalization
 
-| key                   | in the config | if missing | meaning                                                                                                                                                     |
-| --------------------- | ------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `normalization.name`  | `none`        | `none`     | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md)) |
-| `normalization.alpha` |               | `1.0`      | exponent of cosh(η), read by `cosh_etau75_3d` only                                                                                                          |
-| `norm_chunk_size`     | `64`          | `64`       | events per chunk when the data-driven reference is fitted                                                                                                   |
+| key                       | in the config       | if missing | meaning                                                                                                                                                     |
+| ------------------------- | ------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `normalization.name`      | `none`              | `none`     | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md)) |
+| `normalization.alpha`     |                     | `1.0`      | exponent of cosh(η), read by `cosh_etau75_3d` only                                                                                                          |
+| `normalization.vz_target` | *commented* (`raw`) | `raw`      | `raw`, or `minus_tanh_eta`: train on vz − tanh(ηs); undone, with                                                                                            |
+| `norm_chunk_size`         | `64`                | `64`       | events per chunk when the data-driven reference is fitted                                                                                                   |
 
 ### Downsampling
 
@@ -6033,13 +6582,14 @@ A mode other than `trajectory` with `loss_positions: all` needs a τ-safe `model
 
 ### Model
 
-| key               | in the config      | if missing | meaning                                                                                                                                 |
-| ----------------- | ------------------ | ---------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `model_type`      | `fno`              | `fno`      | `fno`, `causal_fno4d`, `causal_fno4d_tau_eta`, `loglo_tau_eta` ([Models](https://glacier-hic.github.io/glacier-ml-fno/models/index.md)) |
-| `hidden_channels` | `16`               | *required* | width of the FNO layers                                                                                                                 |
-| `n_modes`         | `[32, 32, 16, 16]` | *required* | Fourier modes `[x, y, eta, tau]`, one key for every model type; `fno` uses all four, the causal and LOGLO models the first three        |
-| `causal_fno4d`    | *commented*        | `{}`       | keyword arguments of `CausalFNO4D` / `CausalFNO4DTauEta`, below                                                                         |
-| `loglo_tau_eta`   | *commented*        | `{}`       | keyword arguments of `LogLoTauEta`, below                                                                                               |
+| key               | in the config      | if missing | meaning                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------- | ------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model_type`      | `fno`              | `fno`      | `fno`, `causal_fno4d`, `causal_fno4d_tau_eta`, `loglo_tau_eta` ([Models](https://glacier-hic.github.io/glacier-ml-fno/models/index.md))                                                                                                                                                                                                                             |
+| `hidden_channels` | `16`               | *required* | width of the FNO layers                                                                                                                                                                                                                                                                                                                                             |
+| `n_modes`         | `[32, 32, 16, 16]` | *required* | Fourier modes `[x, y, eta, tau]`, one key for every model type; `fno` uses all four, the causal and LOGLO models the first three                                                                                                                                                                                                                                    |
+| `domain_padding`  | *commented*        | none       | `fno` only: fraction of each axis `[x, y, eta, tau]` zero-padded on both sides inside the network (after lifting, cropped before projection), so the periodic wrap lands in unscored cells; a number, a list or `{eta: 0.125, tau: 0.0625}` ([Domain padding](https://glacier-hic.github.io/glacier-ml-fno/models/fno4d/#domain-padding-against-the-periodic-wrap)) |
+| `causal_fno4d`    | *commented*        | `{}`       | keyword arguments of `CausalFNO4D` / `CausalFNO4DTauEta`, below                                                                                                                                                                                                                                                                                                     |
+| `loglo_tau_eta`   | *commented*        | `{}`       | keyword arguments of `LogLoTauEta`, below                                                                                                                                                                                                                                                                                                                           |
 
 `causal_fno4d:` (the config's commented example sets `n_layers: 7`, `tau_max: 12.4`, `eta_max: 5.0`); the defaults are the constructor's, except `eta_max`:
 
@@ -6075,18 +6625,26 @@ A mode other than `trajectory` with `loss_positions: all` needs a τ-safe `model
 
 ### Training
 
-| key                | in the config | if missing | meaning                                            |
-| ------------------ | ------------- | ---------- | -------------------------------------------------- |
-| `n_epochs`         | `1`           | *required* | epochs                                             |
-| `batch_size`       | `1`           | *required* | training batch size                                |
-| `test_batch_sizes` | `[2]`         | `[10]`     | validation batch size(s)                           |
-| `eval_interval`    | `2`           | `2`        | validate every N epochs                            |
-| `checkpoint_freq`  | `null`        | `null`     | write `checkpoint_N/` every N epochs; `null` = off |
-| `min_save_epoch`   | `null`        | `null` (0) | no best-model save before this epoch               |
-| `save_last`        | `true`        | `true`     | write `last_model.pt`, needed to resume            |
-| `lr`               | `8.0e-3`      | *required* | AdamW learning rate (cosine annealing, `T_max=30`) |
-| `weight_decay`     | `1.0e-4`      | `1e-4`     | AdamW weight decay                                 |
-| `log_directly`     | `true`        | `true`     | write `odir/training.log`                          |
+| key                       | in the config | if missing | meaning                                                                                                                                                                                                                                                                     |
+| ------------------------- | ------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `n_epochs`                | `1`           | *required* | epochs                                                                                                                                                                                                                                                                      |
+| `batch_size`              | `1`           | *required* | training batch size                                                                                                                                                                                                                                                         |
+| `test_batch_sizes`        | `[2]`         | `[10]`     | validation batch size(s)                                                                                                                                                                                                                                                    |
+| `eval_interval`           | `2`           | `2`        | validate every N epochs                                                                                                                                                                                                                                                     |
+| `checkpoint_freq`         | `null`        | `null`     | write `checkpoint_N/` every N epochs; `null` = off                                                                                                                                                                                                                          |
+| `min_save_epoch`          | `null`        | `null` (0) | no best-model save before this epoch                                                                                                                                                                                                                                        |
+| `save_last`               | `true`        | `true`     | write `last_model.pt`, needed to resume                                                                                                                                                                                                                                     |
+| `lr`                      | `8.0e-3`      | *required* | AdamW learning rate at epoch 0                                                                                                                                                                                                                                              |
+| `lr_schedule.name`        | `cosine`      | `cosine`   | `cosine`, `cosine_restarts`, `cosine_fixed` ([Learning-rate schedule](https://glacier-hic.github.io/glacier-ml-fno/train/training/#learning-rate-schedule))                                                                                                                 |
+| `lr_schedule.period`      | `null`        | `null`     | epochs: `null` = `n_epochs` for `cosine`, 30 for the others                                                                                                                                                                                                                 |
+| `lr_schedule.period_mult` | `1`           | `1`        | `cosine_restarts`: each cycle this many times longer (integer)                                                                                                                                                                                                              |
+| `lr_schedule.eta_min`     | `0.0`         | `0.0`      | lowest learning rate                                                                                                                                                                                                                                                        |
+| `h1_periodic`             | *commented*   | `true`     | H1 loss finite differences per axis `[x, y, eta, tau]`: `true` periodic, `false` one-sided at the edges; a bool, a list or `{eta: false, tau: false}` ([The H1 loss at the edges](https://glacier-hic.github.io/glacier-ml-fno/train/training/#the-h1-loss-at-the-edges))   |
+| `best_metric`             | *commented*   | `l2`       | the validation loss that picks `best_model_state_dict.pt`: `l2` or `h1`                                                                                                                                                                                                     |
+| `vacuum_velocity_mask`    | *commented*   | off        | `{e_min: 0.05}`: leave vx, vy, vz out of the training and validation losses where the true e < e_min (GeV/fm³); trajectory windowing only ([Velocities in near-vacuum cells](https://glacier-hic.github.io/glacier-ml-fno/train/training/#velocities-in-near-vacuum-cells)) |
+| `seed`                    | *commented*   | `null`     | seeds Python, NumPy, torch and the window sampler; `null` = unseeded                                                                                                                                                                                                        |
+| `weight_decay`            | `1.0e-4`      | `1e-4`     | AdamW weight decay                                                                                                                                                                                                                                                          |
+| `log_directly`            | `true`        | `true`     | write `odir/training.log`                                                                                                                                                                                                                                                   |
 
 ### Loader
 
@@ -6114,74 +6672,85 @@ Read by `resume.py`. The data, model, optimizer and loader keys are those of `tr
 
 Read by `evaluate.py`. The architecture and the data preparation come from the training config named by `train_config` (`hidden_channels`, `n_modes`, `model_type`, `causal_fno4d`, `loglo_tau_eta`, `windowing`, `train_ratio`, the slices, `downsample`, `group_split`, and `input_dir`/`input_files` when the training files are scored), so they always match the model. The normalizer is `normalizer.npz` from the model directory; without it the script stops.
 
-| key                                     | in the config        | if missing                                                               | meaning                                                                                                                                                                                                   |
-| --------------------------------------- | -------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `train_config`                          | `./config.yaml`      | *required*                                                               | the training config of the run                                                                                                                                                                            |
-| `model_dir`                             | `./checkpoints`      | the training config's `model_dir`, else its `odir`                       | the checkpoint directory                                                                                                                                                                                  |
-| `checkpoint_type`                       | `best`               | `best`                                                                   | `best` (`best_model_state_dict.pt`), `last` (`last_model.pt`), `checkpoint_N`                                                                                                                             |
-| `checkpoint_epoch`                      | *commented*          | `10`                                                                     | N for `checkpoint_N`                                                                                                                                                                                      |
-| `data_source`                           | *commented*          | the training run's when its files are scored, else `local`               | `local`, `osdf`, `gcs`                                                                                                                                                                                    |
-| `remote_mode`                           |                      | the training run's when its files are scored, else `download`            | `download` or `stream`                                                                                                                                                                                    |
-| `use_train_split`                       | `true`               | `true`                                                                   | `true`: score the held-out validation split of the training files                                                                                                                                         |
-| `eval_input_files`                      | *commented*          | none                                                                     | separate files to score instead                                                                                                                                                                           |
-| `eval_input_dir`                        | *commented*          | `.`                                                                      | their directory or remote URI                                                                                                                                                                             |
-| `nevents`                               | `-1`                 | `-1`                                                                     | cap on events read; `-1` = all                                                                                                                                                                            |
-| `eval_overlap`                          | `exclude`            | `exclude`                                                                | events the model was trained on (by the run's `data_manifest.json`): `exclude`, `report`, `error`, `off` ([Train, test and overlap](https://glacier-hic.github.io/glacier-ml-fno/train/overlap/index.md)) |
-| `h5_key`, `unique_bg`, `reader`, `ntau` |                      | the training config's                                                    | as for training                                                                                                                                                                                           |
-| `cache_dir`                             | *commented*          | the training run's (when its files are scored), else `./cache/eval_data` | remote downloads                                                                                                                                                                                          |
-| `overwrite_cache`                       |                      | `false`                                                                  | fetch again                                                                                                                                                                                               |
-| `gcs_key_file`                          | *commented*          | the training run's (when its files are scored)                           | GCS key                                                                                                                                                                                                   |
-| `active_threshold`                      | `0.3`                | `0.3`                                                                    | energy-density mask in GeV/fm³ for the relative metrics; `0` = off                                                                                                                                        |
-| `eval_batch_size`                       | `8`                  | `8`                                                                      | inference batch size                                                                                                                                                                                      |
-| `metric_backend`                        | `numpy`              | `numpy`                                                                  | `numpy` or `torch` (FFT metrics on the GPU)                                                                                                                                                               |
-| `odir`                                  | `./out_eval`         | `./out_eval`                                                             | `metrics_eval.json`, `dashboard.png`, `nrmse_heatmap.png`                                                                                                                                                 |
-| `save_figures`                          | `true`               | `true`                                                                   | write the figures                                                                                                                                                                                         |
-| `rollout.enabled`                       | *commented*          | `false`                                                                  | score a growing-prefix rollout against teacher forcing; needs a τ-safe `model_type`; costs ~T²/2 slice passes                                                                                             |
-| `rollout.n_events`                      | *commented* (`4`)    | `4`                                                                      | events to roll                                                                                                                                                                                            |
-| `rollout.n_steps`                       | *commented* (`null`) | `null`                                                                   | steps; `null` = the whole trajectory                                                                                                                                                                      |
-| `rollout.batch_size`                    | *commented* (`1`)    | `1`                                                                      | rollout batch size                                                                                                                                                                                        |
+| key                                     | in the config        | if missing                                                               | meaning                                                                                                                                                                                                                                                                                 |
+| --------------------------------------- | -------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `train_config`                          | `./config.yaml`      | *required*                                                               | the training config of the run                                                                                                                                                                                                                                                          |
+| `model_dir`                             | `./checkpoints`      | the training config's `model_dir`, else its `odir`                       | the checkpoint directory                                                                                                                                                                                                                                                                |
+| `checkpoint_type`                       | `best`               | `best`                                                                   | `best` (`best_model_state_dict.pt`), `last` (`last_model.pt`), `checkpoint_N`                                                                                                                                                                                                           |
+| `checkpoint_epoch`                      | *commented*          | `10`                                                                     | N for `checkpoint_N`                                                                                                                                                                                                                                                                    |
+| `data_source`                           | *commented*          | the training run's when its files are scored, else `local`               | `local`, `osdf`, `gcs`                                                                                                                                                                                                                                                                  |
+| `remote_mode`                           |                      | the training run's when its files are scored, else `download`            | `download` or `stream`                                                                                                                                                                                                                                                                  |
+| `use_train_split`                       | `true`               | `true`                                                                   | `true`: score the held-out validation split of the training files                                                                                                                                                                                                                       |
+| `eval_input_files`                      | *commented*          | none                                                                     | separate files to score instead                                                                                                                                                                                                                                                         |
+| `eval_input_dir`                        | *commented*          | `.`                                                                      | their directory or remote URI                                                                                                                                                                                                                                                           |
+| `nevents`                               | `-1`                 | `-1`                                                                     | cap on events read; `-1` = all                                                                                                                                                                                                                                                          |
+| `eval_overlap`                          | `exclude`            | `exclude`                                                                | events the model was trained on (by the run's `data_manifest.json`): `exclude`, `report`, `error`, `off` ([Train, test and overlap](https://glacier-hic.github.io/glacier-ml-fno/train/overlap/index.md))                                                                               |
+| `h5_key`, `unique_bg`, `reader`, `ntau` |                      | the training config's                                                    | as for training                                                                                                                                                                                                                                                                         |
+| `cache_dir`                             | *commented*          | the training run's (when its files are scored), else `./cache/eval_data` | remote downloads                                                                                                                                                                                                                                                                        |
+| `overwrite_cache`                       |                      | `false`                                                                  | fetch again                                                                                                                                                                                                                                                                             |
+| `gcs_key_file`                          | *commented*          | the training run's (when its files are scored)                           | GCS key                                                                                                                                                                                                                                                                                 |
+| `active_threshold`                      | `0.3`                | `0.3`                                                                    | energy-density mask in GeV/fm³ for the relative metrics; `0` = off                                                                                                                                                                                                                      |
+| `eval_batch_size`                       | `8`                  | `8`                                                                      | inference batch size                                                                                                                                                                                                                                                                    |
+| `metric_backend`                        | `numpy`              | `numpy`                                                                  | `numpy` or `torch` (FFT metrics on the GPU)                                                                                                                                                                                                                                             |
+| `odir`                                  | `./out_eval`         | `./out_eval`                                                             | `metrics_eval.json`, `dashboard.png`, `nrmse_heatmap.png`                                                                                                                                                                                                                               |
+| `save_figures`                          | `true`               | `true`                                                                   | write the figures: `dashboard.png`, `nrmse_heatmap.png`, `contours.png`, `error_map.png`                                                                                                                                                                                                |
+| `save_predictions`                      | *commented*          | `false`                                                                  | `true` (the first 10 events), N (the first N) or `all`: write `odir/predictions.h5`, prediction and truth in physical units, for `glacierfno.eval_plots` and the viewers in `notebooks/` ([Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md)) |
+| `error_summary`                         |                      | `true`                                                                   | write `odir/error_summary.{npz,json}`:                                                                                                                                                                                                                                                  |
+| `field_diagnostics.enabled`             | *commented*          | `false`                                                                  | write `odir/diag/field_diagnostics.{json,npz,png}`: the vz bias split into its odd and even parts in η, dS/dη and dE/dη of prediction over truth per τ, the transverse power of e, cells above `e_fo`                                                                                   |
+| `field_diagnostics.weight_threshold`    | *commented* (`0.3`)  | `active_threshold`                                                       | true e (GeV/fm³) above which cells weight the vz bias                                                                                                                                                                                                                                   |
+| `field_diagnostics.e_fo`                | *commented* (`0.18`) | `0.18`                                                                   | e (GeV/fm³) of the freeze-out cell count                                                                                                                                                                                                                                                |
+| `field_diagnostics.eta_window`          |                      | `3.0`                                                                    |                                                                                                                                                                                                                                                                                         |
+| `field_diagnostics.midrap_eta`          |                      | `1.0`                                                                    |                                                                                                                                                                                                                                                                                         |
+| `field_diagnostics.edge_eta`            |                      | `4.0`                                                                    |                                                                                                                                                                                                                                                                                         |
+| `rollout.enabled`                       | *commented*          | `false`                                                                  | score a growing-prefix rollout against teacher forcing; needs a τ-safe `model_type`; costs ~T²/2 slice passes                                                                                                                                                                           |
+| `rollout.n_events`                      | *commented* (`4`)    | `4`                                                                      | events to roll                                                                                                                                                                                                                                                                          |
+| `rollout.n_steps`                       | *commented* (`null`) | `null`                                                                   | steps; `null` = the whole trajectory                                                                                                                                                                                                                                                    |
+| `rollout.batch_size`                    | *commented* (`1`)    | `1`                                                                      | rollout batch size                                                                                                                                                                                                                                                                      |
 
 ## workflow_mlx/config.yaml
 
 Read by `workflow_mlx/train.py`, the plain MLX training test. The data, remote and output keys mean what they mean for `workflow_torch`; the table lists what the file sets and what the MLX script uses if a key is missing.
 
-| key                                                                  | in the config                                     | if missing                          | meaning                                                                                            |
-| -------------------------------------------------------------------- | ------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `data_source`                                                        | `osdf`                                            | `local`                             | as above                                                                                           |
-| `remote_mode`                                                        | `download`                                        | `download`                          | as above                                                                                           |
-| `input_dir`                                                          | `osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro` | `.`                                 | as above                                                                                           |
-| `input_files`                                                        | the two files of the test production              | *required*                          | as above                                                                                           |
-| `cache_dir`                                                          | `../data/cache`                                   | `./data`                            | as above                                                                                           |
-| `overwrite_cache`, `gcs_key_file`, `output_prefix`                   |                                                   | `false`, none, none                 | as above                                                                                           |
-| `reader`                                                             | `pyglacier`                                       | `pyglacier`                         | as above                                                                                           |
-| `h5_key`                                                             | *commented* (`arr`)                               | `arr`                               | as above                                                                                           |
-| `unique_bg`, `ntau`, `start_event`, `group_split`, `duplicate_check` |                                                   | `null`, `null`, `0`, `true`, `warn` | as above                                                                                           |
-| `nevents_in`                                                         | `-1`                                              | `-1`                                | as above                                                                                           |
-| `odir`                                                               | `./out`                                           | *required*                          | `training_mlx.log`, `metrics_mlx.json`, `training_curves_mlx.svg`                                  |
-| `model_dir`                                                          | `./checkpoints`                                   | `odir`                              | `best_model.safetensors`, `last_model.safetensors`, `normalizer.npz`, `data_manifest.json`         |
-| `model_type`                                                         | `fno`                                             | `fno`                               | `fno` only; anything else is refused                                                               |
-| `windowing`                                                          |                                                   | trajectory                          | `trajectory` only; anything else is refused                                                        |
-| `n_modes`                                                            | `[8, 8, 8, 8]`                                    | *required*                          | Fourier modes                                                                                      |
-| `hidden_channels`                                                    | `16`                                              | *required*                          | width                                                                                              |
-| `xyslice`                                                            | `[16, 48]`                                        | full axis                           | crop to 32 × 32                                                                                    |
-| `etaslice`                                                           | `[8, 24]`                                         | full axis                           | crop to 16                                                                                         |
-| `tauslice`                                                           | `[0, 40]`                                         | full axis                           | the first 40 frames                                                                                |
-| `normalization.name`                                                 | `etau75_3d`                                       | `none`                              | as above                                                                                           |
-| `norm_chunk_size`, `downsample`                                      |                                                   | `64`, none                          | as above                                                                                           |
-| `n_epochs`                                                           | `3`                                               | *required*                          | epochs                                                                                             |
-| `batch_size`                                                         | `2`                                               | *required*                          | training batch size                                                                                |
-| `test_batch_sizes`                                                   | `[2]`                                             | `[10]`                              | validation batch size(s)                                                                           |
-| `train_ratio`                                                        | `0.8`                                             | `0.8`                               | training fraction                                                                                  |
-| `lr`                                                                 | `0.001`                                           | *required*                          | AdamW learning rate at epoch 0; cosine annealing per epoch with `T_max` 30, as in `workflow_torch` |
-| `weight_decay`                                                       | `0.0001`                                          | `1e-4`                              | AdamW weight decay                                                                                 |
-| `eval_interval`                                                      | `1`                                               | `2`                                 | validate every N epochs                                                                            |
-| `checkpoint_freq`, `min_save_epoch`                                  |                                                   | none, none                          | as above                                                                                           |
-| `save_last`                                                          | `true`                                            | `true`                              | write the last model, optimizer state and `last_state.json`                                        |
-| `log_directly`                                                       |                                                   | `true`                              | write the log file                                                                                 |
-| `seed`                                                               | `0`                                               | `null`                              | seeds MLX (model init), torch (shuffle) and numpy; `null` = a different run each time              |
-| `loader.num_workers`                                                 | `2`                                               | `0`                                 | DataLoader workers (no top-level fallback)                                                         |
-| `loader.prefetch_factor`                                             | `1`                                               | `2`                                 | batches each worker reads ahead                                                                    |
-| `loader.locality_block`                                              |                                                   | `null`                              | as above                                                                                           |
+| key                                                                  | in the config                                     | if missing                          | meaning                                                                                    |
+| -------------------------------------------------------------------- | ------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------ |
+| `data_source`                                                        | `osdf`                                            | `local`                             | as above                                                                                   |
+| `remote_mode`                                                        | `download`                                        | `download`                          | as above                                                                                   |
+| `input_dir`                                                          | `osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro` | `.`                                 | as above                                                                                   |
+| `input_files`                                                        | the two files of the test production              | *required*                          | as above                                                                                   |
+| `cache_dir`                                                          | `../data/cache`                                   | `./data`                            | as above                                                                                   |
+| `overwrite_cache`, `gcs_key_file`, `output_prefix`                   |                                                   | `false`, none, none                 | as above                                                                                   |
+| `reader`                                                             | `pyglacier`                                       | `pyglacier`                         | as above                                                                                   |
+| `h5_key`                                                             | *commented* (`arr`)                               | `arr`                               | as above                                                                                   |
+| `unique_bg`, `ntau`, `start_event`, `group_split`, `duplicate_check` |                                                   | `null`, `null`, `0`, `true`, `warn` | as above                                                                                   |
+| `nevents_in`                                                         | `-1`                                              | `-1`                                | as above                                                                                   |
+| `odir`                                                               | `./out`                                           | *required*                          | `training_mlx.log`, `metrics_mlx.json`, `training_curves_mlx.svg`                          |
+| `model_dir`                                                          | `./checkpoints`                                   | `odir`                              | `best_model.safetensors`, `last_model.safetensors`, `normalizer.npz`, `data_manifest.json` |
+| `model_type`                                                         | `fno`                                             | `fno`                               | `fno` only; anything else is refused                                                       |
+| `windowing`                                                          |                                                   | trajectory                          | `trajectory` only; anything else is refused                                                |
+| `n_modes`                                                            | `[8, 8, 8, 8]`                                    | *required*                          | Fourier modes                                                                              |
+| `hidden_channels`                                                    | `16`                                              | *required*                          | width                                                                                      |
+| `xyslice`                                                            | `[16, 48]`                                        | full axis                           | crop to 32 × 32                                                                            |
+| `etaslice`                                                           | `[8, 24]`                                         | full axis                           | crop to 16                                                                                 |
+| `tauslice`                                                           | `[0, 40]`                                         | full axis                           | the first 40 frames                                                                        |
+| `normalization.name`                                                 | `etau75_3d`                                       | `none`                              | as above                                                                                   |
+| `norm_chunk_size`, `downsample`                                      |                                                   | `64`, none                          | as above                                                                                   |
+| `n_epochs`                                                           | `3`                                               | *required*                          | epochs                                                                                     |
+| `batch_size`                                                         | `2`                                               | *required*                          | training batch size                                                                        |
+| `test_batch_sizes`                                                   | `[2]`                                             | `[10]`                              | validation batch size(s)                                                                   |
+| `train_ratio`                                                        | `0.8`                                             | `0.8`                               | training fraction                                                                          |
+| `lr`                                                                 | `0.001`                                           | *required*                          | AdamW learning rate at epoch 0                                                             |
+| `lr_schedule`                                                        | `cosine`                                          | `cosine` over `n_epochs`            | as in `workflow_torch`, the same curve per epoch                                           |
+| `h1_periodic`                                                        | *commented*                                       | `true`                              | as in `workflow_torch`                                                                     |
+| `best_metric`                                                        |                                                   | `l2`                                | as in `workflow_torch`                                                                     |
+| `weight_decay`                                                       | `0.0001`                                          | `1e-4`                              | AdamW weight decay                                                                         |
+| `eval_interval`                                                      | `1`                                               | `2`                                 | validate every N epochs                                                                    |
+| `checkpoint_freq`, `min_save_epoch`                                  |                                                   | none, none                          | as above                                                                                   |
+| `save_last`                                                          | `true`                                            | `true`                              | write the last model, optimizer state and `last_state.json`                                |
+| `log_directly`                                                       |                                                   | `true`                              | write the log file                                                                         |
+| `seed`                                                               | `0`                                               | `null`                              | seeds MLX (model init), torch (shuffle) and numpy; `null` = a different run each time      |
+| `loader.num_workers`                                                 | `2`                                               | `0`                                 | DataLoader workers (no top-level fallback)                                                 |
+| `loader.prefetch_factor`                                             | `1`                                               | `2`                                 | batches each worker reads ahead                                                            |
+| `loader.locality_block`                                              |                                                   | `null`                              | as above                                                                                   |
 
 `lazy` and `loader.pin_memory` are not read by the MLX script: the source is always lazy and the batches stay on the host.
 
@@ -6203,10 +6772,11 @@ python/
     norm_utils.py, NormFn3d.py, NormFn.py, envelope_basis.py      normalization
     LossFn.py                 CombinedTemporalLoss
     eval.py, model_eval.py, rollout.py                           inference, metrics, rollout
+    eval_store.py, eval_plots.py                                 stored predictions, their plots
     training_utils.py, memory_utils.py, parse_training_log.py    run log, checkpoints, memory
     downsample.py, repad_h5.py, h5_inspect.py                    file tools (python -m ...)
     gcs_utils.py              GCS uploads and downloads
-    contour_v_plot.py, skinnycontour.py                          plotting
+    contour_v_plot.py, skinnycontour.py                          FNO4d's plotting (unused)
     fast_data/                MC-Glauber initial state, Milne finite-volume hydro and the
                               CausalLiquefier port; vendored verbatim by glacier-contrib's FastHydro
   neuralop_mlx/               the MLX port: models/, layers/, training/ (Trainer, AdamW, losses),
@@ -6231,6 +6801,9 @@ workflow_mlx/
   train.py, config.yaml       the plain MLX training test
   _model.py                   the MLX model factory, all five model types
   README.md, PLAN_train_mlx.md                    what exists, the plan for the full workflow
+notebooks/
+  eval_viewer.ipynb, eval_viewer.py   the evaluation viewer, Jupyter and marimo: slices,
+                              contours, error maps and diagnostics of runs' predictions.h5
 tools/
   install/                    install.sh, install_full.sh, check_install.sh, check_install_full.sh
   bench_reader.py             memory and speed of the data path

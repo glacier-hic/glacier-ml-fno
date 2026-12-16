@@ -1320,6 +1320,8 @@
       
         
       
+        
+      
     
     
     
@@ -1445,6 +1447,34 @@
     
   
     Evaluation and metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../train/viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Looking at predictions
   
 
     
@@ -2588,9 +2618,12 @@ remote and output keys are those of <code>workflow_torch/config.yaml</code>.</p>
 <li>No resume and no evaluation script yet.</li>
 </ul>
 <h2 id="the-learning-rate">The learning rate<a class="headerlink" href="#the-learning-rate" title="Permanent link">¶</a></h2>
-<p>The script uses <code>neuralop_mlx.training.cosine_annealing(lr, 30)</code>, the same per-epoch curve as
-the PyTorch workflow's <code>CosineAnnealingLR(T_max=30)</code>: the <code>Trainer</code> sets the rate at the start of
-every epoch and logs it (<code>lr=</code>). MLX's own <code>mlx.optimizers.cosine_decay</code> counts optimizer
+<p>The script reads <code>lr_schedule</code> as <code>workflow_torch</code> does
+(<a href="../../train/training/#learning-rate-schedule">Learning-rate schedule</a>) and hands the <code>Trainer</code>
+<code>glacierfno.lr_schedule.make_lr_fn(spec, lr)</code>, the closed form of the same PyTorch scheduler
+(<code>CosineAnnealingLR</code> or <code>CosineAnnealingWarmRestarts</code>), epoch for epoch: the <code>Trainer</code> sets the
+rate at the start of every epoch and logs it (<code>lr=</code>).
+<code>neuralop_mlx.training.cosine_annealing(lr, T_max)</code> stays available for a fixed period. MLX's own <code>mlx.optimizers.cosine_decay</code> counts optimizer
 updates, not epochs: handed to the optimizer with <code>decay_steps=30</code>, it reaches zero after 30
 batches, at 10 batches per epoch within the fourth epoch.</p>
 <div class="language-python highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">neuralop_mlx.training</span><span class="w"> </span><span class="kn">import</span> <span class="n">Trainer</span><span class="p">,</span> <span class="n">cosine_annealing</span>

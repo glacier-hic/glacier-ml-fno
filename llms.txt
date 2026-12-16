@@ -61,6 +61,7 @@ keys in comments. The default config trains one epoch on a public test productio
 - [Training: workflow_torch](https://glacier-hic.github.io/glacier-ml-fno/train/training/index.md): workflow_torch train.py and resume.py, their keys, outputs and checkpoints
 - [Windowing](https://glacier-hic.github.io/glacier-ml-fno/train/windowing/index.md): windowing modes (trajectory, autoregressive, window, pair), Tier 1 and Tier 2 starts
 - [Evaluation and metrics](https://glacier-hic.github.io/glacier-ml-fno/train/evaluation/index.md): evaluate.py and ModelEval, the metrics (nRMSE, bRMSE, fRMSE, ...) and outputs
+- [Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md): storing predictions (save_predictions), the plots of glacierfno.eval_plots and the viewers notebooks/eval_viewer.ipynb (Jupyter) and eval_viewer.py (marimo)
 - [Train, test and overlap](https://glacier-hic.github.io/glacier-ml-fno/train/overlap/index.md): event fingerprints, data_manifest.json, keeping trained events out of the test
 - [Memory on unified-memory GPUs](https://glacier-hic.github.io/glacier-ml-fno/train/memory/index.md): memory on unified-memory GPUs (GB10, Apple Silicon) and how to reduce it
 
@@ -83,7 +84,7 @@ keys in comments. The default config trains one epoch on a public test productio
 - [Python API](https://glacier-hic.github.io/glacier-ml-fno/api/index.md): the Python API reference, generated from the docstrings
 - [glacierfno.data](https://glacier-hic.github.io/glacier-ml-fno/api/data/index.md): glacierfno.data, build_source, EvolutionArray, datasets and loaders
 - [Normalization and losses](https://glacier-hic.github.io/glacier-ml-fno/api/norm/index.md): glacierfno.norm_utils, NormFn3d and LossFn (the normalizer, its array functions, the combined loss)
-- [Evaluation](https://glacier-hic.github.io/glacier-ml-fno/api/eval/index.md): evaluation, ModelEval and the rollout
+- [Evaluation](https://glacier-hic.github.io/glacier-ml-fno/api/eval/index.md): evaluation, ModelEval, the rollout, the prediction store and its plots
 - [glacierfno.remote](https://glacier-hic.github.io/glacier-ml-fno/api/remote/index.md): glacierfno.remote, OSDF and GCS access
 
 ## Reference

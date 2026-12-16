@@ -1320,6 +1320,8 @@
       
         
       
+        
+      
     
     
     
@@ -1445,6 +1447,34 @@
     
   
     Evaluation and metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../train/viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Looking at predictions
   
 
     
@@ -3317,11 +3347,26 @@ cosh_etau75_3d      — (ed * cosh(eta)^alpha)^0.75 * tau  (analytic eta)
 </code></pre></div>
 </details>
 
+<details class="velocity-target-(yaml-key--normalization:-{vz_target:-...})" open="">
+  <summary>Velocity target (YAML key  normalization: {vz_target: ...})</summary>
+  <div class="language-text highlight"><pre><span></span><code>raw             — vz (feature 3) as stored: the Cartesian lab velocity (default)
+minus_tanh_eta  — vz - tanh(eta_s): the deviation from Bjorken flow.  Cartesian
+                  vz runs from -1 to +1 across the eta grid, so the periodic
+                  eta axis of the spectral layers sees a jump of 2 where the
+                  edges meet; the difference has none (truncation error about
+                  100x smaller on the AuAu test grid).  Applied after the
+                  energy normalisation, independent of ``name``; the inverse
+                  adds tanh(eta_s) back and clips |vz| &lt;= 1.  Needs the eta
+                  grid (eta_min, deta) in grid_params.
+</code></pre></div>
+</details>
+
 <details class="yaml-example" open="">
   <summary>YAML example</summary>
   <div class="language-text highlight"><pre><span></span><code>normalization:
   name: none          # default; change to one of the names above
   alpha: 1.0          # only used by cosh_etau75_3d
+  vz_target: raw      # raw | minus_tanh_eta
 </code></pre></div>
 </details>
 

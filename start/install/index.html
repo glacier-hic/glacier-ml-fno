@@ -1438,6 +1438,8 @@
       
         
       
+        
+      
     
     
     
@@ -1563,6 +1565,34 @@
     
   
     Evaluation and metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../train/viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Looking at predictions
   
 
     
@@ -2473,6 +2503,18 @@
 
 
 <h1 id="install">Install<a class="headerlink" href="#install" title="Permanent link">¶</a></h1>
+<div class="admonition tip">
+<p class="admonition-title">Linux with an NVIDIA GPU: the training image needs no install</p>
+<p>To train and evaluate on Linux with an NVIDIA GPU (a workstation, a cluster, a cloud
+instance, the GB10), pull <code>ghcr.io/glacier-hic/glacier-ml-fno:cu126</code> or <code>:cu130</code>; PyTorch with
+CUDA, <code>glacierfno</code>, the neuraloperator fork and the OSDF tools are in it:
+<a href="../container/">Container</a>. Install from a clone, as on this page, to change the code, to
+work next to a GLACIER checkout in <code>js_fno</code>, or on a Mac.</p>
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-it<span class="w"> </span>--gpus<span class="w"> </span>all<span class="w"> </span>--ipc<span class="o">=</span>host<span class="w"> </span>--user<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="s2">:</span><span class="k">$(</span>id<span class="w"> </span>-g<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">    </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>ghcr.io/glacier-hic/glacier-ml-fno:cu130<span class="w">    </span><span class="c1"># :cu126 before Blackwell</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>glacier-fno-init<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>glacier-fno-check<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>fno-train<span class="w">                </span><span class="c1"># inside</span>
+</code></pre></div>
+</div>
 <p>glacier-ml-fno installs on top of a conda environment that already has Python and, on Linux,
 PyTorch for the GPU. <code>tools/install/install.sh</code> makes a virtual environment <code>venv/</code> on the active
 conda environment's Python with <code>--system-site-packages</code>, so it sees everything the conda
@@ -2480,12 +2522,10 @@ environment has, and adds only what is missing: PyTorch if it is not there, <cod
 <code>pyglacier.evolution_layout</code>, and the repository's own packages, editable. On the GB10 and other
 Linux machines with an NVIDIA GPU, build on GLACIER's <code>js_fno</code> environment; on a Mac, on an
 environment with MLX.</p>
-<div class="admonition warning">
+<div class="admonition note">
 <p class="admonition-title">macOS wheel: in the works</p>
-<p>For clusters and cloud GPUs (Lambda, ...) the training image needs no install:
-<a href="../container/">Container</a>. A macOS wheel, as GLACIER has one, is being prepared; until
-then, install from a clone with <code>tools/install/install.sh</code> into a conda environment, as
-described here.</p>
+<p>A macOS wheel, as GLACIER has one, is being prepared; until then, install from a clone with
+<code>tools/install/install.sh</code> into a conda environment, as described here.</p>
 </div>
 <h2 id="1-install">1. Install<a class="headerlink" href="#1-install" title="Permanent link">¶</a></h2>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"><input id="__tabbed_1_2" name="__tabbed_1" type="radio"><div class="tabbed-labels"><label for="__tabbed_1_1">GB10 / Linux</label><label for="__tabbed_1_2">Mac</label></div>
@@ -2495,12 +2535,12 @@ described here.</p>
 checkout. If you do not have it yet, make it from a glacier checkout as described on
 GLACIER's <a href="https://glacier-hic.github.io/glacier/install/source/">Source build</a> page
 (<code>bash tools/conda_install/install_js_fno_build_minimal.sh</code>, then <code>conda activate js_fno</code>).</p>
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>conda<span class="w"> </span>activate<span class="w"> </span>js_fno
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/glacier-hic/glacier-ml-fno.git
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="nb">cd</span><span class="w"> </span>glacier-ml-fno
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>bash<span class="w"> </span>tools/install/check_install.sh<span class="w">      </span><span class="c1"># dry run: what install.sh would do, nothing installed</span>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>bash<span class="w"> </span>tools/install/install.sh<span class="w">            </span><span class="c1"># venv/ on top of js_fno; --gcs adds Google Cloud Storage</span>
-<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="nb">source</span><span class="w"> </span>venv/bin/activate
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>conda<span class="w"> </span>activate<span class="w"> </span>js_fno
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/glacier-hic/glacier-ml-fno.git
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="nb">cd</span><span class="w"> </span>glacier-ml-fno
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>bash<span class="w"> </span>tools/install/check_install.sh<span class="w">      </span><span class="c1"># dry run: what install.sh would do, nothing installed</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>bash<span class="w"> </span>tools/install/install.sh<span class="w">            </span><span class="c1"># venv/ on top of js_fno; --gcs adds Google Cloud Storage</span>
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="nb">source</span><span class="w"> </span>venv/bin/activate
 </code></pre></div>
 <p><code>check_install.sh</code> ends with <code>ALL CHECKS PASSED</code> and <code>Safe to run: bash tools/install/install.sh</code>.
 In every new shell, activate both: <code>conda activate js_fno</code>, then <code>source venv/bin/activate</code>.</p>
@@ -2508,11 +2548,11 @@ In every new shell, activate both: <code>conda activate js_fno</code>, then <cod
 <div class="tabbed-block">
 <p>On Apple Silicon, the MLX port needs an environment with MLX; the MLX guide uses one called
 <code>fno_env_mlx</code>:</p>
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>conda<span class="w"> </span>create<span class="w"> </span>-n<span class="w"> </span>fno_env_mlx<span class="w"> </span><span class="nv">python</span><span class="o">=</span><span class="m">3</span>.13
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>conda<span class="w"> </span>activate<span class="w"> </span>fno_env_mlx
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/glacier-hic/glacier-ml-fno.git
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="nb">cd</span><span class="w"> </span>glacier-ml-fno
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>bash<span class="w"> </span>tools/install/install.sh<span class="w"> </span>--conda<span class="w">    </span><span class="c1"># into fno_env_mlx itself, no venv</span>
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>conda<span class="w"> </span>create<span class="w"> </span>-n<span class="w"> </span>fno_env_mlx<span class="w"> </span><span class="nv">python</span><span class="o">=</span><span class="m">3</span>.13
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>conda<span class="w"> </span>activate<span class="w"> </span>fno_env_mlx
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/glacier-hic/glacier-ml-fno.git
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="nb">cd</span><span class="w"> </span>glacier-ml-fno
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>bash<span class="w"> </span>tools/install/install.sh<span class="w"> </span>--conda<span class="w">    </span><span class="c1"># into fno_env_mlx itself, no venv</span>
 </code></pre></div>
 <p>On macOS the script installs <code>torch</code> and <code>torchvision</code> from PyPI and the <code>osdf</code> and <code>mlx</code>
 extras. Without <code>--conda</code> it makes <code>venv/</code> on the environment's Python instead, as on Linux.
@@ -2612,32 +2652,32 @@ stack uses the Mac's GPU (<a href="../../mlx/">MLX and C++</a>).</p>
 </tbody>
 </table>
 <p>By hand, in an environment that already has torch and a pyglacier with <code>evolution_layout</code>:</p>
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span><span class="s2">"python[osdf]"</span><span class="w">                      </span><span class="c1"># glacierfno + neuralop_mlx</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span>external/neuraloperator-4d-2.0.0<span class="w">    </span><span class="c1"># the PyTorch FNO fork</span>
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span><span class="s2">"python[osdf]"</span><span class="w">                      </span><span class="c1"># glacierfno + neuralop_mlx</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span>external/neuraloperator-4d-2.0.0<span class="w">    </span><span class="c1"># the PyTorch FNO fork</span>
 </code></pre></div>
 <h2 id="3-verify">3. Verify<a class="headerlink" href="#3-verify" title="Permanent link">¶</a></h2>
 <div class="tabbed-set tabbed-alternate" data-tabs="2:2"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio"><input id="__tabbed_2_2" name="__tabbed_2" type="radio"><div class="tabbed-labels"><label for="__tabbed_2_1">GB10 / Linux</label><label for="__tabbed_2_2">Mac</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())"</span>
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"import glacierfno.data, glacierfno.remote, neuralop, torch; print(torch.cuda.is_available())"</span>
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"import torch; print(torch.__version__, torch.version.cuda, torch.cuda.is_available())"</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"import glacierfno.data, glacierfno.remote, neuralop, torch; print(torch.cuda.is_available())"</span>
 </code></pre></div>
 <p>On the GB10 the first prints <code>2.11.0+cu130 13.0 True</code>; the last word must be <code>True</code> for
 training on the GPU. The second checks that the reader, the remote access and the fork import.</p>
 </div>
 <div class="tabbed-block">
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"import neuralop_mlx; import neuralop; import mlx.core; import torch; print('OK')"</span>
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"import glacierfno.data, glacierfno.remote; print('glacierfno OK')"</span>
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"import neuralop_mlx; import neuralop; import mlx.core; import torch; print('OK')"</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"import glacierfno.data, glacierfno.remote; print('glacierfno OK')"</span>
 </code></pre></div>
 </div>
 </div>
 </div>
 <p>Which <code>pyglacier</code> you got, and that it has the format module:</p>
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"import pyglacier, pyglacier.evolution_layout; print(pyglacier.__file__)"</span>
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"import pyglacier, pyglacier.evolution_layout; print(pyglacier.__file__)"</span>
 </code></pre></div>
 <p>The test suite runs from the repository root (<code>pip install -e "python[test]"</code> adds pytest if the
 environment has none):</p>
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>python<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>-q
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>python<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>-q
 </code></pre></div>
 <p>On the GB10: 451 passed, 45 skipped (the MLX tests, without mlx), 1 expected failure (the
 four-momentum conservation of the <code>fast_data</code> deposit in the Bjorken-flow frame, an open problem).
@@ -2671,7 +2711,7 @@ and skip without it. On a Mac, the MLX tests are listed file by file in
 </tr>
 <tr>
 <td><code>tools/install_marimo.sh</code></td>
-<td>installs marimo into the active environment, for the interactive notebooks; not part of the base install</td>
+<td>installs marimo into the active environment, for the viewer <code>notebooks/eval_viewer.py</code> (<a href="../../train/viewer/">Looking at predictions</a>); not part of the base install (also <code>pip install -e "python[viewer]"</code>)</td>
 </tr>
 <tr>
 <td><code>tools/setup_nbstripout.sh</code></td>
@@ -2680,9 +2720,9 @@ and skip without it. On a Mac, the MLX tests are listed file by file in
 </tbody>
 </table>
 <h2 id="this-site">This site<a class="headerlink" href="#this-site" title="Permanent link">¶</a></h2>
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span><span class="s2">"python[docs]"</span><span class="w">          </span><span class="c1"># once, in the venv</span>
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>mkdocs<span class="w"> </span>serve<span class="w"> </span>-a<span class="w"> </span><span class="m">0</span>.0.0.0:8010<span class="w">           </span><span class="c1"># from the repository root</span>
-<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>mkdocs<span class="w"> </span>build<span class="w"> </span>--strict<span class="w">                  </span><span class="c1"># into _site/</span>
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span><span class="s2">"python[docs]"</span><span class="w">          </span><span class="c1"># once, in the venv</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>mkdocs<span class="w"> </span>serve<span class="w"> </span>-a<span class="w"> </span><span class="m">0</span>.0.0.0:8010<span class="w">           </span><span class="c1"># from the repository root</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>mkdocs<span class="w"> </span>build<span class="w"> </span>--strict<span class="w">                  </span><span class="c1"># into _site/</span>
 </code></pre></div>
 <h2 id="next-steps">Next steps<a class="headerlink" href="#next-steps" title="Permanent link">¶</a></h2>
 <ul>

@@ -1320,6 +1320,8 @@
       
         
       
+        
+      
     
     
     
@@ -1445,6 +1447,34 @@
     
   
     Evaluation and metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../train/viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Looking at predictions
   
 
     
@@ -2857,6 +2887,12 @@ configs, <code>local</code> if missing) and <code>test_batch_sizes</code> (<code
 <td>exponent of cosh(η), read by <code>cosh_etau75_3d</code> only</td>
 </tr>
 <tr>
+<td><code>normalization.vz_target</code></td>
+<td><em>commented</em> (<code>raw</code>)</td>
+<td><code>raw</code></td>
+<td><code>raw</code>, or <code>minus_tanh_eta</code>: train on vz − tanh(η<sub>s</sub>); undone, with |vz| capped at 1, wherever the normalizer is inverted</td>
+</tr>
+<tr>
 <td><code>norm_chunk_size</code></td>
 <td><code>64</code></td>
 <td><code>64</code></td>
@@ -3036,6 +3072,12 @@ the target from its input. A causal model at a window of 1 (<code>pair</code>) i
 <td><code>[32, 32, 16, 16]</code></td>
 <td><em>required</em></td>
 <td>Fourier modes <code>[x, y, eta, tau]</code>, one key for every model type; <code>fno</code> uses all four, the causal and LOGLO models the first three</td>
+</tr>
+<tr>
+<td><code>domain_padding</code></td>
+<td><em>commented</em></td>
+<td>none</td>
+<td><code>fno</code> only: fraction of each axis <code>[x, y, eta, tau]</code> zero-padded on both sides inside the network (after lifting, cropped before projection), so the periodic wrap lands in unscored cells; a number, a list or <code>{eta: 0.125, tau: 0.0625}</code> (<a href="../../models/fno4d/#domain-padding-against-the-periodic-wrap">Domain padding</a>)</td>
 </tr>
 <tr>
 <td><code>causal_fno4d</code></td>
@@ -3245,7 +3287,55 @@ are the constructor's, except <code>eta_max</code>:</p>
 <td><code>lr</code></td>
 <td><code>8.0e-3</code></td>
 <td><em>required</em></td>
-<td>AdamW learning rate (cosine annealing, <code>T_max=30</code>)</td>
+<td>AdamW learning rate at epoch 0</td>
+</tr>
+<tr>
+<td><code>lr_schedule.name</code></td>
+<td><code>cosine</code></td>
+<td><code>cosine</code></td>
+<td><code>cosine</code>, <code>cosine_restarts</code>, <code>cosine_fixed</code> (<a href="../../train/training/#learning-rate-schedule">Learning-rate schedule</a>)</td>
+</tr>
+<tr>
+<td><code>lr_schedule.period</code></td>
+<td><code>null</code></td>
+<td><code>null</code></td>
+<td>epochs: <code>null</code> = <code>n_epochs</code> for <code>cosine</code>, 30 for the others</td>
+</tr>
+<tr>
+<td><code>lr_schedule.period_mult</code></td>
+<td><code>1</code></td>
+<td><code>1</code></td>
+<td><code>cosine_restarts</code>: each cycle this many times longer (integer)</td>
+</tr>
+<tr>
+<td><code>lr_schedule.eta_min</code></td>
+<td><code>0.0</code></td>
+<td><code>0.0</code></td>
+<td>lowest learning rate</td>
+</tr>
+<tr>
+<td><code>h1_periodic</code></td>
+<td><em>commented</em></td>
+<td><code>true</code></td>
+<td>H1 loss finite differences per axis <code>[x, y, eta, tau]</code>: <code>true</code> periodic, <code>false</code> one-sided at the edges; a bool, a list or <code>{eta: false, tau: false}</code> (<a href="../../train/training/#the-h1-loss-at-the-edges">The H1 loss at the edges</a>)</td>
+</tr>
+<tr>
+<td><code>best_metric</code></td>
+<td><em>commented</em></td>
+<td><code>l2</code></td>
+<td>the validation loss that picks <code>best_model_state_dict.pt</code>: <code>l2</code> or <code>h1</code></td>
+</tr>
+<tr>
+<td><code>vacuum_velocity_mask</code></td>
+<td><em>commented</em></td>
+<td>off</td>
+<td><code>{e_min: 0.05}</code>: leave vx, vy, vz out of the training and validation losses where the true e &lt; e_min (GeV/fm³); trajectory windowing only (<a href="../../train/training/#velocities-in-near-vacuum-cells">Velocities in near-vacuum cells</a>)</td>
+</tr>
+<tr>
+<td><code>seed</code></td>
+<td><em>commented</em></td>
+<td><code>null</code></td>
+<td>seeds Python, NumPy, torch and the window sampler; <code>null</code> = unseeded</td>
 </tr>
 <tr>
 <td><code>weight_decay</code></td>
@@ -3487,7 +3577,55 @@ stops.</p>
 <td><code>save_figures</code></td>
 <td><code>true</code></td>
 <td><code>true</code></td>
-<td>write the figures</td>
+<td>write the figures: <code>dashboard.png</code>, <code>nrmse_heatmap.png</code>, <code>contours.png</code>, <code>error_map.png</code></td>
+</tr>
+<tr>
+<td><code>save_predictions</code></td>
+<td><em>commented</em></td>
+<td><code>false</code></td>
+<td><code>true</code> (the first 10 events), N (the first N) or <code>all</code>: write <code>odir/predictions.h5</code>, prediction and truth in physical units, for <code>glacierfno.eval_plots</code> and the viewers in <code>notebooks/</code> (<a href="../../train/viewer/">Looking at predictions</a>)</td>
+</tr>
+<tr>
+<td><code>error_summary</code></td>
+<td></td>
+<td><code>true</code></td>
+<td>write <code>odir/error_summary.{npz,json}</code>: |prediction − truth| maps over (η, τ) and (x, y), per-event errors and the worst cells, over all scored events</td>
+</tr>
+<tr>
+<td><code>field_diagnostics.enabled</code></td>
+<td><em>commented</em></td>
+<td><code>false</code></td>
+<td>write <code>odir/diag/field_diagnostics.{json,npz,png}</code>: the vz bias split into its odd and even parts in η, dS/dη and dE/dη of prediction over truth per τ, the transverse power of e, cells above <code>e_fo</code></td>
+</tr>
+<tr>
+<td><code>field_diagnostics.weight_threshold</code></td>
+<td><em>commented</em> (<code>0.3</code>)</td>
+<td><code>active_threshold</code></td>
+<td>true e (GeV/fm³) above which cells weight the vz bias</td>
+</tr>
+<tr>
+<td><code>field_diagnostics.e_fo</code></td>
+<td><em>commented</em> (<code>0.18</code>)</td>
+<td><code>0.18</code></td>
+<td>e (GeV/fm³) of the freeze-out cell count</td>
+</tr>
+<tr>
+<td><code>field_diagnostics.eta_window</code></td>
+<td></td>
+<td><code>3.0</code></td>
+<td>|η| range of the flow-weighted S and E ratios; the region beyond is reported apart (<code>S_ratio_forward_*</code>)</td>
+</tr>
+<tr>
+<td><code>field_diagnostics.midrap_eta</code></td>
+<td></td>
+<td><code>1.0</code></td>
+<td>|η| range of the mid-rapidity radial flow (<code>vr_rel_mid_*</code>)</td>
+</tr>
+<tr>
+<td><code>field_diagnostics.edge_eta</code></td>
+<td></td>
+<td><code>4.0</code></td>
+<td>|η| from which cells count for the η-edge energy ratio (<code>e_edge_ratio_*</code>)</td>
 </tr>
 <tr>
 <td><code>rollout.enabled</code></td>
@@ -3683,7 +3821,25 @@ script uses if a key is missing.</p>
 <td><code>lr</code></td>
 <td><code>0.001</code></td>
 <td><em>required</em></td>
-<td>AdamW learning rate at epoch 0; cosine annealing per epoch with <code>T_max</code> 30, as in <code>workflow_torch</code></td>
+<td>AdamW learning rate at epoch 0</td>
+</tr>
+<tr>
+<td><code>lr_schedule</code></td>
+<td><code>cosine</code></td>
+<td><code>cosine</code> over <code>n_epochs</code></td>
+<td>as in <code>workflow_torch</code>, the same curve per epoch</td>
+</tr>
+<tr>
+<td><code>h1_periodic</code></td>
+<td><em>commented</em></td>
+<td><code>true</code></td>
+<td>as in <code>workflow_torch</code></td>
+</tr>
+<tr>
+<td><code>best_metric</code></td>
+<td></td>
+<td><code>l2</code></td>
+<td>as in <code>workflow_torch</code></td>
 </tr>
 <tr>
 <td><code>weight_decay</code></td>

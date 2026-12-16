@@ -1,10 +1,20 @@
 # Install
 
+Linux with an NVIDIA GPU: the training image needs no install
+
+To train and evaluate on Linux with an NVIDIA GPU (a workstation, a cluster, a cloud instance, the GB10), pull `ghcr.io/glacier-hic/glacier-ml-fno:cu126` or `:cu130`; PyTorch with CUDA, `glacierfno`, the neuraloperator fork and the OSDF tools are in it: [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md). Install from a clone, as on this page, to change the code, to work next to a GLACIER checkout in `js_fno`, or on a Mac.
+
+```bash
+docker run --rm -it --gpus all --ipc=host --user "$(id -u):$(id -g)" \
+    -v "$PWD:/work" ghcr.io/glacier-hic/glacier-ml-fno:cu130    # :cu126 before Blackwell
+glacier-fno-init && glacier-fno-check && fno-train                # inside
+```
+
 glacier-ml-fno installs on top of a conda environment that already has Python and, on Linux, PyTorch for the GPU. `tools/install/install.sh` makes a virtual environment `venv/` on the active conda environment's Python with `--system-site-packages`, so it sees everything the conda environment has, and adds only what is missing: PyTorch if it is not there, `pyglacier` if it lacks `pyglacier.evolution_layout`, and the repository's own packages, editable. On the GB10 and other Linux machines with an NVIDIA GPU, build on GLACIER's `js_fno` environment; on a Mac, on an environment with MLX.
 
 macOS wheel: in the works
 
-For clusters and cloud GPUs (Lambda, ...) the training image needs no install: [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md). A macOS wheel, as GLACIER has one, is being prepared; until then, install from a clone with `tools/install/install.sh` into a conda environment, as described here.
+A macOS wheel, as GLACIER has one, is being prepared; until then, install from a clone with `tools/install/install.sh` into a conda environment, as described here.
 
 ## 1. Install
 
@@ -106,14 +116,14 @@ On the GB10: 451 passed, 45 skipped (the MLX tests, without mlx), 1 expected fai
 
 ## Other install scripts
 
-| Script                                                                                              | What it does                                                                                                                                                            |
-| --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tools/install/install_full.sh --venv` or `--conda`, with `[--name NAME] [--torch VERSION] [--gcs]` | a fully isolated environment, a venv (default name `venv_fno4d`) or a new conda environment (default `fno4d`), with nothing inherited; `--torch` pins the torch version |
-| `tools/install/check_install.sh [--gcs] [--conda]`                                                  | dry run of `install.sh`: probes every step, installs nothing                                                                                                            |
-| `tools/install/check_install_full.sh` (the flags of `install_full.sh`)                              | dry run of `install_full.sh`; the exit code is the number of failures                                                                                                   |
-| `tools/install_kernel.sh`                                                                           | registers the active environment as a Jupyter kernel (`KERNEL_NAME=...` to name it)                                                                                     |
-| `tools/install_marimo.sh`                                                                           | installs marimo into the active environment, for the interactive notebooks; not part of the base install                                                                |
-| `tools/setup_nbstripout.sh`                                                                         | the nbstripout git filter on its own                                                                                                                                    |
+| Script                                                                                              | What it does                                                                                                                                                                                                                                                 |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tools/install/install_full.sh --venv` or `--conda`, with `[--name NAME] [--torch VERSION] [--gcs]` | a fully isolated environment, a venv (default name `venv_fno4d`) or a new conda environment (default `fno4d`), with nothing inherited; `--torch` pins the torch version                                                                                      |
+| `tools/install/check_install.sh [--gcs] [--conda]`                                                  | dry run of `install.sh`: probes every step, installs nothing                                                                                                                                                                                                 |
+| `tools/install/check_install_full.sh` (the flags of `install_full.sh`)                              | dry run of `install_full.sh`; the exit code is the number of failures                                                                                                                                                                                        |
+| `tools/install_kernel.sh`                                                                           | registers the active environment as a Jupyter kernel (`KERNEL_NAME=...` to name it)                                                                                                                                                                          |
+| `tools/install_marimo.sh`                                                                           | installs marimo into the active environment, for the viewer `notebooks/eval_viewer.py` ([Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md)); not part of the base install (also `pip install -e "python[viewer]"`) |
+| `tools/setup_nbstripout.sh`                                                                         | the nbstripout git filter on its own                                                                                                                                                                                                                         |
 
 ## This site
 

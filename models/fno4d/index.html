@@ -1052,6 +1052,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#domain-padding-against-the-periodic-wrap" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Domain padding against the periodic wrap
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#what-it-costs-in-memory" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1438,6 +1449,8 @@
       
         
       
+        
+      
     
     
     
@@ -1563,6 +1576,34 @@
     
   
     Evaluation and metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../train/viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Looking at predictions
   
 
     
@@ -2404,6 +2445,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#domain-padding-against-the-periodic-wrap" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Domain padding against the periodic wrap
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#what-it-costs-in-memory" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2564,6 +2616,24 @@ only through the pointwise skips. That is the motivation for the <a href="../log
 entries, so the shared config key keeps all four
 (<a href="https://github.com/glacier-hic/glacier-ml-fno/blob/main/workflow_torch/config.yaml"><code>config.yaml</code></a>).</p>
 </div>
+<h2 id="domain-padding-against-the-periodic-wrap">Domain padding against the periodic wrap<a class="headerlink" href="#domain-padding-against-the-periodic-wrap" title="Permanent link">¶</a></h2>
+<p>The Fourier layers treat every axis as periodic: the last η<sub>s</sub> cell is the
+neighbour of the first, and the last τ step of the neighbour of the first. GLACIER's
+fields do not wrap: e at the two η<sub>s</sub> edges differs, vz goes from −1 to +1, and
+after freeze-out the fields are zero while the first step is the hottest. The model then
+spends capacity on a jump that is not there, and the error lands at the edges.</p>
+<p><code>domain_padding</code> (neuraloperator's <code>DomainPadding</code>) pads each axis on both sides by a
+fraction of its length <em>inside</em> the network: zeros in the hidden channels after the
+lifting layer, cropped again before the projection. The Fourier layers run on the larger
+box, the network fills the padded cells with whatever continuation suits it, and the wrap
+happens in cells that are never scored:</p>
+<div class="language-yaml highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">domain_padding</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">eta</span><span class="p">:</span><span class="w"> </span><span class="nv">0.125</span><span class="p p-Indicator">,</span><span class="nt"> tau</span><span class="p">:</span><span class="w"> </span><span class="nv">0.0625</span><span class="p p-Indicator">}</span><span class="w">   </span><span class="c1"># 32 -&gt; 40 eta cells, 111 -&gt; 125 tau steps</span>
+</code></pre></div>
+<p>It is a number (every axis), a list <code>[x, y, eta, tau]</code> or a dict; x and y need none, since
+the transverse edges are vacuum. The padding has no weights, so the checkpoint is the
+same; <code>evaluate.py</code> and <code>resume.py</code> take the key from the training config. Memory and time
+grow with the padded grid (the example above: about +40 % of the activations). Only
+<code>model_type: fno</code>; the causal and LOGLO models refuse it.</p>
 <h2 id="what-it-costs-in-memory">What it costs in memory<a class="headerlink" href="#what-it-costs-in-memory" title="Permanent link">¶</a></h2>
 <p>The spectral weights dominate. <code>workflow_torch/_model.py</code> builds the plain FNO with dense weights
 (no factorization), so every layer holds a complex tensor of shape
@@ -2587,29 +2657,29 @@ models drop <span class="arithmatex">\(\tau\)</span> from the spectral domain an
 <div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"><input id="__tabbed_1_2" name="__tabbed_1" type="radio"><div class="tabbed-labels"><label for="__tabbed_1_1">Training config</label><label for="__tabbed_1_2">Python: load and predict</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
-<div class="language-yaml highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="c1"># workflow_torch/config.yaml</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nt">model_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">fno</span>
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="nt">hidden_channels</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">16</span>
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="nt">n_modes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">32</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">32</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">16</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">16</span><span class="p p-Indicator">]</span><span class="w">     </span><span class="c1"># [x, y, eta, tau]</span>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="c1"># no windowing: block -&gt; trajectory, the only mode allowed for fno</span>
+<div class="language-yaml highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="c1"># workflow_torch/config.yaml</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nt">model_type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">fno</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="nt">hidden_channels</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">16</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="nt">n_modes</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">32</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">32</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">16</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">16</span><span class="p p-Indicator">]</span><span class="w">     </span><span class="c1"># [x, y, eta, tau]</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="c1"># no windowing: block -&gt; trajectory, the only mode allowed for fno</span>
 </code></pre></div>
 </div>
 <div class="tabbed-block">
-<div class="language-python highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">neuralop.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">FNO</span>
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_source</span>
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.eval</span><span class="w"> </span><span class="kn">import</span> <span class="n">run_inference</span>
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.norm_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">Normalizer</span>
-<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>
-<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="n">model_dir</span> <span class="o">=</span> <span class="s2">"workflow_torch/checkpoints"</span>          <span class="c1"># what train.py wrote</span>
-<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="n">device</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">device</span><span class="p">(</span><span class="s2">"cuda"</span> <span class="k">if</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">is_available</span><span class="p">()</span> <span class="k">else</span> <span class="s2">"cpu"</span><span class="p">)</span>
-<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="n">model</span> <span class="o">=</span> <span class="n">FNO</span><span class="o">.</span><span class="n">from_checkpoint</span><span class="p">(</span><span class="n">model_dir</span><span class="p">,</span> <span class="s2">"best_model"</span><span class="p">,</span> <span class="n">map_location</span><span class="o">=</span><span class="n">device</span><span class="p">)</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">device</span><span class="p">)</span><span class="o">.</span><span class="n">eval</span><span class="p">()</span>
-<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="n">normalizer</span> <span class="o">=</span> <span class="n">Normalizer</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">model_dir</span><span class="si">}</span><span class="s2">/normalizer.npz"</span><span class="p">)</span>
-<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>
-<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="n">src</span><span class="p">,</span> <span class="n">grid</span> <span class="o">=</span> <span class="n">build_source</span><span class="p">([</span><span class="s2">"data/cache/osdf/fno4hic/test/glacierfno/AuAu_0_10_hydro/"</span>
-<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a>                          <span class="s2">"AuAu_0_10_glacierfno_test_0002.h5"</span><span class="p">])</span>
-<a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="n">pred</span><span class="p">,</span> <span class="n">true</span> <span class="o">=</span> <span class="n">run_inference</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="s2">"torch"</span><span class="p">,</span> <span class="n">device</span><span class="p">,</span> <span class="n">src</span><span class="p">[</span><span class="mi">0</span><span class="p">:</span><span class="mi">2</span><span class="p">],</span> <span class="n">normalizer</span><span class="p">,</span> <span class="n">batch_size</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
-<a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="nb">print</span><span class="p">(</span><span class="n">pred</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>        <span class="c1"># (2, 4, 64, 64, 32, 111): tau_1 .. tau_111, physical units</span>
+<div class="language-python highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">neuralop.models</span><span class="w"> </span><span class="kn">import</span> <span class="n">FNO</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_source</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.eval</span><span class="w"> </span><span class="kn">import</span> <span class="n">run_inference</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.norm_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">Normalizer</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">model_dir</span> <span class="o">=</span> <span class="s2">"workflow_torch/checkpoints"</span>          <span class="c1"># what train.py wrote</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="n">device</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">device</span><span class="p">(</span><span class="s2">"cuda"</span> <span class="k">if</span> <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">is_available</span><span class="p">()</span> <span class="k">else</span> <span class="s2">"cpu"</span><span class="p">)</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="n">model</span> <span class="o">=</span> <span class="n">FNO</span><span class="o">.</span><span class="n">from_checkpoint</span><span class="p">(</span><span class="n">model_dir</span><span class="p">,</span> <span class="s2">"best_model"</span><span class="p">,</span> <span class="n">map_location</span><span class="o">=</span><span class="n">device</span><span class="p">)</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">device</span><span class="p">)</span><span class="o">.</span><span class="n">eval</span><span class="p">()</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="n">normalizer</span> <span class="o">=</span> <span class="n">Normalizer</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">model_dir</span><span class="si">}</span><span class="s2">/normalizer.npz"</span><span class="p">)</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="n">src</span><span class="p">,</span> <span class="n">grid</span> <span class="o">=</span> <span class="n">build_source</span><span class="p">([</span><span class="s2">"data/cache/osdf/fno4hic/test/glacierfno/AuAu_0_10_hydro/"</span>
+<a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>                          <span class="s2">"AuAu_0_10_glacierfno_test_0002.h5"</span><span class="p">])</span>
+<a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="n">pred</span><span class="p">,</span> <span class="n">true</span> <span class="o">=</span> <span class="n">run_inference</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="s2">"torch"</span><span class="p">,</span> <span class="n">device</span><span class="p">,</span> <span class="n">src</span><span class="p">[</span><span class="mi">0</span><span class="p">:</span><span class="mi">2</span><span class="p">],</span> <span class="n">normalizer</span><span class="p">,</span> <span class="n">batch_size</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="nb">print</span><span class="p">(</span><span class="n">pred</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>        <span class="c1"># (2, 4, 64, 64, 32, 111): tau_1 .. tau_111, physical units</span>
 </code></pre></div>
 </div>
 </div>

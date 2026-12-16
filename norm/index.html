@@ -1325,6 +1325,8 @@
       
         
       
+        
+      
     
     
     
@@ -1450,6 +1452,34 @@
     
   
     Evaluation and metrics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../train/viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Looking at predictions
   
 
     
@@ -2319,6 +2349,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-vz-target" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The vz target
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#how-a-run-uses-it" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2600,6 +2641,43 @@ frames at <span class="arithmatex">\(\eta_s \approx 0\)</span>, and over <span c
 <p>The two data-driven names reach exactly 1 because the table was fitted on these same events;
 on other events they are close to 1, not equal. The τ range left by <code>etau75_3d</code> comes from the
 last few fm/c: <span class="arithmatex">\(e^{3/4}\tau\)</span> falls from 4.8 at 8.5 fm/c to 0.48 at 11.5 fm/c (table above).</p>
+<h2 id="the-vz-target">The vz target<a class="headerlink" href="#the-vz-target" title="Permanent link">¶</a></h2>
+<p><code>normalization: vz_target:</code> sets what the model learns for the velocity channel 3, after
+whichever energy normalization <code>name</code> selects:</p>
+<table>
+<thead>
+<tr>
+<th><code>vz_target</code></th>
+<th>channel 3 becomes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>raw</code> (default)</td>
+<td><span class="arithmatex">\(v_z\)</span>, the Cartesian lab-frame velocity</td>
+</tr>
+<tr>
+<td><code>minus_tanh_eta</code></td>
+<td><span class="arithmatex">\(v_z - \tanh\eta_s\)</span>, the deviation from Bjorken flow</td>
+</tr>
+</tbody>
+</table>
+<p>The files carry the Cartesian <span class="arithmatex">\(v_z\)</span> (MUSIC boosts its Milne <span class="arithmatex">\(u^\eta\)</span> to the lab frame). With
+Bjorken-like flow <span class="arithmatex">\(v_z \approx \tanh\eta_s\)</span>, which runs from about −1 to +1 across the <span class="arithmatex">\(\eta_s\)</span>
+grid. The spectral layers treat <span class="arithmatex">\(\eta_s\)</span> as periodic, so they see a jump of about 2 where the
+two edges meet; the modes they keep cannot represent it, and the error rings across the whole
+<span class="arithmatex">\(\eta_s\)</span> range, odd in <span class="arithmatex">\(\eta_s\)</span>. The difference <span class="arithmatex">\(v_z - \tanh\eta_s\)</span> is small and has no jump:
+keeping half of the <span class="arithmatex">\(\eta_s\)</span> modes of the 64 × 64 × 32 test grid leaves an rms error of 0.068
+for <span class="arithmatex">\(v_z\)</span> and 0.0006 for the difference (cells with <span class="arithmatex">\(e &gt; 0.1\)</span> GeV/fm³). Since <span class="arithmatex">\(\tanh\)</span> is odd,
+the difference changes sign under <span class="arithmatex">\(\eta_s \to -\eta_s\)</span> like <span class="arithmatex">\(v_z\)</span> does, so <span class="arithmatex">\(\eta\)</span>-mirror
+augmentation stays valid.</p>
+<p>The inverse adds <span class="arithmatex">\(\tanh\eta_s\)</span> back and caps <span class="arithmatex">\(|v_z|\)</span> at 1. The setting is saved in
+<code>normalizer.npz</code>, so evaluation, rollout and resume apply it; a file written before the key
+existed loads as <code>raw</code>. It needs the <span class="arithmatex">\(\eta_s\)</span> grid (<code>eta_min</code>, <code>deta</code>), which every run has.</p>
+<div class="language-yaml highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nt">normalization</span><span class="p">:</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">etau75_3d</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span><span class="nt">vz_target</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">minus_tanh_eta</span><span class="w">   </span><span class="c1"># raw | minus_tanh_eta</span>
+</code></pre></div>
 <h2 id="how-a-run-uses-it">How a run uses it<a class="headerlink" href="#how-a-run-uses-it" title="Permanent link">¶</a></h2>
 <pre class="mermaid"><code>flowchart LR
   CFG["config.yaml&lt;br/&gt;normalization: name"] --&gt; BN["build_normalizer"]
@@ -2628,25 +2706,25 @@ last few fm/c: <span class="arithmatex">\(e^{3/4}\tau\)</span> falls from 4.8 at
 <a href="../api/norm/">Normalization and losses</a>.</p>
 <details class="details">
 <summary>Reproducing the numbers on this page</summary>
-<div class="language-python highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">glob</span>
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_source</span>
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.norm_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_normalizer</span>
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>
-<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="n">files</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"AuAu_0_10_hydro/*.h5"</span><span class="p">))[:</span><span class="mi">2</span><span class="p">]</span>     <span class="c1"># the test production, 10 events</span>
-<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="n">source</span><span class="p">,</span> <span class="n">grid</span> <span class="o">=</span> <span class="n">build_source</span><span class="p">(</span><span class="n">files</span><span class="p">)</span>
-<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="n">ev</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">source</span><span class="p">[</span><span class="mi">0</span><span class="p">:</span><span class="mi">8</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>             <span class="c1"># the 8 training events</span>
-<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="n">tau</span> <span class="o">=</span> <span class="n">grid</span><span class="p">[</span><span class="s2">"tau_min"</span><span class="p">]</span> <span class="o">+</span> <span class="n">grid</span><span class="p">[</span><span class="s2">"dtau"</span><span class="p">]</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">ev</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
-<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="n">eta</span> <span class="o">=</span> <span class="n">grid</span><span class="p">[</span><span class="s2">"eta_min"</span><span class="p">]</span> <span class="o">+</span> <span class="n">grid</span><span class="p">[</span><span class="s2">"deta"</span><span class="p">]</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">ev</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">4</span><span class="p">])</span>
-<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="n">i0</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">argmin</span><span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">eta</span><span class="p">)))</span>                              <span class="c1"># eta_s = -0.156</span>
-<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a>
-<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">"none"</span><span class="p">,</span> <span class="s2">"etau75_3d"</span><span class="p">,</span> <span class="s2">"etau75_eta_3d"</span><span class="p">,</span> <span class="s2">"etau75_eta_shape_3d"</span><span class="p">,</span> <span class="s2">"cosh_etau75_3d"</span><span class="p">]:</span>
-<a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a>    <span class="n">nz</span> <span class="o">=</span> <span class="n">build_normalizer</span><span class="p">({</span><span class="s2">"name"</span><span class="p">:</span> <span class="n">name</span><span class="p">},</span> <span class="n">grid</span><span class="p">)</span>
-<a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a>    <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"etau75_eta_3d"</span><span class="p">,</span> <span class="s2">"etau75_eta_shape_3d"</span><span class="p">):</span>
-<a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a>        <span class="n">nz</span><span class="o">.</span><span class="n">fit_lazy</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="nb">slice</span><span class="p">(</span><span class="kc">None</span><span class="p">),</span> <span class="nb">slice</span><span class="p">(</span><span class="kc">None</span><span class="p">),</span> <span class="nb">slice</span><span class="p">(</span><span class="kc">None</span><span class="p">))</span>
-<a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a>    <span class="n">peak</span> <span class="o">=</span> <span class="n">nz</span><span class="o">.</span><span class="n">transform</span><span class="p">(</span><span class="n">ev</span><span class="o">.</span><span class="n">copy</span><span class="p">())[:,</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>   <span class="c1"># (eta, tau)</span>
-<a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a>    <span class="n">t</span><span class="p">,</span> <span class="n">h</span> <span class="o">=</span> <span class="n">peak</span><span class="p">[</span><span class="n">i0</span><span class="p">,</span> <span class="p">:</span><span class="mi">111</span><span class="p">],</span> <span class="n">peak</span><span class="p">[:,</span> <span class="mi">10</span><span class="p">]</span>
-<a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">:</span><span class="s2">20s</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">t</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">t</span><span class="o">.</span><span class="n">min</span><span class="p">()</span><span class="si">:</span><span class="s2">8.3g</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">h</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">h</span><span class="o">.</span><span class="n">min</span><span class="p">()</span><span class="si">:</span><span class="s2">8.3g</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">glob</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_source</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.norm_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_normalizer</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">files</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"AuAu_0_10_hydro/*.h5"</span><span class="p">))[:</span><span class="mi">2</span><span class="p">]</span>     <span class="c1"># the test production, 10 events</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="n">source</span><span class="p">,</span> <span class="n">grid</span> <span class="o">=</span> <span class="n">build_source</span><span class="p">(</span><span class="n">files</span><span class="p">)</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="n">ev</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">source</span><span class="p">[</span><span class="mi">0</span><span class="p">:</span><span class="mi">8</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>             <span class="c1"># the 8 training events</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="n">tau</span> <span class="o">=</span> <span class="n">grid</span><span class="p">[</span><span class="s2">"tau_min"</span><span class="p">]</span> <span class="o">+</span> <span class="n">grid</span><span class="p">[</span><span class="s2">"dtau"</span><span class="p">]</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">ev</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="n">eta</span> <span class="o">=</span> <span class="n">grid</span><span class="p">[</span><span class="s2">"eta_min"</span><span class="p">]</span> <span class="o">+</span> <span class="n">grid</span><span class="p">[</span><span class="s2">"deta"</span><span class="p">]</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">ev</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">4</span><span class="p">])</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="n">i0</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">argmin</span><span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">eta</span><span class="p">)))</span>                              <span class="c1"># eta_s = -0.156</span>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>
+<a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">"none"</span><span class="p">,</span> <span class="s2">"etau75_3d"</span><span class="p">,</span> <span class="s2">"etau75_eta_3d"</span><span class="p">,</span> <span class="s2">"etau75_eta_shape_3d"</span><span class="p">,</span> <span class="s2">"cosh_etau75_3d"</span><span class="p">]:</span>
+<a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a>    <span class="n">nz</span> <span class="o">=</span> <span class="n">build_normalizer</span><span class="p">({</span><span class="s2">"name"</span><span class="p">:</span> <span class="n">name</span><span class="p">},</span> <span class="n">grid</span><span class="p">)</span>
+<a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a>    <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"etau75_eta_3d"</span><span class="p">,</span> <span class="s2">"etau75_eta_shape_3d"</span><span class="p">):</span>
+<a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a>        <span class="n">nz</span><span class="o">.</span><span class="n">fit_lazy</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="nb">slice</span><span class="p">(</span><span class="kc">None</span><span class="p">),</span> <span class="nb">slice</span><span class="p">(</span><span class="kc">None</span><span class="p">),</span> <span class="nb">slice</span><span class="p">(</span><span class="kc">None</span><span class="p">))</span>
+<a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a>    <span class="n">peak</span> <span class="o">=</span> <span class="n">nz</span><span class="o">.</span><span class="n">transform</span><span class="p">(</span><span class="n">ev</span><span class="o">.</span><span class="n">copy</span><span class="p">())[:,</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>   <span class="c1"># (eta, tau)</span>
+<a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a>    <span class="n">t</span><span class="p">,</span> <span class="n">h</span> <span class="o">=</span> <span class="n">peak</span><span class="p">[</span><span class="n">i0</span><span class="p">,</span> <span class="p">:</span><span class="mi">111</span><span class="p">],</span> <span class="n">peak</span><span class="p">[:,</span> <span class="mi">10</span><span class="p">]</span>
+<a id="__codelineno-2-19" name="__codelineno-2-19" href="#__codelineno-2-19"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">:</span><span class="s2">20s</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">t</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">t</span><span class="o">.</span><span class="n">min</span><span class="p">()</span><span class="si">:</span><span class="s2">8.3g</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">h</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">h</span><span class="o">.</span><span class="n">min</span><span class="p">()</span><span class="si">:</span><span class="s2">8.3g</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </code></pre></div>
 </details>
 

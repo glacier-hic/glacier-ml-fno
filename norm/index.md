@@ -78,6 +78,25 @@ What remains of the τ and `$\eta_s$` dependence after each, on the same 8 test 
 
 The two data-driven names reach exactly 1 because the table was fitted on these same events; on other events they are close to 1, not equal. The τ range left by `etau75_3d` comes from the last few fm/c: `$e^{3/4}\tau$` falls from 4.8 at 8.5 fm/c to 0.48 at 11.5 fm/c (table above).
 
+## The vz target
+
+`normalization: vz_target:` sets what the model learns for the velocity channel 3, after whichever energy normalization `name` selects:
+
+| `vz_target`      | channel 3 becomes                                      |
+| ---------------- | ------------------------------------------------------ |
+| `raw` (default)  | `$v_z$`, the Cartesian lab-frame velocity              |
+| `minus_tanh_eta` | `$v_z - \tanh\eta_s$`, the deviation from Bjorken flow |
+
+The files carry the Cartesian `$v_z$` (MUSIC boosts its Milne `$u^\eta$` to the lab frame). With Bjorken-like flow `$v_z \approx \tanh\eta_s$`, which runs from about −1 to +1 across the `$\eta_s$` grid. The spectral layers treat `$\eta_s$` as periodic, so they see a jump of about 2 where the two edges meet; the modes they keep cannot represent it, and the error rings across the whole `$\eta_s$` range, odd in `$\eta_s$`. The difference `$v_z - \tanh\eta_s$` is small and has no jump: keeping half of the `$\eta_s$` modes of the 64 × 64 × 32 test grid leaves an rms error of 0.068 for `$v_z$` and 0.0006 for the difference (cells with `$e > 0.1$` GeV/fm³). Since `$\tanh$` is odd, the difference changes sign under `$\eta_s \to -\eta_s$` like `$v_z$` does, so `$\eta$`-mirror augmentation stays valid.
+
+The inverse adds `$\tanh\eta_s$` back and caps `$|v_z|$` at 1. The setting is saved in `normalizer.npz`, so evaluation, rollout and resume apply it; a file written before the key existed loads as `raw`. It needs the `$\eta_s$` grid (`eta_min`, `deta`), which every run has.
+
+```yaml
+normalization:
+  name: etau75_3d
+  vz_target: minus_tanh_eta   # raw | minus_tanh_eta
+```
+
 ## How a run uses it
 
 ```mermaid

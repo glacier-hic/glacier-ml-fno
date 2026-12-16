@@ -15,7 +15,7 @@
         <link rel="prev" href="../windowing/">
       
       
-        <link rel="next" href="../overlap/">
+        <link rel="next" href="../viewer/">
       
       
         
@@ -1322,6 +1322,8 @@
       
         
       
+        
+      
     
     
     
@@ -1574,6 +1576,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#field-diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Field diagnostics
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#in-your-own-code" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1588,6 +1601,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../viewer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Looking at predictions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2471,6 +2512,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#field-diagnostics" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Field diagnostics
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#in-your-own-code" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2524,7 +2576,7 @@ validate a model with final hadron spectra and <span class="arithmatex">\(v_n\)<
 <h2 id="running-it">Running it<a class="headerlink" href="#running-it" title="Permanent link">¶</a></h2>
 <div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nb">cd</span><span class="w"> </span>workflow_torch
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>python<span class="w"> </span>evaluate.py<span class="w"> </span>--config<span class="w"> </span>config_eval.yaml
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="c1">#   -&gt; out_eval/metrics_eval.json, dashboard.png, nrmse_heatmap.png</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="c1">#   -&gt; out_eval/metrics_eval.json, dashboard.png, nrmse_heatmap.png, contours.png, error_map.png</span>
 </code></pre></div>
 <ol>
 <li><strong>Reads both configs.</strong> <code>train_config</code> gives the model (<code>model_type</code>, <code>hidden_channels</code>,
@@ -2629,7 +2681,17 @@ validate a model with final hadron spectra and <span class="arithmatex">\(v_n\)<
 <tr>
 <td><code>save_figures</code></td>
 <td><code>true</code></td>
-<td>write <code>dashboard.png</code> and <code>nrmse_heatmap.png</code></td>
+<td>write <code>dashboard.png</code>, <code>nrmse_heatmap.png</code>, <code>contours.png</code> and <code>error_map.png</code></td>
+</tr>
+<tr>
+<td><code>save_predictions</code></td>
+<td><code>false</code></td>
+<td><code>true</code> (the first 10 scored events), N (the first N) or <code>all</code>: write prediction and truth to <code>predictions.h5</code> for the plots and the viewers (<a href="../viewer/">Looking at predictions</a>)</td>
+</tr>
+<tr>
+<td><code>error_summary</code></td>
+<td><code>true</code></td>
+<td>write <code>error_summary.{npz,json}</code>: error maps, per-event errors and the worst cells over all scored events</td>
 </tr>
 <tr>
 <td><code>rollout</code></td>
@@ -2673,7 +2735,7 @@ the files), not <span class="arithmatex">\(v_\eta\)</span>. Runs evaluated befor
 <tbody>
 <tr>
 <td><code>metrics_eval.json</code></td>
-<td>the summary (<code>nRMSE</code>, <code>RMSE</code>, <code>MaxError</code>, <code>bRMSE</code>, <code>cRMSE_e0</code>, <code>cRMSE_all</code>, <code>vRMSE</code>, <code>fRMSE_low</code>, <code>fRMSE_mid</code>, <code>fRMSE_high</code>, <code>MELR</code>, <code>WLR</code>, <code>active_frac</code>); <code>per_field</code> (<code>RMSE</code>, <code>MaxError</code>, <code>nRMSE</code> for ε, vx, vy, vη); <code>data_overlap</code> (mode, events, how many were in train and val, excluded rows, manifest); <code>rollout</code> if enabled</td>
+<td>the summary (<code>nRMSE</code>, <code>RMSE</code>, <code>MaxError</code>, <code>bRMSE</code>, <code>cRMSE_e0</code>, <code>cRMSE_all</code>, <code>vRMSE</code>, <code>fRMSE_low</code>, <code>fRMSE_mid</code>, <code>fRMSE_high</code>, <code>MELR</code>, <code>WLR</code>, <code>active_frac</code>); <code>per_field</code> (<code>RMSE</code>, <code>MaxError</code>, <code>nRMSE</code> for ε, vx, vy, vz); <code>data_overlap</code> (mode, events, how many were in train and val, excluded rows, manifest); <code>rollout</code> if enabled</td>
 </tr>
 <tr>
 <td><code>dashboard.png</code></td>
@@ -2682,6 +2744,26 @@ the files), not <span class="arithmatex">\(v_\eta\)</span>. Runs evaluated befor
 <tr>
 <td><code>nrmse_heatmap.png</code></td>
 <td>nRMSE over <span class="arithmatex">\((\eta_s, \tau)\)</span>, one panel per channel</td>
+</tr>
+<tr>
+<td><code>contours.png</code></td>
+<td>the energy density of the first event at the <span class="arithmatex">\(\eta_s\)</span> bin nearest 0, three τ: the truth, its CDF contour lines and the prediction's (<a href="../viewer/">Looking at predictions</a>)</td>
+</tr>
+<tr>
+<td><code>error_map.png</code></td>
+<td>the largest <span class="arithmatex">\(\lvert\Delta e\rvert\)</span> over x, y and the events, on the <span class="arithmatex">\((\eta_s, \tau)\)</span> plane: shows whether the worst cells sit at an edge</td>
+</tr>
+<tr>
+<td><code>predictions.h5</code></td>
+<td>with <code>save_predictions</code>: prediction and truth in physical units, with the grid, for <a href="../viewer/">Looking at predictions</a></td>
+</tr>
+<tr>
+<td><code>error_summary.{npz,json}</code></td>
+<td>|prediction − truth| over (η<sub>s</sub>, τ) and (x, y), per-event errors and the 20 worst cells per channel, over all scored events (<a href="../viewer/#the-error-summary-all-events">The error summary</a>)</td>
+</tr>
+<tr>
+<td><code>diag/field_diagnostics.{json,npz,png}</code></td>
+<td>with <code>field_diagnostics.enabled</code>: see <a href="#field-diagnostics">Field diagnostics</a></td>
 </tr>
 </tbody>
 </table>
@@ -2789,6 +2871,83 @@ their per-τ relative error of the volume-averaged energy density; the gap betwe
 curves is the exposure bias. Frames past freeze-out are not reported. The curves go into
 <code>metrics_eval.json</code> under <code>rollout</code>. It costs about <span class="arithmatex">\(T^2/2\)</span> single-slice forward passes and is
 refused for <code>model_type: fno</code>, which mixes τ non-causally.</p>
+<h2 id="field-diagnostics">Field diagnostics<a class="headerlink" href="#field-diagnostics" title="Permanent link">¶</a></h2>
+<p><code>field_diagnostics: {enabled: true}</code> adds checks on the physical fields that the averaged
+metrics hide (<a href="https://github.com/glacier-hic/glacier-ml-fno/blob/main/python/glacierfno/field_diagnostics.py"><code>field_diagnostics.py</code></a>),
+written to <code>odir/diag/</code>:</p>
+<table>
+<thead>
+<tr>
+<th>quantity</th>
+<th>how</th>
+<th>what it shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>vz bias</td>
+<td><span class="arithmatex">\(\langle v_z^{\rm pred} - v_z^{\rm true}\rangle\)</span> per <span class="arithmatex">\((\eta_s, \tau)\)</span>, weighted by the true <span class="arithmatex">\(e\)</span> above <code>weight_threshold</code>, split into the part odd in <span class="arithmatex">\(\eta_s\)</span> and the even part</td>
+<td>odd: the signature of the periodic <span class="arithmatex">\(\eta_s\)</span> wrap (<a href="../../norm/#the-vz-target">The vz target</a>); even: a parity-violating bias</td>
+</tr>
+<tr>
+<td><code>S0_ratio</code></td>
+<td><span class="arithmatex">\(\sum e^{3/4}\tau\)</span> of prediction over truth, per τ, the whole grid</td>
+<td>entropy without flow; a rise at fixed energy means the prediction is too smooth</td>
+</tr>
+<tr>
+<td><code>S_ratio</code>, <code>E_ratio</code></td>
+<td><span class="arithmatex">\(\sum s\,u^\tau\tau\)</span> and <span class="arithmatex">\(\sum T^{\tau\tau}\tau\)</span> (<span class="arithmatex">\(s = e^{3/4}\)</span>, <span class="arithmatex">\(P = e/3\)</span>), prediction over truth, per τ, inside <span class="arithmatex">\(\lvert\eta_s\rvert\)</span> &lt; <code>eta_window</code></td>
+<td>entropy and energy through each τ slice, near mid-rapidity</td>
+</tr>
+<tr>
+<td><code>S_ratio_forward</code></td>
+<td>the same beyond <code>eta_window</code></td>
+<td>the forward region apart</td>
+</tr>
+<tr>
+<td>power ratio</td>
+<td>transverse power spectrum of <span class="arithmatex">\(e\)</span>, prediction over truth, per <span class="arithmatex">\(\lvert k\rvert\)</span> bin, at a few τ</td>
+<td>below 1 at high <span class="arithmatex">\(k\)</span> = too smooth</td>
+</tr>
+<tr>
+<td><code>fo_ratio</code></td>
+<td>cells above <code>e_fo</code>, prediction over truth, per τ</td>
+<td>size of the freeze-out region</td>
+</tr>
+<tr>
+<td><code>vr_rel_mid</code></td>
+<td>radial velocity about each slice's energy centroid, weighted by the true <span class="arithmatex">\(e\)</span>, inside <span class="arithmatex">\(\lvert\eta_s\rvert\)</span> &lt; <code>midrap_eta</code>: prediction over truth − 1, averaged over the τ steps where the true <span class="arithmatex">\(v_r\)</span> &gt; 0.05</td>
+<td>transverse expansion, hence the mean <span class="arithmatex">\(p_T\)</span>; negative = too little flow</td>
+</tr>
+<tr>
+<td><code>drift</code></td>
+<td>energy-weighted <span class="arithmatex">\(\langle v_x\rangle\)</span>, <span class="arithmatex">\(\langle v_y\rangle\)</span> per <span class="arithmatex">\(\eta_s\)</span>, prediction − truth, rms over <span class="arithmatex">\(\eta_s\)</span>, per τ</td>
+<td>a spurious net transverse flow (the truth averages to about 0)</td>
+</tr>
+<tr>
+<td><code>vel_err_ew_vx</code>, <code>_vy</code>, <code>_vz</code></td>
+<td><span class="arithmatex">\(\sqrt{\sum e\,\Delta v^2 / \sum e}\)</span> per component, per τ</td>
+<td>the velocity error where the matter is; steadier than the per-slice nRMSE, whose denominator vanishes in the first τ steps</td>
+</tr>
+<tr>
+<td><code>peak_ratio</code></td>
+<td>largest <span class="arithmatex">\(e\)</span> per event and τ, prediction over truth</td>
+<td>hot spots smoothed away (below 1)</td>
+</tr>
+<tr>
+<td><code>e_edge_ratio</code></td>
+<td><span class="arithmatex">\(\sum e\)</span> over <span class="arithmatex">\(\lvert\eta_s\rvert\)</span> ≥ <code>edge_eta</code>, prediction over truth, per τ</td>
+<td>the periodic <span class="arithmatex">\(\eta_s\)</span> of the Fourier layers at the window's edges</td>
+</tr>
+</tbody>
+</table>
+<p>All flow quantities weight prediction and truth by the <em>true</em> <span class="arithmatex">\(e\)</span>, so a difference is a
+velocity error and not a shift of the weights. The flow-weighted sums need <span class="arithmatex">\(u^\tau = \gamma(\cosh\eta_s - v_z\sinh\eta_s)\)</span>. Near the <span class="arithmatex">\(\eta_s\)</span>
+edges <span class="arithmatex">\(v_z \approx \tanh\eta_s \approx \pm 1\)</span> and this is a near-cancellation, so a small <span class="arithmatex">\(v_z\)</span>
+error there changes <span class="arithmatex">\(u^\tau\)</span> a lot. That is why those two ratios are taken inside the window and
+the forward region is reported on its own; a predicted <span class="arithmatex">\(|v| \ge 1\)</span> is scaled back to 0.999. The
+JSON holds the summary numbers (first three τ steps, means), the NPZ the full arrays, the PNG
+the profiles.</p>
 <h2 id="in-your-own-code">In your own code<a class="headerlink" href="#in-your-own-code" title="Permanent link">¶</a></h2>
 <p>The pieces of <code>evaluate.py</code> are importable. <code>ModelEval</code> takes any pair of arrays in physical
 units; here it scores the simplest baseline, the initial condition held fixed, on the two
@@ -2868,13 +3027,13 @@ physical units, as <code>evaluate.py</code> uses it. The API is on <a href="../.
         
         
           
-          <a href="../overlap/" class="md-footer__link md-footer__link--next" aria-label="Next: Train, test and overlap">
+          <a href="../viewer/" class="md-footer__link md-footer__link--next" aria-label="Next: Looking at predictions">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Train, test and overlap
+                Looking at predictions
               </div>
             </div>
             <div class="md-footer__button md-icon">

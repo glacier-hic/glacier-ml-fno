@@ -42,7 +42,7 @@ Every key is listed on [Config keys](https://glacier-hic.github.io/glacier-ml-fn
 
 ## The learning rate
 
-The script uses `neuralop_mlx.training.cosine_annealing(lr, 30)`, the same per-epoch curve as the PyTorch workflow's `CosineAnnealingLR(T_max=30)`: the `Trainer` sets the rate at the start of every epoch and logs it (`lr=`). MLX's own `mlx.optimizers.cosine_decay` counts optimizer updates, not epochs: handed to the optimizer with `decay_steps=30`, it reaches zero after 30 batches, at 10 batches per epoch within the fourth epoch.
+The script reads `lr_schedule` as `workflow_torch` does ([Learning-rate schedule](https://glacier-hic.github.io/glacier-ml-fno/train/training/#learning-rate-schedule)) and hands the `Trainer` `glacierfno.lr_schedule.make_lr_fn(spec, lr)`, the closed form of the same PyTorch scheduler (`CosineAnnealingLR` or `CosineAnnealingWarmRestarts`), epoch for epoch: the `Trainer` sets the rate at the start of every epoch and logs it (`lr=`). `neuralop_mlx.training.cosine_annealing(lr, T_max)` stays available for a fixed period. MLX's own `mlx.optimizers.cosine_decay` counts optimizer updates, not epochs: handed to the optimizer with `decay_steps=30`, it reaches zero after 30 batches, at 10 batches per epoch within the fourth epoch.
 
 ```python
 from neuralop_mlx.training import Trainer, cosine_annealing
