@@ -25,3 +25,6 @@ workflow*/*/
 eos/
 EOS/
 _site/
+
+# marimo session caches (marimo run / export)
+__marimo__/
