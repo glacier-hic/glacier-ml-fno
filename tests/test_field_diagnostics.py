@@ -3,6 +3,7 @@
 import json
 
 import numpy as np
+import pytest
 
 from glacierfno.field_diagnostics import field_diagnostics, save_field_diagnostics
 
@@ -74,3 +75,34 @@ def test_superluminal_prediction_keeps_u_tau_positive():
     arr, s = field_diagnostics(p, t, ETA, TAU, eta_window=10.0)
     assert np.all(arr['S_pred_eta_tau'] >= 0)
     assert s['S_ratio_mean'] > 0
+
+
+def test_flow_peak_and_edge_metrics():
+    """Known answers: radial flow scaled by 0.9, a uniform vx drift, e scaled by 1.1."""
+    rng = np.random.default_rng(3)
+    nx = 16
+    xg = np.linspace(-4, 4, nx)
+    r = np.sqrt(xg[:, None] ** 2 + xg[None, :] ** 2)
+    t = np.zeros((2, 4, nx, nx, NETA, NTAU), dtype=np.float64)
+    t[:, 0] = (5 * np.exp(-r ** 2 / 6))[None, :, :, None, None] \
+        * (1 + 0.05 * rng.random((2, nx, nx, NETA, NTAU)))
+    vr = 0.3 * np.tanh(r / 2)
+    with np.errstate(invalid='ignore', divide='ignore'):
+        ux, uy = np.where(r > 0, xg[:, None] / r, 0), np.where(r > 0, xg[None, :] / r, 0)
+    t[:, 1] = (vr * ux)[None, :, :, None, None]
+    t[:, 2] = (vr * uy)[None, :, :, None, None]
+    t[:, 3] = np.tanh(ETA)[:, None]
+    p = t.copy()
+    p[:, 1:3] *= 0.9                                     # 10 % too little radial flow
+    _, s = field_diagnostics(p, t, ETA, TAU, x=xg, y=xg)
+    assert s['vr_rel_mid_mean'] == pytest.approx(-0.1, abs=0.01)
+    assert s['drift_rms_mean'] < 1e-3                    # symmetric: no net drift
+    p2 = t.copy()
+    p2[:, 1] += 0.02
+    p2[:, 0] *= 1.1
+    a, s2 = field_diagnostics(p2, t, ETA, TAU, x=xg, y=xg, edge_eta=2.0)
+    assert s2['drift_rms_mean'] == pytest.approx(0.02, rel=1e-6)
+    assert s2['vel_err_ew_vx'] == pytest.approx(0.02, rel=1e-6) and s2['vel_err_ew_vz'] == 0
+    assert s2['peak_ratio_mean'] == pytest.approx(1.1, rel=1e-9)
+    assert s2['e_edge_ratio_mean'] == pytest.approx(1.1, rel=1e-9)
+    assert a['vr_pred_eta_tau'].shape == (NETA, NTAU)

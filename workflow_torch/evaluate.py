@@ -483,7 +483,10 @@ if do_diag:
         model_out_phys, y_true_phys, eta_coords, tau_out_coords,
         weight_threshold=float(diag_cfg.get('weight_threshold', active_threshold or 0.3)),
         e_fo=float(diag_cfg.get('e_fo', 0.18)),
-        eta_window=float(diag_cfg.get('eta_window', 3.0)))
+        eta_window=float(diag_cfg.get('eta_window', 3.0)),
+        x=coords['x_coords'], y=coords['y_coords'],
+        midrap_eta=float(diag_cfg.get('midrap_eta', 1.0)),
+        edge_eta=float(diag_cfg.get('edge_eta', 4.0)))
     save_field_diagnostics(_arr, _dsum, odir / 'diag', title=str(model_dir),
                            figures=save_figures)
     print('\n=== Field diagnostics (prediction vs truth) ===')

@@ -8,7 +8,8 @@ batch of new runs adds to the table instead of replacing it. With --tag, the run
 
 Reads workflow_torch/runs/smoke_2x2/<run>[_TAG]/: out/metrics.json (training
 curves), out/training.log (peak memory), train.time (wall time, max RSS),
-eval/metrics_eval.json and eval/diag/field_diagnostics.json.
+eval/metrics_eval.json and eval/diag/field_diagnostics.json (--eval-dir for another
+evaluation folder, e.g. eval_view).
 """
 
 import argparse
@@ -31,8 +32,10 @@ def _grep(p, pattern, cast=float):
     return cast(m[-1]) if m else None
 
 
-def collect(name):
+def collect(name, eval_dir='eval'):
     rd = RUNS / name
+    if not (rd / eval_dir).is_dir():
+        eval_dir = 'eval'                       # a run without that folder: its own eval/
     row = {'run': name}
     hist = _json(rd / 'out' / 'metrics.json')
     if hist:
@@ -61,11 +64,12 @@ def collect(name):
         row['max_rss_GB'] = _grep(t, r'Maximum resident set size \(kbytes\): (\d+)')
         if row['max_rss_GB'] is not None:
             row['max_rss_GB'] /= 1024 ** 2
-    me = _json(rd / 'eval' / 'metrics_eval.json')
+    me = _json(rd / eval_dir / 'metrics_eval.json')
     if me:
         row['eval'] = {k: me[k] for k in ('RMSE', 'nRMSE', 'MaxError', 'active_frac') if k in me}
         row['eval_per_field'] = me.get('per_field')
-    row['diag'] = _json(rd / 'eval' / 'diag' / 'field_diagnostics.json')
+    row['diag'] = _json(rd / eval_dir / 'diag' / 'field_diagnostics.json')
+    row['eval_dir'] = eval_dir
     return row
 
 
@@ -75,7 +79,10 @@ def table(rows):
             ('diag.vz_bias_odd_rms', 'vz odd', '{:.4f}'), ('diag.vz_bias_even_rms', 'vz even', '{:.4f}'),
             ('diag.S0_ratio_first3', 'S0 first3', '{:.4f}'), ('diag.S_ratio_first3', 'S first3', '{:.4f}'),
             ('diag.S_ratio_mean', 'S mean', '{:.4f}'),
-            ('diag.E_ratio_first3', 'E first3', '{:.4f}'), ('diag.fo_ratio_mean', 'fo cells', '{:.4f}')]
+            ('diag.E_ratio_first3', 'E first3', '{:.4f}'), ('diag.fo_ratio_mean', 'fo cells', '{:.4f}'),
+            ('diag.vr_rel_mid_mean', 'v_r mid', '{:+.3f}'), ('diag.peak_ratio_first3', 'peak e', '{:.3f}'),
+            ('diag.e_edge_ratio_first3', 'e edge', '{:.3f}'), ('diag.vel_err_ew_vx', 'dvx ew', '{:.4f}'),
+            ('diag.vel_err_ew_vz', 'dvz ew', '{:.4f}')]
 
     def get(r, key):
         v = r
@@ -106,10 +113,12 @@ def finished_runs(tag=''):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--tag', default='')
+    ap.add_argument('--eval-dir', default='eval',
+                    help="the run's evaluation folder to read (default eval; e.g. eval_view)")
     ap.add_argument('runs', nargs='*', help='default: every finished run')
     a = ap.parse_args()
     names = [r + (f'_{a.tag}' if a.tag else '') for r in (a.runs or finished_runs(a.tag))]
-    rows = [collect(n) for n in names if (RUNS / n).exists()]
+    rows = [collect(n, a.eval_dir) for n in names if (RUNS / n).exists()]
     res = HERE / 'results'
     res.mkdir(exist_ok=True)
     stem = 'summary' + (f'_{a.tag}' if a.tag else '')

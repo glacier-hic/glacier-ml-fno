@@ -423,6 +423,12 @@ DIAG_PANELS = (
     ('E_ratio_tau', 'energy, |η| < window'),
     ('S_ratio_forward_tau', 'S with flow, forward'),
     ('fo_ratio_tau', 'cells above e_fo'),
+    ('peak_ratio_tau', 'peak e'),
+    ('e_edge_ratio_tau', 'e at the η edges'),
+)
+FLOW_PANELS = (
+    ('vr_rel_mid_tau', 'v_r at mid-rapidity, pred/truth − 1'),
+    ('drift_tau', 'net transverse drift (rms over η)'),
 )
 
 
@@ -438,9 +444,9 @@ def plot_diag(sets, panels=DIAG_PANELS, vz=True, figsize_per=(3.8, 3.0)):
     sets = [s for s in sets if s.diag is not None]
     if not sets:
         raise ValueError('no diagnostics: evaluate with field_diagnostics: {enabled: true}')
-    panels = list(panels) + ([('vz_bias_odd', 'vz bias, odd part (rms over η)'),
-                              ('vz_bias_even', 'vz bias, even part (rms over η)')]
-                             if vz else [])
+    panels = list(panels) + list(FLOW_PANELS) + (
+        [('vz_bias_odd', 'vz bias, odd part (rms over η)'),
+         ('vz_bias_even', 'vz bias, even part (rms over η)')] if vz else [])
     ncol = min(4, len(panels))
     nrow = -(-len(panels) // ncol)
     fig, axes = plt.subplots(nrow, ncol, squeeze=False,
@@ -458,8 +464,10 @@ def plot_diag(sets, panels=DIAG_PANELS, vz=True, figsize_per=(3.8, 3.0)):
                     warnings.simplefilter('ignore', RuntimeWarning)   # all-nan after freeze-out
                     y = np.sqrt(np.nanmean(y ** 2, axis=0))
             ax.plot(tau, y, color=SET_COLORS[k % len(SET_COLORS)], lw=1.3, label=s.label)
-        if not key.startswith('vz'):
+        if not key.startswith('vz') and key not in dict(FLOW_PANELS):
             ax.axhline(1.0, color='0.4', lw=0.8, ls=':')
+        elif key == 'vr_rel_mid_tau':
+            ax.axhline(0.0, color='0.4', lw=0.8, ls=':')
         ax.set_title(title, fontsize=9)
         ax.set_xlabel(AXIS_LABELS['tau'])
     for i in range(len(panels), nrow * ncol):
@@ -499,7 +507,8 @@ def plot_vz_bias(sets, part='odd', figsize_per=(4.4, 3.4)):
 SUMMARY_KEYS = ('vz_bias_rms', 'vz_bias_odd_rms', 'vz_bias_even_rms',
                 'vz_bias_odd_rms_first3', 'S0_ratio_first3', 'S_ratio_midrap_first3',
                 'S_ratio_first3', 'S_ratio_mean', 'S_ratio_forward_mean', 'E_ratio_first3',
-                'fo_ratio_mean')
+                'fo_ratio_mean', 'vr_rel_mid_mean', 'drift_rms_first3', 'vel_err_ew_vx',
+                'vel_err_ew_vy', 'vel_err_ew_vz', 'peak_ratio_first3', 'e_edge_ratio_first3')
 
 
 def summary_rows(sets, keys=SUMMARY_KEYS):

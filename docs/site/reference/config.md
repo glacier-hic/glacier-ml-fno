@@ -235,6 +235,8 @@ stops.
 | `field_diagnostics.weight_threshold` | *commented* (`0.3`) | `active_threshold` | true e (GeV/fm³) above which cells weight the vz bias |
 | `field_diagnostics.e_fo` | *commented* (`0.18`) | `0.18` | e (GeV/fm³) of the freeze-out cell count |
 | `field_diagnostics.eta_window` |  | `3.0` | \|η\| range of the flow-weighted S and E ratios; the region beyond is reported apart (`S_ratio_forward_*`) |
+| `field_diagnostics.midrap_eta` |  | `1.0` | \|η\| range of the mid-rapidity radial flow (`vr_rel_mid_*`) |
+| `field_diagnostics.edge_eta` |  | `4.0` | \|η\| from which cells count for the η-edge energy ratio (`e_edge_ratio_*`) |
 | `rollout.enabled` | *commented* | `false` | score a growing-prefix rollout against teacher forcing; needs a τ-safe `model_type`; costs ~T²/2 slice passes |
 | `rollout.n_events` | *commented* (`4`) | `4` | events to roll |
 | `rollout.n_steps` | *commented* (`null`) | `null` | steps; `null` = the whole trajectory |

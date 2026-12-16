@@ -185,8 +185,14 @@ written to `odir/diag/`:
 | `S_ratio_forward` | the same beyond `eta_window` | the forward region apart |
 | power ratio | transverse power spectrum of $e$, prediction over truth, per $\lvert k\rvert$ bin, at a few τ | below 1 at high $k$ = too smooth |
 | `fo_ratio` | cells above `e_fo`, prediction over truth, per τ | size of the freeze-out region |
+| `vr_rel_mid` | radial velocity about each slice's energy centroid, weighted by the true $e$, inside $\lvert\eta_s\rvert$ < `midrap_eta`: prediction over truth − 1, averaged over the τ steps where the true $v_r$ > 0.05 | transverse expansion, hence the mean $p_T$; negative = too little flow |
+| `drift` | energy-weighted $\langle v_x\rangle$, $\langle v_y\rangle$ per $\eta_s$, prediction − truth, rms over $\eta_s$, per τ | a spurious net transverse flow (the truth averages to about 0) |
+| `vel_err_ew_vx`, `_vy`, `_vz` | $\sqrt{\sum e\,\Delta v^2 / \sum e}$ per component, per τ | the velocity error where the matter is; steadier than the per-slice nRMSE, whose denominator vanishes in the first τ steps |
+| `peak_ratio` | largest $e$ per event and τ, prediction over truth | hot spots smoothed away (below 1) |
+| `e_edge_ratio` | $\sum e$ over $\lvert\eta_s\rvert$ ≥ `edge_eta`, prediction over truth, per τ | the periodic $\eta_s$ of the Fourier layers at the window's edges |
 
-The flow-weighted sums need $u^\tau = \gamma(\cosh\eta_s - v_z\sinh\eta_s)$. Near the $\eta_s$
+All flow quantities weight prediction and truth by the *true* $e$, so a difference is a
+velocity error and not a shift of the weights. The flow-weighted sums need $u^\tau = \gamma(\cosh\eta_s - v_z\sinh\eta_s)$. Near the $\eta_s$
 edges $v_z \approx \tanh\eta_s \approx \pm 1$ and this is a near-cancellation, so a small $v_z$
 error there changes $u^\tau$ a lot. That is why those two ratios are taken inside the window and
 the forward region is reported on its own; a predicted $|v| \ge 1$ is scaled back to 0.999. The

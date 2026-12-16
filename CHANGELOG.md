@@ -38,6 +38,10 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
 - **Field diagnostics** in `evaluate.py` (`field_diagnostics:`, `glacierfno.field_diagnostics`):
   the vz bias split into its odd and even parts in η<sub>s</sub>, entropy and energy per τ slice,
   transverse power, freeze-out cells.
+- **Flow, peak and edge diagnostics** in `field_diagnostics`: the mid-rapidity radial flow
+  (`vr_rel_mid_*`), the net transverse drift, the energy-weighted velocity error per
+  component, the peak e and the e at the η edges (`midrap_eta`, `edge_eta`); in the
+  viewers' diagnostics and the smoke-test table (`summarize.py --eval-dir`).
 
 ### Changed
 
