@@ -83,7 +83,18 @@ training event for M and MV (31.9 GB peak), 5.9 s for MP (40.8 GB). Scaled to 16
 | GB10 | ~13 min | ~13 h | ~17 h | ~4.8 days, one after another |
 | 1x A6000 (48 GB) | ~6 min | ~6 h | ~7.7 h | 4x A6000, two runs per GPU: ~16 h |
 
-The A6000 has 44 GiB usable, enough for MP's 40.8 GB. On top of that come the data download on
+The A6000 has 44 GiB usable, enough for MP's 40.8 GB.
+
+Probes on Lambda (3 epochs on 32 events; per-epoch training time of the last epoch):
+
+| GPU | one job | two jobs on the GPU | memory of the pair |
+|---|---|---|---|
+| H100 SXM5 80 GB, cu126 | M 19.0 s | M + MV 29–30 s each; MP + B0 28.1 / 25.8 s | MP + B0: 80.5 of 81.5 GB (too tight) |
+| GH200 96 GB, cu130 | M 11.5 s | MP + B0 19.8 / 17.8 s | MP + B0: 81.5 of 97.9 GB |
+
+On a GH200, two jobs at a time (`JOBS_PER_GPU=2 lambda_run.sh "MP_s1 MP_s2 M_s1 M_s2"
+"B0_s1 B0_s2 MV_s1 MV_s2"`, the two MP runs in one group so that they never run side by
+side) should take ~8 h for all eight. On top of that come the data download on
 a cloud instance (30 GB) and the uploads (about 9 GB per run).
 
 ## Output

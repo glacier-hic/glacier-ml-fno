@@ -6,8 +6,12 @@
 #   git clone -b larger-check https://github.com/glacier-hic/glacier-ml-fno.git
 #   bash glacier-ml-fno/experiments/larger_check/lambda_run.sh "M_s1 M_s2" "MP_s1 MP_s2"
 #
-# One argument per GPU: the runs in it go one after another on that GPU (GPU 0 the first
-# argument, GPU 1 the second, ...); the GPUs run in parallel.  Steps:
+# One argument per group: the runs in a group go one after another; the groups run in
+# parallel, JOBS_PER_GPU (default 1) of them on each GPU: groups 0..J-1 on GPU 0, the next J
+# on GPU 1, ...  Two jobs on one GPU (JOBS_PER_GPU=2) need the memory of both: on a GH200
+# (96 GB) any two arms fit, MP (41 GB) + another (32 GB) peaked at 81.5 GB; never put two MP
+# runs side by side.  PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True is set, so a job's
+# cache does not crowd out the other job.  Steps:
 #   1. pulls IMAGE (default ghcr.io/glacier-hic/glacier-ml-fno:cu130-glacier-v0.2.0);
 #   2. glacier-fno-check;
 #   3. with UPLOAD (default osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check;
@@ -23,7 +27,7 @@
 # work/runs/ keeps everything, also what is not uploaded (checkpoint_20/40): copy back
 # what you want before the instance goes (rsync -a ubuntu@HOST:work/runs/ ...).
 set -euo pipefail
-[ $# -ge 1 ] || { sed -n 2,24p "$0"; exit 1; }
+[ $# -ge 1 ] || { sed -n 2,29p "$0"; exit 1; }
 clone=$(cd "$(dirname "$0")/../.." && pwd)
 IMG=${IMAGE:-ghcr.io/glacier-hic/glacier-ml-fno:cu130-glacier-v0.2.0}
 work=$(pwd)/work
@@ -69,13 +73,15 @@ smi=$!
 pids=(); i=0
 for group in "$@"; do
   # shellcheck disable=SC2086
-  $SUDO docker run --rm --gpus "device=$i" --ipc=host --user "$(id -u):$(id -g)" -e HOME=/work -e PYTHONUNBUFFERED=1 \
+  gpu=$((i / ${JOBS_PER_GPU:-1}))
+  $SUDO docker run --rm --gpus "device=$gpu" --ipc=host --user "$(id -u):$(id -g)" -e HOME=/work -e PYTHONUNBUFFERED=1 \
     -v "$clone:/opt/glacier-ml-fno" -v "$work:/work" \
     -e DATA=/work/data/AuAu_0_10_v1 -e RUNS_ROOT=/work/runs -e CACHE_DIR=/work/cache \
     -e PYTHON=/opt/venv/bin/python -e UPLOAD="$UPLOAD" \
+    -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
     "$IMG" bash /opt/glacier-ml-fno/experiments/larger_check/run_all.sh $group \
     > "$work/gpu$i.log" 2>&1 &
-  pids+=($!); echo "GPU $i: $group (log work/gpu$i.log)"; i=$((i + 1))
+  pids+=($!); echo "group $i on GPU $gpu: $group (log work/gpu$i.log)"; i=$((i + 1))
 done
 st=0; for p in "${pids[@]}"; do wait "$p" || st=1; done
 kill $smi 2>/dev/null || true
