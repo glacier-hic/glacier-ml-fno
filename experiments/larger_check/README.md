@@ -59,7 +59,7 @@ DATA=~/prod/hydro/AuAu_0_10_v1 experiments/larger_check/run_all.sh
 DATA=~/prod/hydro/AuAu_0_10_v1 experiments/larger_check/run_all.sh M_s1 B0_s1
 python experiments/larger_check/summarize.py        # the tables again
 # with an upload of each finished run (glacier-osdf login first; see Upload below)
-UPLOAD=osdf:///fno4hic/RHIC/fno_runs/AuAu_0_10_v1/larger_check DATA=... experiments/larger_check/run_all.sh
+UPLOAD=osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check DATA=... experiments/larger_check/run_all.sh
 ```
 
 Without `DATA`, the files come from the OSDF, downloaded once into `data/cache`. On a
@@ -108,8 +108,20 @@ that started but has no `TRAINED` is left alone (resume it with `resume.py` from
 
 ## Upload
 
+Trained models go under `models/`, next to the data they were trained on, one folder per
+training set, then per experiment:
+
+```
+osdf:///fno4hic/RHIC/
+  hydro/AuAu_0_10_v1/{train,test}/          the data (PRODUCTION.md)
+  models/AuAu_0_10_v1/larger_check/         this experiment
+    README.md, summary.md, summary.json     this file and the tables, updated after each run
+    B0_s1/ ... MV_s2/                       one folder per run (below)
+    instances/<host>_<time>/instance.txt    lambda_run.sh's upload check: GPU, image, commit
+```
+
 With `UPLOAD=osdf:///<namespace>/<folder>` (`lambda_run.sh`: by default
-`osdf:///fno4hic/RHIC/fno_runs/AuAu_0_10_v1/larger_check`) each run goes to `UPLOAD/<run>/`
+`osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check`) each run goes to `UPLOAD/<run>/`
 as soon as it is DONE, about 9 GB:
 
 | uploaded | left out (stay in the run folder) |

@@ -157,4 +157,14 @@ for r in "${runs[@]}"; do
   else failed+=("$name"); fi
 done
 RUNS_ROOT="$runs_root" "$PY" "$here/summarize.py" --tag "${TAG:-}"
+if [ -n "${UPLOAD:-}" ] && [ -z "${TAG:-}" ]; then
+  # the experiment's README and the summary tables next to the runs: UPLOAD/README.md, ...
+  st="$runs_root/.upload_top"; rm -rf "$st"; mkdir -p "$st"
+  cp "$here/README.md" "$here"/results/summary.json "$here"/results/summary.md "$st/" 2>/dev/null
+  "$PY" -c "import sys; from glacierfno.remote import upload_dir; upload_dir(sys.argv[1], sys.argv[2], gcs_key_file=sys.argv[3] or None)" \
+    "$st" "$UPLOAD" "${GCS_KEY_FILE:-}" > "$runs_root/upload_top.log" 2>&1 \
+    && echo "README and summary -> $UPLOAD/" \
+    || echo "upload of README and summary FAILED: $runs_root/upload_top.log"
+  rm -rf "$st"
+fi
 [ ${#failed[@]} -eq 0 ] || { echo "not finished: ${failed[*]}"; exit 1; }

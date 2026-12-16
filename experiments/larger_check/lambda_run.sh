@@ -10,7 +10,7 @@
 # argument, GPU 1 the second, ...); the GPUs run in parallel.  Steps:
 #   1. pulls IMAGE (default ghcr.io/glacier-hic/glacier-ml-fno:cu130-glacier-v0.2.0);
 #   2. glacier-fno-check;
-#   3. with UPLOAD (default osdf:///fno4hic/RHIC/fno_runs/AuAu_0_10_v1/larger_check;
+#   3. with UPLOAD (default osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check;
 #      UPLOAD= turns it off): the OSDF login.  Without a usable one, glacier-osdf login
 #      prints a link and waits until someone opens it in a browser and logs in (an
 #      account with write access to /fno4hic); it is kept in work/.config/js_osdf.  Then a
@@ -32,7 +32,7 @@ SUDO=; docker info >/dev/null 2>&1 || SUDO=sudo
 DR="$SUDO docker run --rm --gpus all --ipc=host --user $(id -u):$(id -g) -e HOME=/work -e PYTHONUNBUFFERED=1
     -v $clone:/opt/glacier-ml-fno -v $work:/work"
 
-UPLOAD=${UPLOAD-osdf:///fno4hic/RHIC/fno_runs/AuAu_0_10_v1/larger_check}
+UPLOAD=${UPLOAD-osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check}
 
 $SUDO docker pull -q "$IMG"
 $DR "$IMG" glacier-fno-check
