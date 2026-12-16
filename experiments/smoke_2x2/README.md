@@ -22,6 +22,7 @@ improvements".
 | B0s2 | `fno` | raw | 5678 | run-to-run noise |
 | P1h | `fno` | vz − tanh(η_s) | 1234 | P1 with `h1_periodic: {eta: false, tau: false}` |
 | C1h | `causal_fno4d_tau_eta` | vz − tanh(η_s) | 1234 | C1 with `h1_periodic: {eta: false, tau: false}` |
+| P1hxy | `fno` | vz − tanh(η_s) | 1234 | P1 with `h1_periodic: false` (all four axes one-sided) |
 
 Everything else is the same (`diff B0.yaml P1.yaml`): trajectory mode, `etau75_3d`,
 hidden 16, n_modes [32, 32, 16, 16], 30 epochs, batch 1, lr 8e-3, H1 (Sobolev) training loss as in `train.py`.
