@@ -1,0 +1,102 @@
+# ---------------------------------------------------------------------------
+# Larger check, arm MV (README.md in this directory).
+# A template: run_all.sh fills RUNDIR, DATA_SOURCE, DATADIR, CACHEDIR and the seed
+# and writes the result to <runs>/<arm>_s<k>/train.yaml.
+# The four arms differ only in the block at the end; check with  diff B0.yaml M.yaml
+# ---------------------------------------------------------------------------
+data_source: DATA_SOURCE      # local (GB10: ~/prod/hydro/AuAu_0_10_v1) | osdf
+remote_mode: download
+odir:      RUNDIR/out
+model_dir: RUNDIR/checkpoints
+
+# GLACIER Au+Au 0-10% hydro, AuAu_0_10_v1 train+val set: 40 files x 5 events, 64x64x32x112
+# (osdf:///fno4hic/RHIC/hydro/AuAu_0_10_v1/train; PRODUCTION.md next to it)
+input_dir: DATADIR/train
+input_files:
+  - AuAu_0_10_v1_train_0001.h5
+  - AuAu_0_10_v1_train_0002.h5
+  - AuAu_0_10_v1_train_0003.h5
+  - AuAu_0_10_v1_train_0004.h5
+  - AuAu_0_10_v1_train_0005.h5
+  - AuAu_0_10_v1_train_0006.h5
+  - AuAu_0_10_v1_train_0007.h5
+  - AuAu_0_10_v1_train_0008.h5
+  - AuAu_0_10_v1_train_0009.h5
+  - AuAu_0_10_v1_train_0010.h5
+  - AuAu_0_10_v1_train_0011.h5
+  - AuAu_0_10_v1_train_0012.h5
+  - AuAu_0_10_v1_train_0013.h5
+  - AuAu_0_10_v1_train_0014.h5
+  - AuAu_0_10_v1_train_0015.h5
+  - AuAu_0_10_v1_train_0016.h5
+  - AuAu_0_10_v1_train_0017.h5
+  - AuAu_0_10_v1_train_0018.h5
+  - AuAu_0_10_v1_train_0019.h5
+  - AuAu_0_10_v1_train_0020.h5
+  - AuAu_0_10_v1_train_0021.h5
+  - AuAu_0_10_v1_train_0022.h5
+  - AuAu_0_10_v1_train_0023.h5
+  - AuAu_0_10_v1_train_0024.h5
+  - AuAu_0_10_v1_train_0025.h5
+  - AuAu_0_10_v1_train_0026.h5
+  - AuAu_0_10_v1_train_0027.h5
+  - AuAu_0_10_v1_train_0028.h5
+  - AuAu_0_10_v1_train_0029.h5
+  - AuAu_0_10_v1_train_0030.h5
+  - AuAu_0_10_v1_train_0031.h5
+  - AuAu_0_10_v1_train_0032.h5
+  - AuAu_0_10_v1_train_0033.h5
+  - AuAu_0_10_v1_train_0034.h5
+  - AuAu_0_10_v1_train_0035.h5
+  - AuAu_0_10_v1_train_0036.h5
+  - AuAu_0_10_v1_train_0037.h5
+  - AuAu_0_10_v1_train_0038.h5
+  - AuAu_0_10_v1_train_0039.h5
+  - AuAu_0_10_v1_train_0040.h5
+cache_dir: CACHEDIR
+nevents_in: -1
+start_event: 0
+lazy: true
+reader: pyglacier
+duplicate_check: warn
+
+normalization:
+  name: etau75_3d
+  vz_target: minus_tanh_eta     # raw | minus_tanh_eta
+norm_chunk_size: 64
+
+train_ratio: 0.8              # file order: events 0-159 (files 1-32) train, 160-199 (33-40) validate
+xyslice:  [null, null]
+etaslice: [null, null]
+tauslice: [null, null]
+# windowing: absent = trajectory (one shot from tau_0)
+
+model_type: fno
+hidden_channels: 16
+n_modes: [32, 32, 16, 16]
+
+seed: SEED
+n_epochs: 60
+lr_schedule: {name: cosine}   # one decay over the 60 epochs
+batch_size: 1
+checkpoint_freq: 20           # checkpoint_20/, checkpoint_40/ (with optimizer): resume after a crash
+min_save_epoch: null
+save_last: true               # last_model.pt at the end
+best_metric: l2
+eval_interval: 2
+test_batch_sizes: [2]
+
+loader:
+  num_workers: 4              # one event read is ~2.4 s on one core
+  prefetch_factor: 2
+
+lr: 8.0e-3
+weight_decay: 1.0e-4
+log_directly: true
+
+# --- arm ---------------------------------------------------------------------
+# M: the main arm. vz - tanh(eta_s) and one-sided H1-loss differences at all four edges
+# (the P1hxy setup of the smoke test).
+h1_periodic: false
+# MV: M plus vx, vy, vz left out of the losses where the true e < 0.05 GeV/fm^3.
+vacuum_velocity_mask: {e_min: 0.05}
