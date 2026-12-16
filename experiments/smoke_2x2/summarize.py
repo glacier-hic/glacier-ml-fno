@@ -34,7 +34,12 @@ def collect(name):
     hist = _json(rd / 'out' / 'metrics.json')
     if hist:
         tr, ev = hist.get('train', {}), hist.get('eval', {})
-        row['epochs'] = len(tr.get('epoch', []))
+        # metrics.json records only the epochs logged at eval_interval, so the run
+        # length is n_epochs from the run's own train.yaml, not a count of entries.
+        cfg = rd / 'train.yaml'
+        if cfg.exists():
+            import yaml
+            row['epochs'] = yaml.safe_load(cfg.read_text()).get('n_epochs')
         if tr.get('time'):
             row['s_per_epoch'] = sum(tr['time']) / len(tr['time'])
         if tr.get('avg_loss'):
