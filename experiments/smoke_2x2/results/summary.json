@@ -62,9 +62,23 @@
         "10": 0.4470248020891216,
         "30": 0.3528105761232234
       },
-      "live_tau_steps": 99
+      "live_tau_steps": 99,
+      "midrap_eta": 1.0,
+      "edge_eta": 4.0,
+      "vr_min": 0.05,
+      "vr_rel_mid_mean": -0.09968350226041357,
+      "vr_diff_mid_first3": 0.004007803876843056,
+      "drift_rms_first3": 0.008371759470310047,
+      "drift_rms_mean": 0.00797048095436932,
+      "vel_err_ew_vx": 0.028936653815978767,
+      "vel_err_ew_vy": 0.030103815578586372,
+      "vel_err_ew_vz": 0.062299297138182705,
+      "peak_ratio_first3": 0.9540275288819989,
+      "peak_ratio_mean": 1.004047500806339,
+      "e_edge_ratio_first3": 1.2243319387058347,
+      "e_edge_ratio_mean": 1.0649809864024593
     },
-    "eval_dir": "eval"
+    "eval_dir": "eval_view"
   },
   {
     "run": "B0s2",
@@ -129,9 +143,23 @@
         "10": 0.443886552784229,
         "30": 0.4459488036174672
       },
-      "live_tau_steps": 99
+      "live_tau_steps": 99,
+      "midrap_eta": 1.0,
+      "edge_eta": 4.0,
+      "vr_min": 0.05,
+      "vr_rel_mid_mean": -0.06504793898917854,
+      "vr_diff_mid_first3": -0.0013393920059074059,
+      "drift_rms_first3": 0.014128901877476655,
+      "drift_rms_mean": 0.012697358348665819,
+      "vel_err_ew_vx": 0.027018149955802945,
+      "vel_err_ew_vy": 0.028864199654285442,
+      "vel_err_ew_vz": 0.06776683050924495,
+      "peak_ratio_first3": 0.9869269825765085,
+      "peak_ratio_mean": 0.9553411083510263,
+      "e_edge_ratio_first3": 0.9742330936379598,
+      "e_edge_ratio_mean": 0.9345628798557396
     },
-    "eval_dir": "eval"
+    "eval_dir": "eval_view"
   },
   {
     "run": "P1",
@@ -439,9 +467,23 @@
         "10": 0.5501417555839518,
         "30": 0.45898483225664316
       },
-      "live_tau_steps": 99
+      "live_tau_steps": 99,
+      "midrap_eta": 1.0,
+      "edge_eta": 4.0,
+      "vr_min": 0.05,
+      "vr_rel_mid_mean": -0.0007419819847777977,
+      "vr_diff_mid_first3": 0.003291051118164397,
+      "drift_rms_first3": 0.01117205265091841,
+      "drift_rms_mean": 0.008690928334260873,
+      "vel_err_ew_vx": 0.02954269864007806,
+      "vel_err_ew_vy": 0.028416251515960438,
+      "vel_err_ew_vz": 0.047872797570429754,
+      "peak_ratio_first3": 0.9566568917400003,
+      "peak_ratio_mean": 1.0214355281820282,
+      "e_edge_ratio_first3": 1.0040137224888515,
+      "e_edge_ratio_mean": 1.0489089217676777
     },
-    "eval_dir": "eval"
+    "eval_dir": "eval_view"
   },
   {
     "run": "C1",
