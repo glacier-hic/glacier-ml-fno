@@ -83,7 +83,7 @@ checkpoint_freq: 20           # checkpoint_20/, checkpoint_40/ (with optimizer):
 min_save_epoch: null
 save_last: true               # last_model.pt at the end
 best_metric: l2
-eval_interval: 2
+eval_interval: 1              # every epoch: the last (lowest lr) can be the best
 test_batch_sizes: [2]
 
 loader:

@@ -14,11 +14,16 @@
 #   CACHE_DIR  the download cache (default data/cache of this clone)
 #   N_EPOCHS, N_FILES (first N train files, first ceil(N/5) test files), TAG (suffix
 #   _TAG to the run name): for probes; PYTHON (default python)
+#   UPLOAD     osdf:///fno4hic/... (or gs://...): after a run is DONE, upload its results to
+#              UPLOAD/<run>/ (see upload() below); needs a login with write access
+#              (glacier-osdf login).  A failed upload leaves the run DONE; calling the
+#              script again with the same runs retries it.  UPLOAD_PREDICTIONS=0 leaves
+#              eval_test/predictions.h5 (~3.8 GB) out.  GCS: GCS_KEY_FILE=<key.json>.
 #
 # Each run writes <RUNS_ROOT>/<run>[_TAG]/; TRAINED marks a finished training, DONE a
 # finished run.  A run with DONE is skipped; one with TRAINED is only evaluated again; a
 # started run without TRAINED is left alone (look at it: resume.py, or a new RUNS_ROOT).
-# A failed run is reported and the next one starts.  Needs the activated environment
+# UPLOADED marks a finished upload.  A failed run is reported and the next one starts.  Needs the activated environment
 # (AGENTS.md section 1) or the training image.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -35,6 +40,48 @@ runs=("$@"); [ ${#runs[@]} -eq 0 ] && runs=(B0_s1 M_s1 MP_s1 MV_s1 B0_s2 M_s2 MP
 tag=${TAG:+_$TAG}
 mkdir -p "$runs_root"
 failed=()
+
+if [ -n "${UPLOAD:-}" ]; then
+  case $UPLOAD in
+    osdf://*|pelican://*)
+      tool=$("$PY" -c "from glacierfno.remote import _js_osdf; print(' '.join(_js_osdf()))") \
+        || { echo "UPLOAD: no glacier-osdf / js_osdf.py found"; exit 1; }
+      ns=/$(echo "${UPLOAD#*://}" | sed 's#^/*##' | cut -d/ -f1)
+      # shellcheck disable=SC2086
+      $tool status --namespace "$ns" \
+        || echo "UPLOAD: no usable login for $ns yet: run '$tool login' before the first run ends";;
+    gs://*) ;;
+    *) echo "UPLOAD=$UPLOAD: osdf:///<namespace>/... or gs://..."; exit 1;;
+  esac
+fi
+
+upload() {  # the results of a DONE run -> $UPLOAD/<run>/, through glacierfno.remote.upload_dir
+  # what: the configs, provenance and logs; out/; eval_test/ and eval_val/; from checkpoints/
+  # the best model (weights + metadata), last_model.pt (weights, optimizer, scheduler: to
+  # continue training), normalizer.npz, config.yaml, data_manifest.json, embedding_grid.json.
+  # Left out: optimizer.pt/scheduler.pt of the best save, checkpoint_20/40 (crash recovery).
+  # Staged as hard links in <run>/.upload_stage (no copy), removed afterwards.
+  local st="$rd/.upload_stage" f
+  rm -rf "$st"; mkdir -p "$st/checkpoints"
+  for f in "$rd"/*.yaml "$rd"/*.stdout "$rd"/train.time "$rd"/train.stderr "$rd"/provenance.txt \
+           "$rd"/TRAINED "$rd"/DONE; do [ -f "$f" ] && ln "$f" "$st/"; done
+  for f in best_model_state_dict.pt best_model_metadata.pkl manifest.pt last_model.pt \
+           normalizer.npz config.yaml data_manifest.json embedding_grid.json; do
+    [ -f "$rd/checkpoints/$f" ] && ln "$rd/checkpoints/$f" "$st/checkpoints/"
+  done
+  for d in out eval_test eval_val; do [ -d "$rd/$d" ] && cp -al "$rd/$d" "$st/$d"; done
+  [ "${UPLOAD_PREDICTIONS:-1}" = 0 ] && rm -f "$st/eval_test/predictions.h5"
+  echo "[$name] uploading $(du -shL "$st" | cut -f1) to $UPLOAD/$name/ ($(date '+%m-%d %H:%M'))"
+  if "$PY" - "$st" "$UPLOAD/$name" "${GCS_KEY_FILE:-}" > "$rd/upload.log" 2>&1 <<'EOF'
+import sys
+from glacierfno.remote import upload_dir
+upload_dir(sys.argv[1], sys.argv[2], gcs_key_file=sys.argv[3] or None)
+EOF
+  then date -Is > "$rd/UPLOADED"; echo "[$name] uploaded"
+  else echo "[$name] upload FAILED: $rd/upload.log (call again to retry)"; failed+=("$name:upload")
+  fi
+  rm -rf "$st"
+}
 
 fill() {  # template -> run file: placeholders, then the probe cuts
   sed -e "s#RUNDIR#$rd#g" -e "s#DATA_SOURCE#$src#g" -e "s#DATADIR#$datadir#g" \
@@ -62,7 +109,11 @@ for r in "${runs[@]}"; do
   case $k in 1) seed=1234;; 2) seed=5678;; 3) seed=9012;; *) echo "[$r] unknown seed index"; failed+=("$r"); continue;; esac
   if [ ! -f "$here/$arm.yaml" ] || [ "$arm" = "$r" ]; then echo "[$r] no arm $arm"; failed+=("$r"); continue; fi
   name="$r$tag"; rd="$runs_root/$name"
-  if [ -f "$rd/DONE" ]; then echo "[$name] done, skipped"; continue; fi
+  if [ -f "$rd/DONE" ]; then
+    echo "[$name] done, skipped"
+    [ -n "${UPLOAD:-}" ] && [ ! -f "$rd/UPLOADED" ] && upload
+    continue
+  fi
   if [ -e "$rd/train.stdout" ] && [ ! -f "$rd/TRAINED" ]; then
     echo "[$name] started before but not finished: left alone"; failed+=("$name"); continue
   fi
@@ -100,7 +151,9 @@ for r in "${runs[@]}"; do
     "$PY" evaluate.py --config "$rd/eval_$e.yaml" > "$rd/eval_$e.stdout" 2>&1 \
       || { echo "[$name] evaluation on $e FAILED: $rd/eval_$e.stdout"; ok=0; }
   done
-  if [ $ok -eq 1 ]; then date -Is > "$rd/DONE"; echo "[$name] done ($(date '+%m-%d %H:%M'))"
+  if [ $ok -eq 1 ]; then
+    date -Is > "$rd/DONE"; echo "[$name] done ($(date '+%m-%d %H:%M'))"
+    [ -n "${UPLOAD:-}" ] && upload
   else failed+=("$name"); fi
 done
 RUNS_ROOT="$runs_root" "$PY" "$here/summarize.py" --tag "${TAG:-}"

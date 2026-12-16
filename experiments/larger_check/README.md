@@ -20,9 +20,16 @@ Background and the reasoning are in the running note "Glacier FNO improvements".
 Each arm runs with seeds 1234 (`_s1`) and 5678 (`_s2`): eight runs. The arm files differ
 only in the block at their end (`diff B0.yaml M.yaml`). Everything else is the smoke
 test's: trajectory mode, `etau75_3d`, hidden 16, n_modes [32, 32, 16, 16], batch 1,
-lr 8e-3. Two things changed. There are 60 epochs with one cosine decay over them. The
-best checkpoint is still picked by validation L2 (`best_metric: l2`): in the smoke test,
-L2 and H1 picked checkpoints that differed by 0–3.5 %.
+lr 8e-3. Three things changed:
+
+- There are 60 epochs with one cosine decay over them.
+- Validation runs every epoch (`eval_interval: 1`, about 1 min per epoch on the GB10). With
+  2, the last epoch (59, at the lowest learning rate) would never be a candidate.
+- Checkpoints are written for resuming (`checkpoint_freq: 20`, `save_last: true`).
+
+The best checkpoint is still the lowest validation L2 from epoch 0 on (`best_metric: l2`,
+no `min_save_epoch`): in the smoke test, L2 and H1 picked checkpoints that differed by
+0–3.5 %.
 
 ## Data
 
@@ -51,6 +58,8 @@ N_EPOCHS=1 N_FILES=2 TAG=probe DATA=~/prod/hydro/AuAu_0_10_v1 experiments/larger
 DATA=~/prod/hydro/AuAu_0_10_v1 experiments/larger_check/run_all.sh
 DATA=~/prod/hydro/AuAu_0_10_v1 experiments/larger_check/run_all.sh M_s1 B0_s1
 python experiments/larger_check/summarize.py        # the tables again
+# with an upload of each finished run (glacier-osdf login first; see Upload below)
+UPLOAD=osdf:///fno4hic/RHIC/fno_runs/AuAu_0_10_v1/larger_check DATA=... experiments/larger_check/run_all.sh
 ```
 
 Without `DATA`, the files come from the OSDF, downloaded once into `data/cache`. On a
@@ -67,14 +76,15 @@ bash glacier-ml-fno/experiments/larger_check/lambda_run.sh "B0_s1 B0_s2" "M_s1 M
 
 Measured with the 1-epoch probe on the GB10 (8 training events, 4 loader workers): 4.6 s per
 training event for M and MV (31.9 GB peak), 5.9 s for MP (40.8 GB). Scaled to 160 events plus
-40 validation events every second epoch; the A6000 at the smoke test's 2.2x the GB10:
+40 validation events every epoch; the A6000 at the smoke test's 2.2x the GB10:
 
 | | per epoch | M, MV, B0 run (60 epochs) | MP run | all eight |
 |---|---|---|---|---|
-| GB10 | ~13 min | ~13 h | ~16.5 h | ~4.5 days, one after another |
-| 1x A6000 (48 GB) | ~6 min | ~6 h | ~7.5 h | 4x A6000, two runs per GPU: ~15 h |
+| GB10 | ~13 min | ~13 h | ~17 h | ~4.8 days, one after another |
+| 1x A6000 (48 GB) | ~6 min | ~6 h | ~7.7 h | 4x A6000, two runs per GPU: ~16 h |
 
-The A6000 has 44 GiB usable, enough for MP's 40.8 GB.
+The A6000 has 44 GiB usable, enough for MP's 40.8 GB. On top of that come the data download on
+a cloud instance (30 GB) and the uploads (about 9 GB per run).
 
 ## Output
 
@@ -90,11 +100,34 @@ Each run writes `<RUNS_ROOT>/<run>/`, by default `workflow_torch/runs/larger_che
 | `checkpoints/` | `best_model_state_dict.pt`, `last_model.pt`, `checkpoint_20/`, `checkpoint_40/` (for `resume.py`), `normalizer.npz`, `config.yaml`, `data_manifest.json` |
 | `eval_test/` | the test-set score: `metrics_eval.json`, `diag/field_diagnostics.*`, `error_summary.*`, `predictions.h5` (10 events, ~3.8 GB) for `notebooks/eval_viewer.*`, plots |
 | `eval_val/` | the same on the 40 validation events, without `predictions.h5` |
-| `TRAINED`, `DONE` | the training finished; the run finished |
+| `TRAINED`, `DONE`, `UPLOADED` | the training finished; the run finished; its upload finished (`upload.log`) |
 
 `run_all.sh` skips a run with `DONE` and evaluates again one with only `TRAINED`. A run
 that started but has no `TRAINED` is left alone (resume it with `resume.py` from
-`checkpoint_40/`, or use a new `RUNS_ROOT`). Expect about 15 GB per run.
+`checkpoint_40/`, or use a new `RUNS_ROOT`). Expect about 19 GB per run locally.
+
+## Upload
+
+With `UPLOAD=osdf:///<namespace>/<folder>` (`lambda_run.sh`: by default
+`osdf:///fno4hic/RHIC/fno_runs/AuAu_0_10_v1/larger_check`) each run goes to `UPLOAD/<run>/`
+as soon as it is DONE, about 9 GB:
+
+| uploaded | left out (stay in the run folder) |
+|---|---|
+| the configs, `provenance.txt`, the stdout and time files | `checkpoints/optimizer.pt`, `scheduler.pt` (the best save's; `last_model.pt` has the final state) |
+| `out/`, `eval_test/` (with `predictions.h5`; `UPLOAD_PREDICTIONS=0` leaves it out), `eval_val/` | `checkpoints/checkpoint_20/`, `checkpoint_40/` (only to resume a crashed run) |
+| `checkpoints/`: `best_model_state_dict.pt` (+ metadata), `last_model.pt`, `normalizer.npz`, `config.yaml`, `data_manifest.json` | |
+
+Writing needs a login with write access: `glacier-osdf login` (glacier's `js_osdf.py
+login`) prints a link to open in any browser. The login renews itself with each use.
+Pelican's refresh token lasts 7 days after the last renewal, and an upload every ~13 h keeps
+it alive. `glacier-osdf status` shows how long it has left. A failed upload leaves the run
+DONE. Calling `run_all.sh` again with the same runs retries it, and `UPLOADED` marks a
+finished upload. `lambda_run.sh` checks the login (or logs in) and uploads a small
+`instances/<host>_<time>/instance.txt` before it downloads anything or starts a training.
+GCS works the same way, with `UPLOAD=gs://bucket/...` and `GCS_KEY_FILE`.
+
+## Summary
 
 `results/summary.{json,md}` collects the numbers. There is one row per run, and one per
 arm with the mean over seeds and, after ±, half the spread between the seeds. An arm

@@ -10,23 +10,49 @@
 # argument, GPU 1 the second, ...); the GPUs run in parallel.  Steps:
 #   1. pulls IMAGE (default ghcr.io/glacier-hic/glacier-ml-fno:cu130-glacier-v0.2.0);
 #   2. glacier-fno-check;
-#   3. downloads the train and test sets from the public OSDF once, into work/data/;
-#   4. starts run_all.sh per GPU, the clone mounted as /opt/glacier-ml-fno (this branch's
+#   3. with UPLOAD (default osdf:///fno4hic/RHIC/fno_runs/AuAu_0_10_v1/larger_check;
+#      UPLOAD= turns it off): the OSDF login.  Without a usable one, glacier-osdf login
+#      prints a link and waits until someone opens it in a browser and logs in (an
+#      account with write access to /fno4hic); it is kept in work/.config/js_osdf.  Then a
+#      small upload as a check, UPLOAD/instances/<host>_<time>/instance.txt (nvidia-smi,
+#      image, clone commit), which stays there; the script stops if it fails;
+#   4. downloads the train and test sets from the public OSDF once, into work/data/;
+#   5. starts run_all.sh per GPU, the clone mounted as /opt/glacier-ml-fno (this branch's
 #      code), runs in work/runs/, logs in work/gpu<i>.log, nvidia-smi every 30 s in
-#      work/gpu.csv.
-# Copy work/runs/ back afterwards (rsync -a ubuntu@HOST:work/runs/ ...).
+#      work/gpu.csv.  Each finished run is uploaded to UPLOAD/<run>/ (run_all.sh).
+# work/runs/ keeps everything, also what is not uploaded (checkpoint_20/40): copy back
+# what you want before the instance goes (rsync -a ubuntu@HOST:work/runs/ ...).
 set -euo pipefail
-[ $# -ge 1 ] || { sed -n 2,18p "$0"; exit 1; }
+[ $# -ge 1 ] || { sed -n 2,24p "$0"; exit 1; }
 clone=$(cd "$(dirname "$0")/../.." && pwd)
 IMG=${IMAGE:-ghcr.io/glacier-hic/glacier-ml-fno:cu130-glacier-v0.2.0}
 work=$(pwd)/work
 mkdir -p "$work/data" "$work/runs"
 SUDO=; docker info >/dev/null 2>&1 || SUDO=sudo
-DR="$SUDO docker run --rm --gpus all --ipc=host --user $(id -u):$(id -g) -e HOME=/work
+DR="$SUDO docker run --rm --gpus all --ipc=host --user $(id -u):$(id -g) -e HOME=/work -e PYTHONUNBUFFERED=1
     -v $clone:/opt/glacier-ml-fno -v $work:/work"
+
+UPLOAD=${UPLOAD-osdf:///fno4hic/RHIC/fno_runs/AuAu_0_10_v1/larger_check}
 
 $SUDO docker pull -q "$IMG"
 $DR "$IMG" glacier-fno-check
+if [ -n "$UPLOAD" ]; then
+  ns=/$(echo "${UPLOAD#*://}" | sed 's#^/*##' | cut -d/ -f1)
+  if ! $DR "$IMG" glacier-osdf status --namespace "$ns"; then
+    echo "OSDF login for $ns: open the link below in a browser and log in ($(date +%H:%M))"
+    $DR "$IMG" glacier-osdf login --namespace "$ns"
+  fi
+  chk="$work/upload_check/instance"; mkdir -p "$chk"
+  { echo "host $(hostname)  $(date -Is)  image $IMG"
+    $SUDO docker image inspect --format '{{index .RepoDigests 0}}' "$IMG" 2>/dev/null || true
+    echo "clone $(git -C "$clone" rev-parse HEAD 2>/dev/null) ($(git -C "$clone" rev-parse --abbrev-ref HEAD 2>/dev/null))"
+    nvidia-smi; } > "$chk/instance.txt"
+  dest="$UPLOAD/instances/$(hostname)_$(date +%Y%m%d-%H%M)"
+  $DR "$IMG" /opt/venv/bin/python -c "import sys; from glacierfno.remote import upload_dir; upload_dir(sys.argv[1], sys.argv[2])" \
+    /work/upload_check/instance "$dest" \
+    || { echo "upload check to $dest FAILED: no training started"; exit 1; }
+  echo "upload check ok: $dest/instance.txt"
+fi
 for s in train test; do
   n=$(ls "$work/data/AuAu_0_10_v1/$s"/*.h5 2>/dev/null | wc -l)
   want=$([ $s = train ] && echo 40 || echo 8)
@@ -43,10 +69,10 @@ smi=$!
 pids=(); i=0
 for group in "$@"; do
   # shellcheck disable=SC2086
-  $SUDO docker run --rm --gpus "device=$i" --ipc=host --user "$(id -u):$(id -g)" -e HOME=/work \
+  $SUDO docker run --rm --gpus "device=$i" --ipc=host --user "$(id -u):$(id -g)" -e HOME=/work -e PYTHONUNBUFFERED=1 \
     -v "$clone:/opt/glacier-ml-fno" -v "$work:/work" \
     -e DATA=/work/data/AuAu_0_10_v1 -e RUNS_ROOT=/work/runs -e CACHE_DIR=/work/cache \
-    -e PYTHON=/opt/venv/bin/python \
+    -e PYTHON=/opt/venv/bin/python -e UPLOAD="$UPLOAD" \
     "$IMG" bash /opt/glacier-ml-fno/experiments/larger_check/run_all.sh $group \
     > "$work/gpu$i.log" 2>&1 &
   pids+=($!); echo "GPU $i: $group (log work/gpu$i.log)"; i=$((i + 1))

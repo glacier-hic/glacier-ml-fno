@@ -50,7 +50,10 @@ FIELD_KEYS = {'ε': 'e', 'vx': 'vx', 'vy': 'vy', 'vz': 'vz'}
 
 
 def _json(p):
-    return json.loads(p.read_text()) if p.exists() else None
+    try:
+        return json.loads(p.read_text()) if p.exists() else None
+    except (ValueError, OSError):
+        return None
 
 
 def _grep(p, pattern):
