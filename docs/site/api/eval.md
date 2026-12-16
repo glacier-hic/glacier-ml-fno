@@ -11,6 +11,8 @@ and [Training: workflow_torch](../train/training.md).
 | `glacierfno.eval` | `run_inference` (the collate and normalizer of training, batched), `compute_grid_coords`, `load_torch_model` |
 | `glacierfno.model_eval` | `ModelEval`: pointwise, spectral and temporal metrics on numpy arrays, with no dependency on PyTorch or MLX (`backend="torch"` moves the FFTs to a GPU) |
 | `glacierfno.rollout` | `rollout_from_ic`, `growing_prefix_rollout`, `teacher_forced`, `rollout_gap`; PyTorch only for now |
+| `glacierfno.eval_store` | `save_predictions`, `EvalPredictions` (a stored or in-memory evaluation, read by slices), `worst_cells`, `abs_error_map` |
+| `glacierfno.eval_plots` | figures of one or several evaluations: `plot_planes`, `plot_contours`, `plot_error_map`, `plot_diag`, `plot_vz_bias`, `summary_rows` ([Looking at predictions](../train/viewer.md)) |
 | `glacierfno.training_utils` | `RunLog`, checkpoint saving and loading, `LastPositionLoss`, the embedding-grid file and its check |
 | `glacierfno.memory_utils` | peak memory of the process and the GPU, model size |
 
@@ -88,6 +90,30 @@ and [`docs/README_eval_metric.md`](https://github.com/glacier-hic/glacier-ml-fno
 ::: glacierfno.rollout
     options:
       members: [rollout_from_ic, growing_prefix_rollout, teacher_forced, rollout_gap]
+
+## Viewing predictions
+
+`evaluate.py` with `save_predictions: true` writes `predictions.h5`; these read it, or arrays in
+memory, and draw it. The guide, with the viewer notebook, is
+[Looking at predictions](../train/viewer.md).
+
+```python
+from glacierfno.eval_store import EvalPredictions
+from glacierfno import eval_plots
+
+with EvalPredictions.open("runs/A/eval") as a:
+    fig = eval_plots.plot_contours(a, event=0, channel="ε", plane=("x", "y"),
+                                   at={"eta": 0.0}, sweep=("tau", [0.6, 3.0, 6.0]))
+    fig.savefig("contours.pdf")
+```
+
+::: glacierfno.eval_store
+    options:
+      members: [save_predictions, EvalPredictions, worst_cells, abs_error_map, same_events]
+
+::: glacierfno.eval_plots
+    options:
+      members: [plot_planes, plot_contours, plot_error_map, plot_diag, plot_vz_bias, summary_rows, cdf_level, default_sweep]
 
 ## Training helpers
 

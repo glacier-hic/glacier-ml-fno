@@ -35,7 +35,11 @@ metric_backend: numpy           # numpy | torch (torch = GPU-accelerated FFT met
 
 # --- output ----------------------------------------------------------------
 odir: ./out_eval                # metrics_eval.json + dashboard.png + nrmse_heatmap.png
-save_figures: true
+save_figures: true              # + contours.png (e at eta~0) and error_map.png (max |de| over eta, tau)
+# save_predictions: true        # true | N: odir/predictions.h5 (prediction + truth, physical units,
+#                               #   all or the first N events) for glacierfno.eval_plots and the
+#                               #   viewer notebooks/eval_viewer.py; ~0.35 GB per 64x64x32x111 event
+#                               #   (LZF-compressed)
 # field_diagnostics:            # odir/diag/field_diagnostics.{json,npz,png}: vz bias odd/even
 #   enabled: true               #   in eta, dS/deta and dE/deta per tau, transverse power of e,
 #   weight_threshold: 0.3       #   cells above e_fo (glacierfno/field_diagnostics.py)

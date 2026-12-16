@@ -161,7 +161,7 @@ and skip without it. On a Mac, the MLX tests are listed file by file in
 | `tools/install/check_install.sh [--gcs] [--conda]` | dry run of `install.sh`: probes every step, installs nothing |
 | `tools/install/check_install_full.sh` (the flags of `install_full.sh`) | dry run of `install_full.sh`; the exit code is the number of failures |
 | `tools/install_kernel.sh` | registers the active environment as a Jupyter kernel (`KERNEL_NAME=...` to name it) |
-| `tools/install_marimo.sh` | installs marimo into the active environment, for the interactive notebooks; not part of the base install |
+| `tools/install_marimo.sh` | installs marimo into the active environment, for the viewer `notebooks/eval_viewer.py` ([Looking at predictions](../train/viewer.md)); not part of the base install (also `pip install -e "python[viewer]"`) |
 | `tools/setup_nbstripout.sh` | the nbstripout git filter on its own |
 
 ## This site

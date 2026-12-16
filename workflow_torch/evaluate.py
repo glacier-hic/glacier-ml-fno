@@ -38,7 +38,10 @@
 #   eval_batch_size  : inference batch size
 #   metric_backend   : numpy | torch
 #   odir             : output dir for metrics_eval.json + figures
-#   save_figures     : true → write dashboard + nRMSE heatmap PNGs
+#   save_figures     : true → write dashboard, nRMSE heat map, contour and error-map PNGs
+#   save_predictions : false | true | N → write odir/predictions.h5 (prediction and truth
+#                      in physical units, all or the first N events) for the plots and
+#                      the viewer notebooks/eval_viewer.py (glacierfno.eval_store)
 #   eval_overlap     : exclude | report | error | off (default exclude): events that
 #                      are the same collision as a training event of this run (by
 #                      model_dir/data_manifest.json, written by train.py) are left out
@@ -156,6 +159,16 @@ eval_batch_size  = int(eval_cfg.get('eval_batch_size', 8))
 metric_backend   = eval_cfg.get('metric_backend', 'numpy')
 odir             = Path(eval_cfg.get('odir', './out_eval'))
 save_figures     = eval_cfg.get('save_figures', True)
+# prediction and truth on disk for glacierfno.eval_plots / notebooks/eval_viewer.py:
+# false (default), true (all scored events) or N (the first N)
+save_predictions = eval_cfg.get('save_predictions', False)
+if isinstance(save_predictions, bool) or save_predictions is None:
+    save_predictions_n = None if save_predictions else 0
+elif isinstance(save_predictions, int) and save_predictions >= 0:
+    save_predictions_n = save_predictions
+else:
+    raise ValueError(f"save_predictions must be true, false or a number of events; "
+                     f"got {save_predictions!r}")
 # field-level diagnostics (glacierfno.field_diagnostics): vz bias odd/even in eta,
 # dS/deta and dE/deta per tau, transverse power, freeze-out cells -> odir/diag/
 diag_cfg         = eval_cfg.get('field_diagnostics') or {}
@@ -237,6 +250,8 @@ else:
 keep_rows, overlap_info = check_eval_overlap(
     model_dir, source_paths, lo, hi, nevents=nevents, h5_key=h5_key, unique_bg=unique_bg,
     mode=eval_overlap)
+# the source row of each scored event, for predictions.h5
+event_rows = np.arange(lo, hi) if keep_rows is None else np.arange(lo, hi)[keep_rows]
 
 # Materialise the requested events (lazy slice -> dense ndarray) and apply the
 # same xy/eta/tau trims training used, so the model sees an identical grid.
@@ -330,6 +345,23 @@ print(f'pred:  {model_out_phys.shape}\ntrue:  {y_true_phys.shape}')
 coords = compute_grid_coords(data_test, grid_params)
 eta_coords     = coords['eta_coords']
 tau_out_coords = coords['tau_out_coords']
+
+if save_predictions_n != 0:
+    from glacierfno.eval_store import save_predictions as _save_predictions, PREDICTIONS_FILE
+    _t_save = perf_counter()
+    _pred_path = _save_predictions(
+        odir / PREDICTIONS_FILE, model_out_phys, y_true_phys, coords,
+        event_index=event_rows, channel_names=['ε', 'vx', 'vy', 'vz'],
+        n_events=save_predictions_n,
+        meta={'model_dir': str(model_dir), 'checkpoint': str(ckpt_path),
+              'checkpoint_type': checkpoint_type, 'train_config': str(_train_cfg_path),
+              'eval_config': str(args.config), 'model_type': model_type,
+              'input_files': [str(p) for p in source_paths],
+              'split': 'val' if (use_train_split and not using_eval_files) else 'all'},
+        train_config_yaml=yaml.safe_dump(train_cfg, sort_keys=False))
+    print(f'predictions → {_pred_path}  ({min(save_predictions_n or len(event_rows), len(event_rows))} '
+          f'events, {_pred_path.stat().st_size / 2**30:.2f} GiB, '
+          f'{perf_counter() - _t_save:.1f}s)')
 
 # ---------------------------------------------------------------------------
 # rollout vs teacher forcing (PLAN_iterative_rollout.md §8 D, gate §9)
@@ -480,5 +512,22 @@ if save_figures:
     fig2.savefig(_nrmse_path, dpi=120, bbox_inches='tight')
     plt.close(fig2)
     print(f'nRMSE map → {_nrmse_path}')
+
+    # contours of e at eta ~ 0 for the first event, and where the worst e errors sit
+    from glacierfno.eval_store import EvalPredictions
+    from glacierfno import eval_plots
+    _ep = EvalPredictions.from_arrays(model_out_phys, y_true_phys, coords,
+                                      channel_names=['ε', 'vx', 'vy', 'vz'],
+                                      event_index=event_rows, label=model_dir.parent.name
+                                      if model_dir.name == 'checkpoints' else model_dir.name)
+    for _name, _fig in (
+            ('contours.png', eval_plots.plot_contours(_ep, event=0, channel=0,
+                                                      plane=('x', 'y'), at={'eta': 0.0})),
+            ('error_map.png', eval_plots.plot_error_map(_ep, channel=0,
+                                                        keep=('eta', 'tau')))):
+        _fig.savefig(odir / _name, dpi=120, bbox_inches='tight')
+        plt.close(_fig)
+        print(f'{_name.split(".")[0]:<9} → {odir / _name}')
+    del _ep
 
 print(f'\ntotal time: {perf_counter() - t0:.1f}s')

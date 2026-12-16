@@ -16,3 +16,5 @@ field_diagnostics:
   weight_threshold: 0.3        # cells weighting the vz bias (true e, GeV/fm^3)
   e_fo: 0.18                   # freeze-out cell count threshold (GeV/fm^3)
   eta_window: 3.0              # S, E ratios inside |eta| < 3; the forward region (S_*_forward) is reported apart
+save_predictions: 8            # prediction + truth of 8 events -> RUNDIR/eval/predictions.h5,
+                               # for glacierfno.eval_plots and notebooks/eval_viewer.py

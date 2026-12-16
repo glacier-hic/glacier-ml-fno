@@ -20,10 +20,11 @@ python/
     norm_utils.py, NormFn3d.py, NormFn.py, envelope_basis.py      normalization
     LossFn.py                 CombinedTemporalLoss
     eval.py, model_eval.py, rollout.py                           inference, metrics, rollout
+    eval_store.py, eval_plots.py                                 stored predictions, their plots
     training_utils.py, memory_utils.py, parse_training_log.py    run log, checkpoints, memory
     downsample.py, repad_h5.py, h5_inspect.py                    file tools (python -m ...)
     gcs_utils.py              GCS uploads and downloads
-    contour_v_plot.py, skinnycontour.py                          plotting
+    contour_v_plot.py, skinnycontour.py                          FNO4d's plotting (unused)
     fast_data/                MC-Glauber initial state, Milne finite-volume hydro and the
                               CausalLiquefier port; vendored verbatim by glacier-contrib's FastHydro
   neuralop_mlx/               the MLX port: models/, layers/, training/ (Trainer, AdamW, losses),
@@ -48,6 +49,9 @@ workflow_mlx/
   train.py, config.yaml       the plain MLX training test
   _model.py                   the MLX model factory, all five model types
   README.md, PLAN_train_mlx.md                    what exists, the plan for the full workflow
+notebooks/
+  eval_viewer.py              the marimo evaluation viewer: slices, contours, error maps and
+                              diagnostics of one or several runs' predictions.h5
 tools/
   install/                    install.sh, install_full.sh, check_install.sh, check_install_full.sh
   bench_reader.py             memory and speed of the data path

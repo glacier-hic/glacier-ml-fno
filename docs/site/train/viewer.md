@@ -1,0 +1,107 @@
+# Looking at predictions
+
+The metrics of [Evaluation and metrics](evaluation.md) average over cells, and the field
+diagnostics over the transverse plane. To see *where* a model goes wrong (at an η<sub>s</sub>
+edge, in the first τ steps, at the fireball's rim), look at the fields: slices of truth and
+prediction, their difference, contour lines of both, and maps of the largest errors.
+
+This takes two steps. `evaluate.py` runs the model once and stores prediction and truth;
+everything after that reads the stored file and needs no model, GPU or data files:
+
+| step | where | what |
+|---|---|---|
+| `evaluate.py` with `save_predictions: true` | a GPU machine | `odir/predictions.h5`: prediction and truth of the scored events, physical units, with the grid |
+| `glacierfno.eval_plots` | anywhere, in Python | figure functions on one run or several: slices, contours, error maps, diagnostics curves |
+| `notebooks/eval_viewer.py` | anywhere, with marimo | an interactive page over the same functions, for one run or several side by side |
+
+## Storing the predictions
+
+Add to the eval config:
+
+```yaml
+save_predictions: true     # or N: only the first N scored events
+field_diagnostics:
+  enabled: true            # optional: the viewer shows these curves too
+```
+
+`odir/predictions.h5` then holds `pred` and `true`, both `(N, 4, nx, ny, neta, T-1)` float32,
+the cell centres `x`, `y`, `eta`, `tau`, the source row of each event (`event_index`), and the
+run's training config and checkpoint path as attributes. The format is documented in
+[`eval_store.py`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/python/glacierfno/eval_store.py).
+It is LZF-compressed in chunks of one event, one channel and four τ steps, so a slice reads only
+the chunks it crosses.
+
+!!! note "Size"
+    Uncompressed, one 64 × 64 × 32 × 111 event (four channels, float32) is 233 MB for the
+    prediction and as much for the truth. LZF saves about a quarter: 8 events of the
+    Au+Au 0–10 % test production take 2.7–2.8 GiB. For a large test set, store a few events
+    (`save_predictions: 8`).
+
+`save_predictions` is off by default. Independently of it, `save_figures` also writes two
+figures of the first event: `contours.png` (ε at η<sub>s</sub> ≈ 0, three τ) and `error_map.png`
+(the largest |Δε| over x, y and the events, on the (η<sub>s</sub>, τ) plane).
+
+## The viewer
+
+```bash
+bash tools/install_marimo.sh      # once; or pip install -e "python[viewer]"
+marimo run notebooks/eval_viewer.py -- --runs "runs/A/eval runs/B/eval"
+```
+
+`marimo run` opens it as an app in the browser; `marimo edit` opens it as an editable notebook.
+On a remote machine such as the GB10, add `--host 0.0.0.0 --port 2718` and open
+`http://<machine>:2718`. The runs can also be typed into the page (one evaluation directory or
+`predictions.h5` per line; `label=path` names one), or set in `GLACIER_EVAL_RUNS`.
+
+The page has four parts:
+
+1. **Scores:** per-field nRMSE and MaxError from `metrics_eval.json` and the summary of the field
+   diagnostics, one column per run.
+2. **Slices and contours:** pick the event, the channel and the plane (x–y, x–η, y–η, η–τ, x–τ);
+   sliders fix the other axes. The columns sweep the remaining axis (by default three τ). *Slices*
+   shows the truth, then per run the prediction and prediction − truth, on shared scales.
+   *Contours* draws the truth with its contour lines (white) and each run's lines (dashed) at
+   the same levels: for ε, the CDF levels (the hottest cells holding 10, 30, 60, 90 % of the
+   energy in the slice); for a velocity, evenly spaced levels.
+3. **Where the errors are:** the largest (or mean) |prediction − truth| on a plane, over the other
+   axes and all events, and a table of the 10 worst cells per run, with their position and their
+   distance to the nearest edge of each axis. Computed on request: it reads every event.
+4. **Field diagnostics:** the ratios of [Field diagnostics](evaluation.md#field-diagnostics)
+   against τ and the odd and even parts of the vz bias over (η<sub>s</sub>, τ).
+
+Runs shown together must be evaluated on the same events (the same `event_index` and grid); the
+viewer says so if they are not. The truth is drawn once, from the first run.
+
+The viewer is not in the training image, which stays lean: copy the evaluation directories to a
+laptop, or run it in the conda environment.
+
+## In Python
+
+```python
+from glacierfno.eval_store import EvalPredictions, worst_cells
+from glacierfno import eval_plots
+
+a = EvalPredictions.open("runs/smoke_2x2/P1/eval_view", label="P1")
+b = EvalPredictions.open("runs/smoke_2x2/P1h/eval_view", label="P1h")
+
+eval_plots.plot_planes([a, b], event=0, channel="ε", plane=("x", "eta"), at={"y": 0})
+eval_plots.plot_contours([a, b], event=0, sweep=("tau", [0.6, 3.0, 6.0]))
+eval_plots.plot_error_map([a, b], channel="ε", keep=("eta", "tau"), stat="max")
+eval_plots.plot_diag([a, b])
+worst_cells(b, channel="ε", k=5)        # list of dicts: event, x, y, eta, tau, error, edge_*
+
+e = b.field("diff", 0, "ε")             # (nx, ny, neta, T) of one event, read on demand
+s = b.plane("true", 0, "vz", ("eta", "tau"), at={"x": 0, "y": 0})
+```
+
+The figure functions return a matplotlib `Figure`. `EvalPredictions.from_arrays(pred, true,
+coords)` wraps arrays already in memory, such as those of `run_inference`, so the same plots
+work without a file. The API is on [Evaluation](../api/eval.md#viewing-predictions).
+
+## From FNO4d
+
+FNO4d had three viewers that each loaded the model and ran inference themselves: a Jupyter
+notebook with widgets and a marimo notebook (`eval_model/`), and a Panel app
+(`eval_model_web/`). Their modes `basic` (truth and prediction grids) and `cont` (CDF contour
+overlays at three τ) are the *Slices* and *Contours* tabs here; `metric` is `evaluate.py`. Their
+plotting module `contour_v_plot` is still in the package, unused; it assumes FNO4d's 65 × 65 grid.

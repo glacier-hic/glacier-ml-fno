@@ -19,7 +19,7 @@ surrogate remains the hadron observables computed on its medium.
 ```bash
 cd workflow_torch
 python evaluate.py --config config_eval.yaml
-#   -> out_eval/metrics_eval.json, dashboard.png, nrmse_heatmap.png
+#   -> out_eval/metrics_eval.json, dashboard.png, nrmse_heatmap.png, contours.png, error_map.png
 ```
 
 1. **Reads both configs.** `train_config` gives the model (`model_type`, `hidden_channels`,
@@ -64,7 +64,8 @@ python evaluate.py --config config_eval.yaml
 | `eval_batch_size` | `8` | inference batch size |
 | `metric_backend` | `numpy` | `numpy` (float64) or `torch` (float32 on the GPU, faster FFTs) |
 | `odir` | `./out_eval` | output directory |
-| `save_figures` | `true` | write `dashboard.png` and `nrmse_heatmap.png` |
+| `save_figures` | `true` | write `dashboard.png`, `nrmse_heatmap.png`, `contours.png` and `error_map.png` |
+| `save_predictions` | `false` | `true` (all scored events) or N (the first N): write prediction and truth to `predictions.h5` for the plots and the viewer ([Looking at predictions](viewer.md)) |
 | `rollout` | off | rollout against teacher forcing, below |
 
 `evaluate.py` does not apply the training config's `start_event`; with `start_event > 0`, its
@@ -101,6 +102,9 @@ ModelEval: active_mask set — 11.5% of cells are active
 | `metrics_eval.json` | the summary (`nRMSE`, `RMSE`, `MaxError`, `bRMSE`, `cRMSE_e0`, `cRMSE_all`, `vRMSE`, `fRMSE_low`, `fRMSE_mid`, `fRMSE_high`, `MELR`, `WLR`, `active_frac`); `per_field` (`RMSE`, `MaxError`, `nRMSE` for ε, vx, vy, vz); `data_overlap` (mode, events, how many were in train and val, excluded rows, manifest); `rollout` if enabled |
 | `dashboard.png` | `ModelEval.plot_dashboard` for the energy density at the $\eta_s$ bin nearest 0 and the τ nearest 3 fm/c |
 | `nrmse_heatmap.png` | nRMSE over $(\eta_s, \tau)$, one panel per channel |
+| `contours.png` | the energy density of the first event at the $\eta_s$ bin nearest 0, three τ: the truth, its CDF contour lines and the prediction's ([Looking at predictions](viewer.md)) |
+| `error_map.png` | the largest $\lvert\Delta e\rvert$ over x, y and the events, on the $(\eta_s, \tau)$ plane: shows whether the worst cells sit at an edge |
+| `predictions.h5` | with `save_predictions`: prediction and truth in physical units, with the grid, for [Looking at predictions](viewer.md) |
 | `diag/field_diagnostics.{json,npz,png}` | with `field_diagnostics.enabled`: see [Field diagnostics](#field-diagnostics) |
 
 The summary averages over channels, $\eta_s$ and τ. Use `per_field` to see the velocities on
