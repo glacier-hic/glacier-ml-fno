@@ -11,7 +11,7 @@ and [Training: workflow_torch](../train/training.md).
 | `glacierfno.eval` | `run_inference` (the collate and normalizer of training, batched), `compute_grid_coords`, `load_torch_model` |
 | `glacierfno.model_eval` | `ModelEval`: pointwise, spectral and temporal metrics on numpy arrays, with no dependency on PyTorch or MLX (`backend="torch"` moves the FFTs to a GPU) |
 | `glacierfno.rollout` | `rollout_from_ic`, `growing_prefix_rollout`, `teacher_forced`, `rollout_gap`; PyTorch only for now |
-| `glacierfno.eval_store` | `save_predictions`, `EvalPredictions` (a stored or in-memory evaluation, read by slices), `worst_cells`, `abs_error_map` |
+| `glacierfno.eval_store` | `save_predictions`, `compute_error_summary`, `EvalPredictions` (a stored or in-memory evaluation, read by slices), `worst_cells`, `abs_error_map`, `event_table` |
 | `glacierfno.eval_plots` | figures of one or several evaluations: `plot_planes`, `plot_contours`, `plot_error_map`, `plot_diag`, `plot_vz_bias`, `summary_rows` ([Looking at predictions](../train/viewer.md)) |
 | `glacierfno.training_utils` | `RunLog`, checkpoint saving and loading, `LastPositionLoss`, the embedding-grid file and its check |
 | `glacierfno.memory_utils` | peak memory of the process and the GPU, model size |
@@ -109,7 +109,7 @@ with EvalPredictions.open("runs/A/eval") as a:
 
 ::: glacierfno.eval_store
     options:
-      members: [save_predictions, EvalPredictions, worst_cells, abs_error_map, same_events]
+      members: [save_predictions, save_predictions_count, compute_error_summary, save_error_summary, load_error_summary, EvalPredictions, worst_cells, abs_error_map, event_table, same_events]
 
 ::: glacierfno.eval_plots
     options:

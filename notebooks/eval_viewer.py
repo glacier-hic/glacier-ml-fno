@@ -69,8 +69,9 @@ def _(EvalPredictions, Path, default_runs, mo, runs_form):
         from glacierfno.eval_store import same_events
 
         _same = same_events(sets)
-    _lines = [f"- **{s.label}**: {s.n_events} events, grid {s.shape[2:]}, "
-              f"rows {[int(i) for i in s.event_index]}" for s in sets]
+    _lines = [f"- **{s.label}**: {s.n_scored} events scored, {s.n_events} stored "
+              f"(rows {[int(i) for i in s.event_index]}), error summary "
+              f"{'yes' if s.errors is not None else 'no'}" for s in sets]
     _msg = "\n".join(_lines) or "Give one or more evaluation directories above."
     if _errors:
         _msg += "\n\n**Could not open:**\n" + "\n".join(_errors)
@@ -94,6 +95,9 @@ def _(eval_plots, mo, sets):
 @app.cell
 def _(mo, sets):
     mo.stop(not sets)
+    mo.stop(not all(s.has_fields for s in sets),
+            mo.md("## Slices and contours\n\nSome runs have no stored fields "
+                  "(no predictions.h5): evaluate with `save_predictions: true`."))
     PLANES = {"x – y": ("x", "y"), "x – η": ("x", "eta"), "y – η": ("y", "eta"),
               "η – τ": ("eta", "tau"), "x – τ": ("x", "tau")}
     _ref = sets[0]
@@ -159,7 +163,8 @@ def _(mo, sets):
     err_stat = mo.ui.dropdown(["max", "mean"], value="max", label="statistic")
     err_log = mo.ui.checkbox(value=False, label="log scale")
     err_go = mo.ui.run_button(label="Compute (reads every event)")
-    mo.vstack([mo.md("## Where the errors are"),
+    mo.vstack([mo.md("## Where the errors are\n\nFrom the error summary of all scored "
+                     "events (η – τ and x – y); other planes from the stored events."),
                mo.hstack([err_channel, err_keep, err_stat, err_log, err_go],
                          justify="start")])
     return err_channel, err_go, err_keep, err_log, err_stat
@@ -168,7 +173,9 @@ def _(mo, sets):
 @app.cell
 def _(err_channel, err_go, err_keep, err_log, err_stat, eval_plots, mo, plt, sets,
       worst_cells):
-    mo.stop(not err_go.value, mo.md("Press *Compute* for the error map and the worst cells."))
+    mo.stop(not err_go.value, mo.md("Press *Compute* for the error map, the worst cells "
+                                    "and the events ranked by their error."))
+    from glacierfno.eval_store import event_table
     _f = eval_plots.plot_error_map(sets, channel=err_channel.value, keep=err_keep.value,
                                    stat=err_stat.value, log=err_log.value)
     _tables = []
@@ -178,9 +185,14 @@ def _(err_channel, err_go, err_keep, err_log, err_stat, eval_plots, mo, plt, set
                  "edge_x", "edge_y", "edge_eta", "edge_tau")
         _rows = [{k: (round(r[k], 4) if isinstance(r[k], float) else r[k]) for k in _keep}
                  for r in _rows]
-        _tables.append(mo.vstack([mo.md(f"**{_s.label}**: 10 worst cells "
-                                        f"(edge_* = cells to the nearest edge)"),
-                                  mo.ui.table(_rows, selection=None, pagination=False)]))
+        _ev = [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()}
+               for r in event_table(_s, err_channel.value)[:10]]
+        _tables.append(mo.vstack([mo.md(f"**{_s.label}**: 10 worst cells of {_s.n_scored} "
+                                        f"scored events (edge_* = cells to the nearest edge)"),
+                                  mo.ui.table(_rows, selection=None, pagination=False),
+                                  mo.md(f"**{_s.label}**: events by largest error "
+                                        f"(`stored`: viewable above, by its `event`)"),
+                                  mo.ui.table(_ev, selection=None, pagination=False)]))
     _out = mo.vstack([mo.as_html(_f), *_tables])
     plt.close(_f)
     _out

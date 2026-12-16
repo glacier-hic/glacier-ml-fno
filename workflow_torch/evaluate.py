@@ -39,9 +39,12 @@
 #   metric_backend   : numpy | torch
 #   odir             : output dir for metrics_eval.json + figures
 #   save_figures     : true → write dashboard, nRMSE heat map, contour and error-map PNGs
-#   save_predictions : false | true | N → write odir/predictions.h5 (prediction and truth
-#                      in physical units, all or the first N events) for the plots and
-#                      the viewer notebooks/eval_viewer.py (glacierfno.eval_store)
+#   save_predictions : false | true | N | all → write odir/predictions.h5 (prediction and
+#                      truth in physical units) of the first 10 / N / all scored events,
+#                      for the plots and the viewers notebooks/eval_viewer.* (glacierfno.eval_store)
+#   error_summary    : true → odir/error_summary.{npz,json}: |pred - true| maps over
+#                      (eta, tau) and (x, y), per-event errors and the worst cells, over
+#                      ALL scored events (a few MB); the viewers use it
 #   eval_overlap     : exclude | report | error | off (default exclude): events that
 #                      are the same collision as a training event of this run (by
 #                      model_dir/data_manifest.json, written by train.py) are left out
@@ -159,16 +162,13 @@ eval_batch_size  = int(eval_cfg.get('eval_batch_size', 8))
 metric_backend   = eval_cfg.get('metric_backend', 'numpy')
 odir             = Path(eval_cfg.get('odir', './out_eval'))
 save_figures     = eval_cfg.get('save_figures', True)
-# prediction and truth on disk for glacierfno.eval_plots / notebooks/eval_viewer.py:
-# false (default), true (all scored events) or N (the first N)
+# prediction and truth on disk for glacierfno.eval_plots / notebooks/eval_viewer.*:
+# false (default), true (the first 10 scored events), N or 'all'
+from glacierfno.eval_store import save_predictions_count
 save_predictions = eval_cfg.get('save_predictions', False)
-if isinstance(save_predictions, bool) or save_predictions is None:
-    save_predictions_n = None if save_predictions else 0
-elif isinstance(save_predictions, int) and save_predictions >= 0:
-    save_predictions_n = save_predictions
-else:
-    raise ValueError(f"save_predictions must be true, false or a number of events; "
-                     f"got {save_predictions!r}")
+save_predictions_count(save_predictions, 10 ** 9)          # refuse a bad value early
+# error maps, per-event errors and worst cells over all scored events (small)
+do_error_summary = bool(eval_cfg.get('error_summary', True))
 # field-level diagnostics (glacierfno.field_diagnostics): vz bias odd/even in eta,
 # dS/deta and dE/deta per tau, transverse power, freeze-out cells -> odir/diag/
 diag_cfg         = eval_cfg.get('field_diagnostics') or {}
@@ -346,22 +346,34 @@ coords = compute_grid_coords(data_test, grid_params)
 eta_coords     = coords['eta_coords']
 tau_out_coords = coords['tau_out_coords']
 
-if save_predictions_n != 0:
-    from glacierfno.eval_store import save_predictions as _save_predictions, PREDICTIONS_FILE
+_n_save = save_predictions_count(save_predictions, model_out_phys.shape[0])
+if _n_save:
+    from glacierfno.eval_store import (save_predictions as _save_predictions, PREDICTIONS_FILE,
+                                       predictions_size_gib)
+    print(f'saving predictions: {_n_save} of {model_out_phys.shape[0]} scored events, '
+          f'~{predictions_size_gib(model_out_phys.shape[1:], _n_save):.1f} GiB uncompressed '
+          f'(LZF saves ~25%)')
     _t_save = perf_counter()
     _pred_path = _save_predictions(
         odir / PREDICTIONS_FILE, model_out_phys, y_true_phys, coords,
         event_index=event_rows, channel_names=['ε', 'vx', 'vy', 'vz'],
-        n_events=save_predictions_n,
+        n_events=_n_save,
         meta={'model_dir': str(model_dir), 'checkpoint': str(ckpt_path),
               'checkpoint_type': checkpoint_type, 'train_config': str(_train_cfg_path),
               'eval_config': str(args.config), 'model_type': model_type,
               'input_files': [str(p) for p in source_paths],
               'split': 'val' if (use_train_split and not using_eval_files) else 'all'},
         train_config_yaml=yaml.safe_dump(train_cfg, sort_keys=False))
-    print(f'predictions → {_pred_path}  ({min(save_predictions_n or len(event_rows), len(event_rows))} '
-          f'events, {_pred_path.stat().st_size / 2**30:.2f} GiB, '
-          f'{perf_counter() - _t_save:.1f}s)')
+    print(f'predictions → {_pred_path}  ({_n_save} events, '
+          f'{_pred_path.stat().st_size / 2**30:.2f} GiB, {perf_counter() - _t_save:.1f}s)')
+if do_error_summary:
+    from glacierfno.eval_store import compute_error_summary, save_error_summary
+    _t_err = perf_counter()
+    _err_path = save_error_summary(odir, *compute_error_summary(
+        model_out_phys, y_true_phys, coords, channel_names=['ε', 'vx', 'vy', 'vz'],
+        event_index=event_rows, k=20))
+    print(f'error summary → {_err_path} (+ .json)  ({model_out_phys.shape[0]} events, '
+          f'{perf_counter() - _t_err:.1f}s)')
 
 # ---------------------------------------------------------------------------
 # rollout vs teacher forcing (PLAN_iterative_rollout.md §8 D, gate §9)

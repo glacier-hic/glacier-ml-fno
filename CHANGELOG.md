@@ -28,7 +28,9 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
   the η<sub>s</sub> and τ axes (`glacierfno.h1_periodic`). The default is unchanged.
 - **`seed`** in `train.py`: seeds Python, NumPy, torch and the window sampler.
 - **Looking at predictions:** `save_predictions` in `evaluate.py` writes `predictions.h5`
-  (prediction and truth in physical units, with the grid; `glacierfno.eval_store`);
+  (prediction and truth in physical units, with the grid, of the first 10 scored events;
+  N or `all` for more; `glacierfno.eval_store`); `error_summary.{npz,json}`, always written,
+  holds error maps, per-event errors and the worst cells of all scored events;
   `glacierfno.eval_plots` draws slices, CDF contour overlays, error maps and the diagnostics
   curves of one or several runs; `notebooks/eval_viewer.ipynb` (Jupyter) and `notebooks/eval_viewer.py`
   (marimo, the `viewer` extra) are viewers over them. `save_figures` adds `contours.png` and `error_map.png`. Replaces FNO4d's

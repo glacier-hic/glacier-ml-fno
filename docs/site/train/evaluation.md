@@ -65,7 +65,8 @@ python evaluate.py --config config_eval.yaml
 | `metric_backend` | `numpy` | `numpy` (float64) or `torch` (float32 on the GPU, faster FFTs) |
 | `odir` | `./out_eval` | output directory |
 | `save_figures` | `true` | write `dashboard.png`, `nrmse_heatmap.png`, `contours.png` and `error_map.png` |
-| `save_predictions` | `false` | `true` (all scored events) or N (the first N): write prediction and truth to `predictions.h5` for the plots and the viewer ([Looking at predictions](viewer.md)) |
+| `save_predictions` | `false` | `true` (the first 10 scored events), N (the first N) or `all`: write prediction and truth to `predictions.h5` for the plots and the viewers ([Looking at predictions](viewer.md)) |
+| `error_summary` | `true` | write `error_summary.{npz,json}`: error maps, per-event errors and the worst cells over all scored events |
 | `rollout` | off | rollout against teacher forcing, below |
 
 `evaluate.py` does not apply the training config's `start_event`; with `start_event > 0`, its
@@ -105,6 +106,7 @@ ModelEval: active_mask set — 11.5% of cells are active
 | `contours.png` | the energy density of the first event at the $\eta_s$ bin nearest 0, three τ: the truth, its CDF contour lines and the prediction's ([Looking at predictions](viewer.md)) |
 | `error_map.png` | the largest $\lvert\Delta e\rvert$ over x, y and the events, on the $(\eta_s, \tau)$ plane: shows whether the worst cells sit at an edge |
 | `predictions.h5` | with `save_predictions`: prediction and truth in physical units, with the grid, for [Looking at predictions](viewer.md) |
+| `error_summary.{npz,json}` | \|prediction − truth\| over (η<sub>s</sub>, τ) and (x, y), per-event errors and the 20 worst cells per channel, over all scored events ([The error summary](viewer.md#the-error-summary-all-events)) |
 | `diag/field_diagnostics.{json,npz,png}` | with `field_diagnostics.enabled`: see [Field diagnostics](#field-diagnostics) |
 
 The summary averages over channels, $\eta_s$ and τ. Use `per_field` to see the velocities on

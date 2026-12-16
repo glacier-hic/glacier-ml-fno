@@ -129,7 +129,8 @@ def test_plots_return_figures(stored, tmp_path):
         with pytest.raises(ValueError, match='no diagnostics'):
             eval_plots.plot_diag([a, b])
         rows = eval_plots.summary_rows([a, b])
-        assert rows[0] == {'metric': 'nRMSE ε', 'A': 0.05, 'B': None}
+        assert rows[0] == {'metric': 'events scored', 'A': 3, 'B': 3}
+        assert rows[2] == {'metric': 'nRMSE ε', 'A': 0.05, 'B': None}
         other = EvalPredictions.from_arrays(t, t, COORDS, event_index=[0, 1, 2])
         with pytest.raises(ValueError, match='same events'):
             eval_plots.plot_planes([a, other])
@@ -175,3 +176,65 @@ def test_viewer_notebooks_compile():
             assert not cell.get('outputs'), 'commit the notebook without outputs'
             src = ''.join(cell['source'])
             ast.parse('\n'.join(l for l in src.splitlines() if not l.startswith('%')))
+
+
+def test_save_predictions_count():
+    from glacierfno.eval_store import save_predictions_count
+    assert save_predictions_count(False, 50) == 0 and save_predictions_count(None, 50) == 0
+    assert save_predictions_count(True, 50) == 10 and save_predictions_count(True, 4) == 4
+    assert save_predictions_count('all', 50) == 50 and save_predictions_count(' ALL ', 3) == 3
+    assert save_predictions_count(25, 50) == 25 and save_predictions_count(80, 50) == 50
+    for bad in ('some', -1, 2.5):
+        with pytest.raises(ValueError):
+            save_predictions_count(bad, 50)
+
+
+def test_error_summary_covers_unstored_events(tmp_path):
+    from glacierfno.eval_store import (compute_error_summary, event_table,
+                                       save_error_summary)
+    t = _truth()
+    p = t.copy()
+    p[1, 0, 2, 3, 5, 4] += 7.0              # stored event
+    p[2, 0, 9, 0, 1, 2] -= 9.0              # NOT stored: only the summary sees it
+    p[:, 1] += 0.05
+    odir = tmp_path / 'eval'
+    save_predictions(odir / 'predictions.h5', p, t, COORDS, event_index=[32, 33, 34],
+                     n_events=2)
+    save_error_summary(odir, *compute_error_summary(p, t, COORDS, event_index=[32, 33, 34],
+                                                    k=5))
+    with EvalPredictions.open(odir) as ep:
+        assert ep.has_fields and ep.n_events == 2 and ep.n_scored == 3
+        w = worst_cells(ep, 'ε', k=2)                       # from the summary
+        assert (w[0]['event'], w[0]['event_index'], w[0]['ix'], w[0]['iy']) == (2, 34, 9, 0)
+        assert w[0]['edge_y'] == 0 and w[0]['error'] == pytest.approx(9.0, abs=1e-5)
+        assert w[1]['event'] == 1
+        wf = worst_cells(ep, 'ε', k=2, source='fields')     # stored events only
+        assert wf[0]['event'] == 1
+        assert worst_cells(ep, 'ε', k=8)[0]['event'] == 1   # k > kept: from the fields
+        m, n = abs_error_map(ep, 0, ('eta', 'tau'), return_n=True)
+        assert n == 3 and m[1, 2] == pytest.approx(9.0, abs=1e-5)
+        mf, nf = abs_error_map(ep, 0, ('eta', 'tau'), source='fields', return_n=True)
+        assert nf == 2 and mf.max() == pytest.approx(7.0, abs=1e-5)
+        # the summary's maps equal the field reductions on the same events
+        full = EvalPredictions.from_arrays(p, t, COORDS)
+        for keep in (('eta', 'tau'), ('x', 'y')):
+            for stat in ('max', 'mean'):
+                np.testing.assert_allclose(abs_error_map(ep, 'vx', keep, stat),
+                                           abs_error_map(full, 'vx', keep, stat), rtol=1e-5)
+        rows = event_table(ep, 'ε')
+        assert [r['event'] for r in rows][:2] == [2, 1]
+        assert rows[0]['stored'] is False and rows[1]['stored'] is True
+        assert rows[0]['true_max'] == pytest.approx(np.abs(t[2, 0]).max())
+
+    (odir / 'predictions.h5').unlink()                      # summary only
+    ep = EvalPredictions.open(odir)
+    assert not ep.has_fields and ep.n_events == 0 and ep.n_scored == 3
+    assert worst_cells(ep, 'ε', k=1)[0]['event'] == 2
+    fig = eval_plots.plot_error_map(ep, channel='ε', keep=('x', 'y'))
+    plt.close(fig)
+    with pytest.raises(ValueError, match='no stored fields'):
+        eval_plots.plot_planes(ep)
+    with pytest.raises(ValueError, match='no stored fields'):
+        eval_plots.plot_error_map(ep, keep=('x', 'eta'))     # not in the summary
+    rows = {r['metric']: r[ep.label] for r in eval_plots.summary_rows(ep)}
+    assert rows['events scored'] == 3 and rows['events stored'] == 0

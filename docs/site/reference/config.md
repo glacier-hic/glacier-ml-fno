@@ -229,7 +229,8 @@ stops.
 | `metric_backend` | `numpy` | `numpy` | `numpy` or `torch` (FFT metrics on the GPU) |
 | `odir` | `./out_eval` | `./out_eval` | `metrics_eval.json`, `dashboard.png`, `nrmse_heatmap.png` |
 | `save_figures` | `true` | `true` | write the figures: `dashboard.png`, `nrmse_heatmap.png`, `contours.png`, `error_map.png` |
-| `save_predictions` | *commented* | `false` | `true` or N (the first N events): write `odir/predictions.h5`, prediction and truth in physical units, for `glacierfno.eval_plots` and `notebooks/eval_viewer.py` ([Looking at predictions](../train/viewer.md)) |
+| `save_predictions` | *commented* | `false` | `true` (the first 10 events), N (the first N) or `all`: write `odir/predictions.h5`, prediction and truth in physical units, for `glacierfno.eval_plots` and the viewers in `notebooks/` ([Looking at predictions](../train/viewer.md)) |
+| `error_summary` |  | `true` | write `odir/error_summary.{npz,json}`: \|prediction − truth\| maps over (η, τ) and (x, y), per-event errors and the worst cells, over all scored events |
 | `field_diagnostics.enabled` | *commented* | `false` | write `odir/diag/field_diagnostics.{json,npz,png}`: the vz bias split into its odd and even parts in η, dS/dη and dE/dη of prediction over truth per τ, the transverse power of e, cells above `e_fo` |
 | `field_diagnostics.weight_threshold` | *commented* (`0.3`) | `active_threshold` | true e (GeV/fm³) above which cells weight the vz bias |
 | `field_diagnostics.e_fo` | *commented* (`0.18`) | `0.18` | e (GeV/fm³) of the freeze-out cell count |

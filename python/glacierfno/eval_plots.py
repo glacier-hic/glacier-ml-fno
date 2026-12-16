@@ -36,10 +36,13 @@ def _plt():
     return plt
 
 
-def _as_list(sets):
+def _as_list(sets, fields=False):
     sets = list(sets) if isinstance(sets, (list, tuple)) else [sets]
     if not sets:
         raise ValueError('no evaluation given')
+    if fields:
+        for s in sets:
+            s._need_fields()
     if len(sets) > 1 and not same_events(sets):
         raise ValueError('the evaluations do not hold the same events on the same grid: '
                          + ', '.join(f'{s.label} {s.shape} events {list(s.event_index)}'
@@ -122,7 +125,7 @@ def plot_planes(sets, event=0, channel=0, plane=('x', 'y'), at=None, sweep=None,
     symmetric one per column.
     """
     plt = _plt()
-    sets = _as_list(sets)
+    sets = _as_list(sets, fields=True)
     ref = sets[0]
     plane = tuple(plane)
     sax, svals = sweep if sweep is not None else default_sweep(ref, plane)
@@ -178,7 +181,7 @@ def plot_contours(sets, event=0, channel=0, plane=('x', 'y'), at=None, sweep=Non
     """
     plt = _plt()
     from matplotlib.lines import Line2D
-    sets = _as_list(sets)
+    sets = _as_list(sets, fields=True)
     ref = sets[0]
     plane = tuple(plane)
     c = ref.channel(channel)
@@ -231,11 +234,14 @@ def plot_contours(sets, event=0, channel=0, plane=('x', 'y'), at=None, sweep=Non
 
 
 def plot_error_map(sets, channel=0, keep=('eta', 'tau'), stat='max', events=None,
-                   log=False, figsize_per=(4.4, 3.4)):
+                   log=False, source='auto', figsize_per=(4.4, 3.4)):
     """|prediction − truth| over two axes, reduced over the rest and the events.
 
     ``stat='max'`` finds where the worst cells sit (an edge of the η or τ window shows as a
     band along that edge); ``'mean'`` the typical error. One panel per run, one scale.
+    For keep = (η, τ) or (x, y) the error summary covers all scored events; other planes,
+    or ``events`` given, read the stored fields (``source``: ``'auto'``, ``'summary'``,
+    ``'fields'``; see ``eval_store.abs_error_map``).
     """
     plt = _plt()
     from matplotlib.colors import LogNorm
@@ -244,7 +250,9 @@ def plot_error_map(sets, channel=0, keep=('eta', 'tau'), stat='max', events=None
     if len(keep) != 2 or any(k not in AXES for k in keep):
         raise ValueError(f'keep must name two axes of {AXES}; got {keep}')
     keep_sorted = tuple(sorted(keep, key=AXES.index))
-    maps = [abs_error_map(s, channel, keep_sorted, stat, events) for s in sets]
+    got = [abs_error_map(s, channel, keep_sorted, stat, events, source=source, return_n=True)
+           for s in sets]
+    maps, counts = [g[0] for g in got], [g[1] for g in got]
     if keep != keep_sorted:
         maps = [m.T for m in maps]
     hi = max(float(np.nanmax(m)) for m in maps) or 1e-12
@@ -255,20 +263,19 @@ def plot_error_map(sets, channel=0, keep=('eta', 'tau'), stat='max', events=None
                              figsize=(figsize_per[0] * len(sets), figsize_per[1]),
                              constrained_layout=True)
     ext = _extent(sets[0], keep)
-    for k, (s, m) in enumerate(zip(sets, maps)):
+    for k, (s, m, n) in enumerate(zip(sets, maps, counts)):
         ax = axes[0, k]
         kw = {'norm': norm} if log else {'vmin': 0, 'vmax': hi}
         im = ax.imshow(m.T, origin='lower', extent=ext, aspect='auto', cmap='magma_r',
                        interpolation='nearest', **kw)
-        ax.set_title(f'{s.label}: {stat} = {np.nanmax(m):.3g}', fontsize=9)
+        ax.set_title(f'{s.label}: {stat} = {np.nanmax(m):.3g} ({n} events)', fontsize=9)
         ax.set_xlabel(AXIS_LABELS[keep[0]])
         if k == 0:
             ax.set_ylabel(AXIS_LABELS[keep[1]])
     fig.colorbar(im, ax=list(axes[0]), fraction=0.03, pad=0.02,
                  label=f'|Δ{sets[0].channel_names[sets[0].channel(channel)]}|')
-    n_ev = sets[0].n_events if events is None else len(list(events))
     fig.suptitle(f'{stat} |pred − truth| of {channel_label(sets[0], channel)} over the other '
-                 f'axes and {n_ev} event(s)', fontsize=11)
+                 f'axes and the events', fontsize=11)
     return fig
 
 
@@ -369,6 +376,8 @@ def summary_rows(sets, keys=SUMMARY_KEYS):
                                             for s, v in zip(sets, vals)}})
 
     names = sets[0].channel_names
+    add('events scored', [s.n_scored for s in sets])
+    add('events stored', [s.n_events for s in sets])
     for m in ('nRMSE', 'MaxError'):
         for ch in names:
             add(f'{m} {ch}', [((s.metrics or {}).get('per_field') or {}).get(m, {}).get(ch)
