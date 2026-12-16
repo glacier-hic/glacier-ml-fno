@@ -20,9 +20,13 @@ improvements".
 | C0 | `causal_fno4d_tau_eta` | raw | 1234 | H5 |
 | C1 | `causal_fno4d_tau_eta` | vz − tanh(η_s) | 1234 | H1 + H5 |
 | B0s2 | `fno` | raw | 5678 | run-to-run noise |
+| P1h | `fno` | vz − tanh(η_s) | 1234 | P1 with `h1_periodic: {eta: false, tau: false}` |
+| C1h | `causal_fno4d_tau_eta` | vz − tanh(η_s) | 1234 | C1 with `h1_periodic: {eta: false, tau: false}` |
 
 Everything else is the same (`diff B0.yaml P1.yaml`): trajectory mode, `etau75_3d`,
 hidden 16, n_modes [32, 32, 16, 16], 30 epochs, batch 1, lr 8e-3, H1 (Sobolev) training loss as in `train.py`.
+P1h and C1h differ from P1 and C1 only in the H1 loss's differences at the η and τ
+edges (one-sided instead of periodic), with the same seed, so each pair isolates the loss.
 
 **Data:** the GLACIER Au+Au 0–10 % hydro test production on the OSDF
 (`osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro`), 8 files × 5 events,
