@@ -30,7 +30,7 @@ workflow_torch/
   train.py          train an FNO on the new pipeline
   resume.py         resume training from a checkpoint
   evaluate.py       score a checkpoint with model_eval.ModelEval (CLI, no notebook)
-  _model.py         shared model selector (fno | causal_fno4d | causal_fno4d_tau_eta)
+  _model.py         re-exports glacierfno.model_builder (the shared model selector)
   config.yaml       train config
   config_resume.yaml
   config_eval.yaml

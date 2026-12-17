@@ -32,7 +32,7 @@ a training choice ([Trajectory or autoregressive](trajectory.md)).
 | `causal_fno4d_tau_eta` | `CausalFNO4DTauEta` | the causal trunk with the τ/η embedding | the best-measured model so far on the one-shot task |
 | `loglo_tau_eta` | `LogLoTauEta` | per $\tau$ slice: the global 3D spectral branch, a local branch on spatial patches with all their modes, and a high-frequency stream; Markovian in $\tau$ unless `causal: true` | one-step training and rollout; short-wavelength structure such as a jet wake |
 
-The `model_type` key is read by `workflow_torch/_model.py` (`build_model`), which builds the same
+The `model_type` key is read by `build_model` (`glacierfno.model_builder`, re-exported by `workflow_torch/_model.py`), which builds the same
 model for `train.py`, `resume.py` and `evaluate.py`.
 
 ```mermaid

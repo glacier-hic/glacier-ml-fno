@@ -38,6 +38,25 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
 
 ### New
 
+- **`glacierfno.inference.FnoPredictor`: a trained run as a predictor.** `from_run(run_dir,
+  checkpoint=...)` loads it as `evaluate.py` does; `predict(ic)` takes the physical τ<sub>0</sub>
+  frame alone (no truth) and returns the physical evolution, frame 0 the input: the
+  normalization, the `minus_tanh_eta` vz target, the domain padding and the trajectory input stay
+  inside. The grid's τ and η axes are checked against the training's, `limit_speed` and
+  `fill_vacuum` are off unless asked for, and `info` records the run, the checkpoint, what was
+  applied and the versions. For the hadronic validation (prediction files, and the live source of
+  glacier-contrib's PyFnoHydro3d), so that evaluation, exported files and the contrib share one
+  code path. Every model type (`fno` with and without domain padding, `causal_fno4d`,
+  `causal_fno4d_tau_eta`, `loglo_tau_eta`) and every normalization, with the training's
+  xy/η/τ slices; the config is read from `checkpoints/config.yaml` or the run's `train.yaml`.
+  Trajectory-trained runs only (a one-step model needs a rollout); downsampled runs are refused
+  for now. On the trained runs (smoke B0, C0, C1, P1h; larger check B0_s2, MP_s1, MV_s2) it gives
+  `evaluate.py`'s stored predictions bit for bit for the same batches. Tests in
+  `tests/test_inference.py`.
+- **`build_model` moved into the package** as `glacierfno.model_builder`; `workflow_torch/_model.py`
+  re-exports it, so train.py and resume.py are unchanged. `evaluate.py` loads the normalizer and
+  the model through `glacierfno.inference` (`load_normalizer`, `load_run_model`), and
+  `iter_inference` and the predictor share the physical reconstruction (`physical_prediction`).
 - **Velocity cut in the viewers** (`EvalPredictions.v_cut`): a run trained with
   `vacuum_velocity_mask` opens with a cut at its e_min, read from the training config in
   `predictions.h5`. Its velocities below the cut were never trained (MV_s2's vx error 0.11

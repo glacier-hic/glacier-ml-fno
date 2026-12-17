@@ -91,16 +91,12 @@ def iter_inference(model, backend: str, device, data, normalizer, batch_size: in
             # BOTH modes (trajectory repeats it; autoregressive starts at it); concat
             # it back so normalizer.inverse sees the IC at tau-index 0 (its per-tau
             # params line up), then strip the IC.
+            # The same reconstruction as glacierfno.inference.FnoPredictor; inverse
+            # preserves the input dtype (float32 here) — see Normalizer._match_dtype.
+            from .inference import physical_prediction
             x0 = x[..., :1]
-            if normalizer is not None:
-                # inverse preserves the input dtype (float32 here) — see
-                # Normalizer._match_dtype — so pred/true stay float32, not float64.
-                pred_b = normalizer.inverse(np.concatenate([x0, out], axis=-1),
-                                            inplace=True)[..., 1:]
-                true_b = normalizer.inverse(np.concatenate([x0, y], axis=-1),
-                                            inplace=True)[..., 1:]
-            else:
-                pred_b, true_b = out, y
+            pred_b = physical_prediction(normalizer, x0, out)
+            true_b = physical_prediction(normalizer, x0, y)
             yield pos, pred_b, true_b
             pos += pred_b.shape[0]
     finally:

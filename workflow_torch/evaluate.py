@@ -16,10 +16,11 @@
 # in float32 and float64 at once and ran out of memory on the GB10 at 40 events).
 #
 # Reused building blocks:
-#   glacierfno/eval.py   iter_inference, compute_grid_coords, load_torch_model
+#   glacierfno/eval.py   iter_inference, compute_grid_coords
+#   glacierfno/inference.py  load_normalizer, load_run_model (shared with FnoPredictor)
 #   glacierfno/data      build_source (HDF5)
 #   glacierfno/remote.py resolve_inputs (local, OSDF or GCS)
-#   _model.py          build_model (same selector as train.py/resume.py)
+#   model_builder.py   build_model (same selector as train.py/resume.py)
 #   model_eval.py      StreamingModelEval (ModelEval's metric suite + dashboard,
 #                      accumulated per batch; same numbers as its numpy backend)
 #
@@ -110,16 +111,14 @@ warnings.filterwarnings('ignore', category=UserWarning, module='torch')
 warnings.filterwarnings('ignore', category=UserWarning, module='neuralop')
 
 sys.path.insert(0, str(Path(__file__).parent))      # for the local _model helper
-from glacierfno.norm_utils import Normalizer
 from glacierfno.downsample import parse_downsample_cfg, effective_grid_params, DownsampledArrayView
 from glacierfno.data import build_source, train_split
 from glacierfno.data.fingerprint import check_eval_overlap
-from glacierfno.eval import (iter_inference, compute_grid_coords, load_torch_model,
+from glacierfno.eval import (iter_inference, compute_grid_coords,
                              limit_speed, SpeedCheck, fill_vacuum)
-from glacierfno.training_utils import verify_embedding_grid, load_embedding_grid
 from glacierfno.data import validate_windowing
 from glacierfno.rollout import growing_prefix_rollout, teacher_forced, rollout_gap
-from _model import build_model, tau_grid_origin
+from glacierfno.inference import load_normalizer, load_run_model
 
 from glacierfno.remote import parse_source, resolve_inputs
 
@@ -311,21 +310,7 @@ print(f'scored events:   {n_scored}, each {ev_shape}')
 # ---------------------------------------------------------------------------
 # normalizer (loaded — must match the trained model)
 # ---------------------------------------------------------------------------
-norm_path = model_dir / 'normalizer.npz'
-if not norm_path.exists():
-    # 0c: never score raw data against a model trained on normalised data —
-    # the old silent fallback (normalizer = None) produced wrong numbers with no
-    # warning.  train.py writes normalizer.npz unconditionally, including for
-    # ``name: none``, so a missing file means the wrong model_dir, not an
-    # un-normalised run.  Matches glacierfno/eval.py, which already fails loudly.
-    raise FileNotFoundError(
-        f"no normalizer at {norm_path} — refusing to evaluate.\n"
-        f"workflow_torch/train.py saves normalizer.npz for every run (including "
-        f"normalization.name 'none'), so this means model_dir points somewhere "
-        f"other than the run's checkpoint directory, or the file was not copied "
-        f"alongside the checkpoint.  Scoring raw data against a model trained on "
-        f"normalised data is silently wrong, so there is no fallback.")
-normalizer = Normalizer.load(str(norm_path))
+normalizer = load_normalizer(model_dir)      # refuses a missing normalizer.npz
 print(f'normalizer:      {normalizer}')
 
 # ---------------------------------------------------------------------------
@@ -336,34 +321,10 @@ print(f'device:          {device}')
 
 # (B, C, nx, ny, neta, T-1) — the model input window after the first-tau repeat.
 sample_x_shape = (1,) + ev_shape[:-1] + (ev_shape[-1] - 1,)
-model = build_model(
-    model_type, n_modes=n_modes, hidden_channels=hidden_channels, device=device,
-    sample_x_shape=sample_x_shape, grid_params=grid_params,
-    causal_cfg=causal_cfg, loglo_cfg=loglo_cfg,
-    domain_padding=train_cfg.get('domain_padding'), save_embedding=False, log=print,
-    windowing_mode=windowing_mode, recorded_grid=load_embedding_grid(model_dir))
-
-if model_type in ('causal_fno4d_tau_eta', 'loglo_tau_eta'):
-    verify_embedding_grid(
-        model_dir, windowing_mode=windowing_mode,
-        tau_origin=tau_grid_origin(grid_params['tau_min'], grid_params['dtau'],
-                                   windowing_mode),
-        dtau=grid_params['dtau'], eta_min=grid_params['eta_min'],
-        deta=grid_params['deta'])
-
-# resolve checkpoint file
-if checkpoint_type == 'best':
-    ckpt_path = model_dir / 'best_model_state_dict.pt'
-elif checkpoint_type == 'last':
-    ckpt_path = model_dir / 'last_model.pt'
-elif checkpoint_type == 'checkpoint_N':
-    ckpt_path = model_dir / f'checkpoint_{checkpoint_epoch}' / 'best_model_state_dict.pt'
-else:
-    raise ValueError(f"checkpoint_type must be 'best', 'last', or 'checkpoint_N', "
-                     f"got: {checkpoint_type!r}")
-if not ckpt_path.exists():
-    raise FileNotFoundError(f"Checkpoint not found: {ckpt_path}")
-load_torch_model(model, ckpt_path, device)
+# built, grid-checked and loaded as glacierfno.inference.FnoPredictor does
+model, ckpt_path = load_run_model(
+    train_cfg, model_dir, sample_x_shape=sample_x_shape, grid_params=grid_params,
+    device=device, checkpoint=checkpoint_type, checkpoint_epoch=checkpoint_epoch, log=print)
 n_params = sum(p.numel() for p in model.parameters())
 print(f'model:           {n_params:,} params loaded from {ckpt_path.name}')
 
