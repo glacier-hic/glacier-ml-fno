@@ -72,6 +72,15 @@ git clone -b larger-check https://github.com/glacier-hic/glacier-ml-fno.git
 bash glacier-ml-fno/experiments/larger_check/lambda_run.sh "B0_s1 B0_s2" "M_s1 M_s2" "MP_s1 MP_s2" "MV_s1 MV_s2"
 ```
 
+Each run gets a fresh container, with the GPU's device files passed explicitly. On the
+GH200 run of 2026-12-16/17, the two long-lived containers (one per queue) lost the GPU
+after about 5 h. That is a known weakness of Docker with the NVIDIA toolkit when the
+host's systemd reloads. `train.py` then fell back to the CPU without a word, and about
+1.7 h of GPU time was lost. `run_all.sh` now refuses to train without a GPU
+(`ALLOW_CPU=1` overrides). `LOCAL_DATA=<dir with train/ and test/>` mounts a local copy
+read-only instead of downloading. `N_EPOCHS`, `N_FILES` and `TAG` reach `run_all.sh`, for
+a probe.
+
 Before anything else, `lambda_run.sh` installs Lambda's
 [guest agent](https://docs.lambda.com/public-cloud/guest-agent/), which sends system
 metrics (GPU and VRAM use among them) to the Lambda console, where they stay readable after

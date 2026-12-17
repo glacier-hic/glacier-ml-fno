@@ -24,18 +24,32 @@
 #      small upload as a check, UPLOAD/instances/<host>_<time>/instance.txt (nvidia-smi,
 #      image, clone commit), which stays there; the script stops if it fails.
 #      LOGIN_LATER=1 skips both: log in by hand before the first run ends;
-#   4. downloads the train and test sets from the public OSDF once, into work/data/;
-#   5. starts run_all.sh per GPU, the clone mounted as /opt/glacier-ml-fno (this branch's
-#      code), runs in work/runs/, logs in work/gpu<i>.log, nvidia-smi every 30 s in
-#      work/gpu.csv.  Each finished run is uploaded to UPLOAD/<run>/ (run_all.sh).
+#   4. downloads the train and test sets from the public OSDF once, into work/data/
+#      (LOCAL_DATA=<dir with train/ and test/>: mounted read-only instead, no download);
+#   5. runs each group's runs one after another, each in a FRESH container (run_all.sh
+#      <run>), the clone mounted as /opt/glacier-ml-fno (this branch's code), runs in
+#      work/runs/, logs in work/gpu<i>.log, nvidia-smi every 30 s in work/gpu.csv.  Each
+#      finished run is uploaded to UPLOAD/<run>/ (run_all.sh).
+#      One container per run, with the GPU's device files passed explicitly (--device):
+#      a container that runs for hours can lose the GPU when the host's systemd reloads
+#      (the device permissions of running containers are reset; torch then sees no
+#      CUDA).  That happened on a GH200 after ~5 h, and train.py fell back to the CPU;
+#      run_all.sh now refuses to train without a GPU, so a lost GPU fails loudly.
+#   N_EPOCHS, N_FILES, TAG are passed to run_all.sh (probes).
 # work/runs/ keeps everything, also what is not uploaded (checkpoint_20/40): copy back
 # what you want before the instance goes (rsync -a ubuntu@HOST:work/runs/ ...).
 set -euo pipefail
-[ $# -ge 1 ] || { sed -n 2,34p "$0"; exit 1; }
+[ $# -ge 1 ] || { sed -n 2,44p "$0"; exit 1; }
 clone=$(cd "$(dirname "$0")/../.." && pwd)
 IMG=${IMAGE:-ghcr.io/glacier-hic/glacier-ml-fno:cu130-glacier-v0.2.0}
 work=$(pwd)/work
 mkdir -p "$work/data" "$work/runs"
+if [ -n "${LOCAL_DATA:-}" ]; then
+  LOCAL_DATA=$(cd "$LOCAL_DATA" && pwd)
+  DATA_MOUNT=(-v "$LOCAL_DATA:/data:ro"); DATA_IN=/data
+else
+  DATA_MOUNT=(); DATA_IN=/work/data/AuAu_0_10_v1
+fi
 SUDO=; docker info >/dev/null 2>&1 || SUDO=sudo
 DR="$SUDO docker run --rm --gpus all --ipc=host --user $(id -u):$(id -g) -e HOME=/work -e PYTHONUNBUFFERED=1
     -v $clone:/opt/glacier-ml-fno -v $work:/work"
@@ -76,6 +90,7 @@ elif [ -n "$UPLOAD" ]; then
   echo "upload check ok: $dest/instance.txt"
 fi
 for s in train test; do
+  [ -n "${LOCAL_DATA:-}" ] && break
   n=$(ls "$work/data/AuAu_0_10_v1/$s"/*.h5 2>/dev/null | wc -l)
   want=$([ $s = train ] && echo 40 || echo 8)
   if [ "$n" -lt "$want" ]; then
@@ -83,27 +98,50 @@ for s in train test; do
     $DR "$IMG" glacier-osdf download "RHIC/hydro/AuAu_0_10_v1/$s" --what pair --to /work/data/AuAu_0_10_v1
   fi
 done
-ls "$work/data/AuAu_0_10_v1"/{train,test}/*.h5 | wc -l
+ls "${LOCAL_DATA:-$work/data/AuAu_0_10_v1}"/{train,test}/*.h5 | wc -l
 
 nohup nvidia-smi --query-gpu=timestamp,index,utilization.gpu,memory.used,power.draw \
   --format=csv -l 30 > "$work/gpu.csv" 2>&1 &
 smi=$!
+gpu_devices() {  # --device flags for GPU index $1: its /dev/nvidiaN and the control devices
+  local minor f
+  minor=$(nvidia-smi -q -i "$1" 2>/dev/null | awk -F: '/Minor Number/ {gsub(/ /, "", $2); print $2; exit}')
+  [ -n "$minor" ] && [ -e "/dev/nvidia$minor" ] && printf -- '--device=/dev/nvidia%s ' "$minor"
+  for f in nvidiactl nvidia-uvm nvidia-uvm-tools nvidia-modeset; do
+    [ -e "/dev/$f" ] && printf -- '--device=/dev/%s ' "$f"
+  done
+  return 0
+}
+
+run_group() {  # $1 = GPU index, then the group's runs: one fresh container per run
+  local gpu=$1 r st=0 devs
+  shift
+  devs=$(gpu_devices "$gpu")
+  for r in "$@"; do
+    echo "[$r] fresh container on GPU $gpu ($(date '+%m-%d %H:%M'))"
+    # shellcheck disable=SC2086
+    $SUDO docker run --rm --gpus "device=$gpu" $devs --ipc=host --user "$(id -u):$(id -g)" \
+      -e HOME=/work -e PYTHONUNBUFFERED=1 \
+      -v "$clone:/opt/glacier-ml-fno" -v "$work:/work" "${DATA_MOUNT[@]}" \
+      -e DATA="$DATA_IN" -e RUNS_ROOT=/work/runs -e CACHE_DIR=/work/cache \
+      -e PYTHON=/opt/venv/bin/python -e UPLOAD="$UPLOAD" \
+      -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+      -e N_EPOCHS -e N_FILES -e TAG \
+      "$IMG" bash /opt/glacier-ml-fno/experiments/larger_check/run_all.sh "$r" || st=1
+  done
+  return $st
+}
+
 pids=(); i=0
 for group in "$@"; do
-  # shellcheck disable=SC2086
   gpu=$((i / ${JOBS_PER_GPU:-1}))
-  $SUDO docker run --rm --gpus "device=$gpu" --ipc=host --user "$(id -u):$(id -g)" -e HOME=/work -e PYTHONUNBUFFERED=1 \
-    -v "$clone:/opt/glacier-ml-fno" -v "$work:/work" \
-    -e DATA=/work/data/AuAu_0_10_v1 -e RUNS_ROOT=/work/runs -e CACHE_DIR=/work/cache \
-    -e PYTHON=/opt/venv/bin/python -e UPLOAD="$UPLOAD" \
-    -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
-    "$IMG" bash /opt/glacier-ml-fno/experiments/larger_check/run_all.sh $group \
-    > "$work/gpu$i.log" 2>&1 &
+  # shellcheck disable=SC2086
+  run_group "$gpu" $group > "$work/gpu$i.log" 2>&1 &
   pids+=($!); echo "group $i on GPU $gpu: $group (log work/gpu$i.log)"; i=$((i + 1))
 done
 st=0; for p in "${pids[@]}"; do wait "$p" || st=1; done
 kill $smi 2>/dev/null || true
-$DR -e RUNS_ROOT=/work/runs "$IMG" /opt/venv/bin/python \
-  /opt/glacier-ml-fno/experiments/larger_check/summarize.py || true
+$DR -e RUNS_ROOT=/work/runs -e TAG "$IMG" /opt/venv/bin/python \
+  /opt/glacier-ml-fno/experiments/larger_check/summarize.py --tag "${TAG:-}" || true
 echo "all GPUs finished ($(date)), exit $st"
 exit $st
