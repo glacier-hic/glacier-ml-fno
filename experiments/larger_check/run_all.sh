@@ -13,7 +13,8 @@
 #   RUNS_ROOT  where the runs go (default workflow_torch/runs/larger_check, git-ignored)
 #   CACHE_DIR  the download cache (default data/cache of this clone)
 #   N_EPOCHS, N_FILES (first N train files, first ceil(N/5) test files), TAG (suffix
-#   _TAG to the run name): for probes; PYTHON (default python)
+#   _TAG to the run name): for probes; PYTHON (default python); ALLOW_CPU=1 trains without
+#   a GPU (by default a run without one is refused, not run on the CPU)
 #   UPLOAD     osdf:///fno4hic/... (or gs://...): after a run is DONE, upload its results to
 #              UPLOAD/<run>/ (see upload() below); needs a login with write access
 #              (glacier-osdf login).  A failed upload leaves the run DONE; calling the
@@ -130,6 +131,12 @@ for r in "${runs[@]}"; do
       nvidia-smi -L 2>/dev/null || true
       cat /opt/glacier-ml-fno/BUILD_INFO.txt 2>/dev/null || true
     } > "$rd/provenance.txt"
+    # train.py falls back to the CPU without a GPU, silently and ~50x slower (it happened
+    # on the GH200 when the containers lost GPU access mid-run): refuse instead
+    if [ "${ALLOW_CPU:-0}" != 1 ] && ! "$PY" -c "import torch, sys; sys.exit(0 if torch.cuda.is_available() or torch.backends.mps.is_available() else 1)"; then
+      echo "[$name] NO GPU visible (torch.cuda.is_available() is False): not training (ALLOW_CPU=1 to override)"
+      failed+=("$name"); continue
+    fi
     echo "[$name] training ($(date '+%m-%d %H:%M'))"
     cd "$repo/workflow_torch"
     if [ -x /usr/bin/time ]; then
