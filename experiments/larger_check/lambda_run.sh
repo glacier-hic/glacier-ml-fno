@@ -12,6 +12,9 @@
 # (96 GB) any two arms fit, MP (41 GB) + another (32 GB) peaked at 81.5 GB; never put two MP
 # runs side by side.  PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True is set, so a job's
 # cache does not crowd out the other job.  Steps:
+#   0. installs Lambda's guest agent (system metrics such as GPU and VRAM use, in the Lambda
+#      console; https://docs.lambda.com/public-cloud/guest-agent/) unless GUEST_AGENT=0;
+#      a failed install is reported and does not stop the script;
 #   1. pulls IMAGE (default ghcr.io/glacier-hic/glacier-ml-fno:cu130-glacier-v0.2.0);
 #   2. glacier-fno-check;
 #   3. with UPLOAD (default osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check;
@@ -28,7 +31,7 @@
 # work/runs/ keeps everything, also what is not uploaded (checkpoint_20/40): copy back
 # what you want before the instance goes (rsync -a ubuntu@HOST:work/runs/ ...).
 set -euo pipefail
-[ $# -ge 1 ] || { sed -n 2,29p "$0"; exit 1; }
+[ $# -ge 1 ] || { sed -n 2,34p "$0"; exit 1; }
 clone=$(cd "$(dirname "$0")/../.." && pwd)
 IMG=${IMAGE:-ghcr.io/glacier-hic/glacier-ml-fno:cu130-glacier-v0.2.0}
 work=$(pwd)/work
@@ -39,6 +42,16 @@ DR="$SUDO docker run --rm --gpus all --ipc=host --user $(id -u):$(id -g) -e HOME
 
 UPLOAD=${UPLOAD-osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check}
 
+if [ "${GUEST_AGENT:-1}" != 0 ]; then
+  if systemctl is-active --quiet lambda-guest-agent 2>/dev/null; then
+    echo "guest agent: already running"
+  elif curl -fsSL https://lambdalabs-guest-agent.s3.us-west-2.amazonaws.com/scripts/install.sh | sudo bash \
+       > "$work/guest_agent_install.log" 2>&1 && systemctl is-active --quiet lambda-guest-agent; then
+    echo "guest agent: installed and running (metrics in the Lambda console)"
+  else
+    echo "guest agent: install FAILED ($work/guest_agent_install.log); going on without it"
+  fi
+fi
 $SUDO docker pull -q "$IMG"
 $DR "$IMG" glacier-fno-check
 if [ -n "$UPLOAD" ] && [ -n "${LOGIN_LATER:-}" ]; then

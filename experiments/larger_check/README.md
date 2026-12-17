@@ -72,6 +72,11 @@ git clone -b larger-check https://github.com/glacier-hic/glacier-ml-fno.git
 bash glacier-ml-fno/experiments/larger_check/lambda_run.sh "B0_s1 B0_s2" "M_s1 M_s2" "MP_s1 MP_s2" "MV_s1 MV_s2"
 ```
 
+Before anything else, `lambda_run.sh` installs Lambda's
+[guest agent](https://docs.lambda.com/public-cloud/guest-agent/), which sends system
+metrics (GPU and VRAM use among them) to the Lambda console, where they stay readable after
+the instance is gone. `GUEST_AGENT=0` skips it, and a failed install does not stop the run.
+
 ### Expected cost
 
 Measured with the 1-epoch probe on the GB10 (8 training events, 4 loader workers): 4.6 s per
