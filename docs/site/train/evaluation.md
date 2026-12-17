@@ -34,16 +34,25 @@ python evaluate.py --config config_eval.yaml
 4. **Loads `normalizer.npz`** from `model_dir`, and stops if it is missing.
 5. **Builds the model and loads the checkpoint**; for models with a τ/η embedding, checks the
    rebuilt grid against `embedding_grid.json`.
-6. **Runs inference** with `glacierfno.eval.run_inference`, through `FluidDataset` and the
-   training collate, so the input is built exactly as in training. A `trajectory` model is
+6. **Runs inference** with `glacierfno.eval.iter_inference`, through `FluidDataset` and the
+   training collate, so the input is built exactly as in training. The events are read
+   lazily, `eval_batch_size` at a time. A `trajectory` model is
    scored with `trajectory` input; a model trained on windows is scored with
    `autoregressive` input (teacher forcing over the whole trajectory), since short windows
    cannot be assembled into a trajectory.
 7. **Inverts** prediction and truth to physical units (the initial condition is put back at τ
    index 0 first, so the per-τ factors line up), and drops the initial frame: both are
    `(N, 4, nx, ny, neta, T-1)`.
-8. **Scores** them with `ModelEval`, prints the summary and a per-field table, and writes the
-   outputs.
+8. **Scores each batch** as it comes: the metrics (`StreamingModelEval`), the error summary,
+   the field diagnostics and `predictions.h5` are reduced batch by batch, and the batch is
+   dropped. Then it prints the summary and a per-field table and writes the outputs.
+
+!!! note "Memory does not grow with the number of events"
+    Peak memory is one batch, about 5 GB per event on the 64 × 64 × 32 × 112 grid, plus
+    the model. The numbers are those of `ModelEval` with the `numpy` backend on all events
+    at once (tested to 1e-10). Before December 2026, `evaluate.py` held every event's
+    fields in float32 and float64 together with their FFTs. Scoring 40 such events then
+    needed more than the GB10's 121 GB, with either metric backend.
 
 ## Config keys
 
@@ -61,8 +70,8 @@ python evaluate.py --config config_eval.yaml
 | `nevents` | `-1` | cap on the rows read |
 | `eval_overlap` | `exclude` | events that are a training event of the run: `exclude`, `report`, `error`, `off` |
 | `active_threshold` | `0.3` | GeV/fm³ mask for the relative metrics; `0` turns it off |
-| `eval_batch_size` | `8` | inference batch size |
-| `metric_backend` | `numpy` | `numpy` (float64) or `torch` (float32 on the GPU, faster FFTs) |
+| `eval_batch_size` | `8` | events per batch, for the forward pass and the scoring; memory grows with it, not with the number of events |
+| `metric_backend` | `numpy` | ignored: the metrics are accumulated per batch in float64 (the `numpy` numbers) |
 | `odir` | `./out_eval` | output directory |
 | `save_figures` | `true` | write `dashboard.png`, `nrmse_heatmap.png`, `contours.png` and `error_map.png` |
 | `save_predictions` | `false` | `true` (the first 10 scored events), N (the first N) or `all`: write prediction and truth to `predictions.h5` for the plots and the viewers ([Looking at predictions](viewer.md)) |
@@ -227,4 +236,18 @@ fig = ev.plot_dashboard(channel=0, ieta=16, itau=24)
 
 For a trained model, `glacierfno.eval.run_inference(model, "torch", device, data, normalizer,
 batch_size=8, windowing={"mode": "trajectory"})` returns the predicted and true fields in
-physical units, as `evaluate.py` uses it. The API is on [Evaluation](../api/eval.md).
+physical units. For many events, `iter_inference` (same arguments) yields them batch by
+batch, and `StreamingModelEval` accumulates the metrics, as `evaluate.py` does:
+
+```python
+from glacierfno.eval import iter_inference
+from glacierfno.model_eval import StreamingModelEval
+
+ev = StreamingModelEval(event_shape, tau_coords=..., eta_coords=..., active_threshold=0.3)
+for pos, pred_b, true_b in iter_inference(model, "torch", device, source, normalizer,
+                                          batch_size=2, indices=rows):
+    ev.add(pred_b, true_b)
+print(ev.summary())                  # the same numbers as ModelEval on all events
+```
+
+The API is on [Evaluation](../api/eval.md).

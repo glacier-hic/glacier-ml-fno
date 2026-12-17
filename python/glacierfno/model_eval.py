@@ -1003,3 +1003,220 @@ class ModelEval:
             fontsize=13,
         )
         return fig
+
+
+# --------------------------------------------------------------------------- #
+#  StreamingModelEval: the same metrics, accumulated batch by batch             #
+# --------------------------------------------------------------------------- #
+
+class StreamingModelEval(ModelEval):
+    """``ModelEval``'s metrics without holding the events: fed batch by batch.
+
+    ``add(pred_b, true_b)`` takes the next events ``(b, C, nx, ny, neta, T)``; the
+    metric methods (``nrmse``, ``rmse``, ``max_error``, ``brmse``, ``crmse``, ``vrmse``,
+    ``frmse``, ``melr``, ``wlr``, ``spectral_error_map``, ``energy_spectrum``,
+    ``summary``) and the plots then give the same numbers as ``ModelEval`` with the
+    ``numpy`` backend on all events at once.  Each batch is reduced in float64 to sums
+    over its events (per-event metrics), sums of squares (pooled RMS), a running max,
+    the spectral power per band and shell, and the mean |F_pred - F_true|^2 map; the
+    ratios and square roots are taken at the end.  Memory is one batch plus
+    ``C * nx * (ny//2+1) * neta * T`` float64 for the spectral error map, independent of
+    the number of events.
+
+    Parameters as for ``ModelEval``, with ``event_shape = (C, nx, ny, neta, T)`` in place
+    of the arrays; ``active_mask`` is not supported (use ``active_threshold``).
+    """
+
+    def __init__(self, event_shape, tau_coords=None, eta_coords=None, channel_names=None,
+                 eps: float = 1e-10, active_threshold: Optional[float] = None):
+        self.C, self.nx, self.ny, self.neta, self.T = (int(v) for v in event_shape)
+        self.N = 0
+        self.eps = eps
+        self.backend = 'numpy'
+        self._device = None
+        self.active_threshold = active_threshold
+        self.tau_coords = (np.asarray(tau_coords, dtype=float) if tau_coords is not None
+                           else np.arange(self.T, dtype=float))
+        self.eta_coords = (np.asarray(eta_coords, dtype=float) if eta_coords is not None
+                           else np.arange(self.neta, dtype=float))
+        self.channel_names = (channel_names or self._DEFAULT_CHANNELS)[: self.C]
+        self._kmap, self._k_shells = _build_kmap(self.nx, self.ny)
+        k_max = float(self._kmap.max())
+        self._bands = {'low': (0.0, k_max / 3.0), 'mid': (k_max / 3.0, 2.0 * k_max / 3.0),
+                       'high': (2.0 * k_max / 3.0, k_max + 1.0)}
+        self._bmask = _boundary_mask(self.nx, self.ny).reshape(-1)
+        C, ne, T, ns = self.C, self.neta, self.T, len(self._k_shells)
+        z = lambda *s: np.zeros(s)                               # noqa: E731
+        self._s = {
+            'nrmse': z(C, ne, T), 'vrmse': z(C, ne, T), 'crmse': z(C, T),
+            'sse': z(C, ne, T), 'bsse': z(C, ne, T), 'maxerr': z(C, ne, T),
+            'melr': z(C, ne, T), 'wlr': z(C, ne, T),
+            'E_p': z(C, ne, T, ns), 'E_t': z(C, ne, T, ns),
+            'dF2': z(C, self.nx, self.ny // 2 + 1, ne, T),
+        }
+        for name in self._bands:
+            self._s[f'fnum_{name}'] = z(C, ne, T)
+            self._s[f'fden_{name}'] = z(C, ne, T)
+        self._n_active = 0
+        self._n_cells = 0
+
+    # ------------------------------------------------------------------ #
+    def add(self, pred, true):
+        """Reduce the next events ``(b, C, nx, ny, neta, T)`` into the running sums."""
+        pred = np.asarray(pred, dtype=np.float64)
+        true = np.asarray(true, dtype=np.float64)
+        if pred.shape != true.shape or tuple(pred.shape[1:]) != (
+                self.C, self.nx, self.ny, self.neta, self.T):
+            raise ValueError(f'pred {pred.shape} and true {true.shape}: expected (b, '
+                             f'{self.C}, {self.nx}, {self.ny}, {self.neta}, {self.T})')
+        b = pred.shape[0]
+        if b == 0:
+            return
+        s, eps = self._s, self.eps
+        diff = pred - true
+        d2 = diff ** 2
+
+        # active-cell mask from channel 0 of the truth, as ModelEval builds it
+        if self.active_threshold is not None:
+            m = np.broadcast_to(true[:, :1] > self.active_threshold, true.shape)
+            mf = m.astype(np.float64)
+            self._n_active += int(m[:, 0].sum())
+        else:
+            m, mf = None, None
+            self._n_active += int(np.prod(true[:, 0].shape))
+        self._n_cells += int(np.prod(true[:, 0].shape))
+
+        # pointwise
+        s['sse'] += d2.sum(axis=(0, 2, 3))
+        s['maxerr'] = np.maximum(s['maxerr'], np.abs(diff).max(axis=(0, 2, 3)))
+        dflat = d2.reshape(b, self.C, -1, self.neta, self.T)
+        s['bsse'] += dflat[:, :, self._bmask].sum(axis=(0, 2))
+        if mf is not None:
+            n_act = np.maximum(mf.sum(axis=(2, 3)), 1)
+            diff_sq = (d2 * mf).sum(axis=(2, 3)) / n_act
+            true_sq = (true ** 2 * mf).sum(axis=(2, 3)) / n_act
+            mu = (true * mf).sum(axis=(2, 3)) / n_act
+            var = true_sq - mu ** 2
+            int_p = (pred * mf).sum(axis=(2, 3, 4))
+            int_t = (true * mf).sum(axis=(2, 3, 4))
+            int_abs_t = (np.abs(true) * mf).sum(axis=(2, 3, 4))
+        else:
+            diff_sq = d2.mean(axis=(2, 3))
+            true_sq = (true ** 2).mean(axis=(2, 3))
+            var = np.var(true, axis=(2, 3))
+            int_p = pred.sum(axis=(2, 3, 4))
+            int_t = true.sum(axis=(2, 3, 4))
+            int_abs_t = np.abs(true).sum(axis=(2, 3, 4))
+        s['nrmse'] += np.sqrt(diff_sq / np.maximum(true_sq, eps)).sum(axis=0)
+        s['vrmse'] += np.sqrt(diff_sq / np.maximum(var, eps)).sum(axis=0)
+        denom = np.maximum(np.abs(int_t), 0.01 * int_abs_t) + eps
+        s['crmse'] += (np.abs(int_p - int_t) / denom).sum(axis=0)
+        del diff, d2, dflat
+
+        # spectral: FFT of the masked fields, as ModelEval._ffts
+        if mf is not None:
+            Fp = np.fft.rfft2(pred * mf, axes=(2, 3))
+            Ft = np.fft.rfft2(true * mf, axes=(2, 3))
+        else:
+            Fp = np.fft.rfft2(pred, axes=(2, 3))
+            Ft = np.fft.rfft2(true, axes=(2, 3))
+        del pred, true, mf, m
+        dF = Fp - Ft
+        dF2 = np.abs(dF) ** 2
+        del dF
+        s['dF2'] += dF2.sum(axis=0)
+        for name, (klo, khi) in self._bands.items():
+            band = (self._kmap >= klo) & (self._kmap < khi)
+            s[f'fnum_{name}'] += dF2[:, :, band].sum(axis=(0, 2))
+            s[f'fden_{name}'] += (np.abs(Ft[:, :, band]) ** 2).sum(axis=(0, 2))
+        del dF2
+
+        # radial energies, per event (ModelEval._radial_energies)
+        Pp = 0.5 * np.abs(Fp) ** 2
+        Pt = 0.5 * np.abs(Ft) ** 2
+        del Fp, Ft
+        if self.ny % 2 == 0:
+            Pp[:, :, :, 1:-1] *= 2
+            Pt[:, :, :, 1:-1] *= 2
+        else:
+            Pp[:, :, :, 1:] *= 2
+            Pt[:, :, :, 1:] *= 2
+        ns = len(self._k_shells)
+        E_p = np.zeros((b, self.C, self.neta, self.T, ns))
+        E_t = np.zeros((b, self.C, self.neta, self.T, ns))
+        for ik, k in enumerate(self._k_shells):
+            mask_k = (self._kmap >= k - 0.5) & (self._kmap < k + 0.5)
+            if not mask_k.any():
+                continue
+            E_p[..., ik] = Pp[:, :, mask_k].sum(axis=2)
+            E_t[..., ik] = Pt[:, :, mask_k].sum(axis=2)
+        del Pp, Pt
+        s['E_p'] += E_p.sum(axis=0)
+        s['E_t'] += E_t.sum(axis=0)
+        K = self._k_shells
+        valid = (E_t > eps) & (E_p > eps) & (K > 0)
+        ratio = np.where(valid, E_p / np.maximum(E_t, eps), 1.0)
+        log_r = np.where(valid, np.log(ratio), 0.0)
+        w = np.where(valid, K, 0.0)
+        s['melr'] += ((w * log_r).sum(axis=-1) / np.maximum(w.sum(axis=-1), eps)).sum(axis=0)
+        p_norm = E_p / np.maximum(E_p.sum(axis=-1, keepdims=True), eps)
+        q_norm = E_t / np.maximum(E_t.sum(axis=-1, keepdims=True), eps)
+        s['wlr'] += np.abs(np.cumsum(p_norm, axis=-1)
+                           - np.cumsum(q_norm, axis=-1)).sum(axis=-1).sum(axis=0)
+        self.N += b
+
+    # ------------------------------------------------------------------ #
+    def _need(self):
+        if self.N == 0:
+            raise ValueError('StreamingModelEval: no events added')
+        return self.N
+
+    def nrmse(self):
+        return self._s['nrmse'] / self._need()
+
+    def rmse(self):
+        return np.sqrt(self._s['sse'] / (self._need() * self.nx * self.ny))
+
+    def max_error(self):
+        self._need()
+        return self._s['maxerr'].copy()
+
+    def brmse(self):
+        return np.sqrt(self._s['bsse'] / (self._need() * int(self._bmask.sum())))
+
+    def crmse(self):
+        return self._s['crmse'] / self._need()
+
+    def vrmse(self):
+        return self._s['vrmse'] / self._need()
+
+    def frmse(self):
+        n = self._need()
+        return {name: np.sqrt((self._s[f'fnum_{name}'] / n)
+                              / np.maximum(self._s[f'fden_{name}'] / n, self.eps))
+                for name in self._bands}
+
+    def melr(self):
+        return self._s['melr'] / self._need()
+
+    def wlr(self):
+        return self._s['wlr'] / self._need()
+
+    def spectral_error_map(self, channel: int = 0, ieta: int = 0, itau: int = -1):
+        itau = self._resolve_itau(itau)
+        err = self._s['dF2'][channel, :, :, ieta, itau] / self._need()
+        log_err = np.log10(np.fft.fftshift(err, axes=0) + self.eps)
+        kx = np.fft.fftshift(np.fft.fftfreq(self.nx) * self.nx)
+        ky = np.fft.rfftfreq(self.ny) * self.ny
+        return kx, ky, log_err
+
+    def energy_spectrum(self, channel: int = 0, ieta: int = 0, itau: int = -1):
+        itau = self._resolve_itau(itau)
+        n = self._need()
+        return (self._k_shells, self._s['E_p'][channel, ieta, itau] / n,
+                self._s['E_t'][channel, ieta, itau] / n)
+
+    def active_frac(self) -> float:
+        if self.active_threshold is None:
+            return 1.0
+        return float(self._n_active / max(self._n_cells, 1))

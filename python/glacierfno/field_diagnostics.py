@@ -39,7 +39,7 @@ from pathlib import Path
 
 import numpy as np
 
-__all__ = ['field_diagnostics', 'save_field_diagnostics']
+__all__ = ['field_diagnostics', 'FieldDiagnosticsAccumulator', 'save_field_diagnostics']
 
 
 V_MAX = 0.999
@@ -77,10 +77,9 @@ def _slice_sums(ev, tau, cosh_eta, sinh_eta):
             (t_tautau * tau).sum(axis=(0, 1)))
 
 
-def _radial_power(field2d_stack, nbins):
-    """Mean |FFT2|^2 of a stack (..., nx, ny) in |k| bins (grid units)."""
-    f = np.fft.fft2(field2d_stack, axes=(-2, -1))
-    p = (np.abs(f) ** 2).reshape(-1, *f.shape[-2:]).mean(axis=0)
+def _bin_power(p, nbins):
+    """A 2D power map (nx, ny) of an FFT2 averaged into |k| bins (grid units):
+    ``(binned, bin centres)``."""
     nx, ny = p.shape
     kx = np.fft.fftfreq(nx) * nx
     ky = np.fft.fftfreq(ny) * ny
@@ -90,6 +89,13 @@ def _radial_power(field2d_stack, nbins):
     out = np.bincount(idx.ravel(), weights=p.ravel(), minlength=nbins)
     cnt = np.bincount(idx.ravel(), minlength=nbins)
     return out / np.maximum(cnt, 1), 0.5 * (edges[1:] + edges[:-1])
+
+
+def _radial_power(field2d_stack, nbins):
+    """Mean |FFT2|^2 of a stack (..., nx, ny) in |k| bins (grid units)."""
+    f = np.fft.fft2(field2d_stack, axes=(-2, -1))
+    p = (np.abs(f) ** 2).reshape(-1, *f.shape[-2:]).mean(axis=0)
+    return _bin_power(p, nbins)
 
 
 def _centroid_dirs(w, x, y):
@@ -104,6 +110,249 @@ def _centroid_dirs(w, x, y):
     r = np.sqrt(dx ** 2 + dy ** 2)
     inv = np.where(r > 0, 1.0 / np.where(r > 0, r, 1.0), 0.0)
     return dx * inv, dy * inv
+
+
+class FieldDiagnosticsAccumulator:
+    """The diagnostics of :func:`field_diagnostics`, fed batch by batch.
+
+    ``add(pred, true)`` takes the next events, ``(b, 4, nx, ny, neta, ntau)``;
+    ``result()`` returns ``(arrays, summary)`` for all events added, the same numbers as
+    ``field_diagnostics`` on the stacked arrays.  Every quantity is a sum over events (or
+    one value per event), so memory is one batch.  Parameters as for
+    ``field_diagnostics``.
+    """
+
+    def __init__(self, eta, tau, *, weight_threshold=0.3, e_fo=0.18, eta_window=3.0,
+                 power_tau_index=(0, 10, 30), n_kbins=16, x=None, y=None, midrap_eta=1.0,
+                 edge_eta=4.0, vr_min=0.05):
+        self.eta = np.asarray(eta, dtype=np.float64)
+        self.tau = np.asarray(tau, dtype=np.float64)
+        self.weight_threshold, self.e_fo, self.eta_window = weight_threshold, e_fo, eta_window
+        self.power_tau_index, self.n_kbins = tuple(power_tau_index), n_kbins
+        self.x, self.y = x, y
+        self.midrap_eta, self.edge_eta, self.vr_min = midrap_eta, edge_eta, vr_min
+        self.N = 0
+        self._init = False
+
+    def _setup(self, shape):
+        _, C, nx, ny, neta, ntau = shape
+        if C < 4:
+            raise ValueError(f'need channels (e, vx, vy, vz); got {C}')
+        if neta != len(self.eta) or ntau != len(self.tau):
+            raise ValueError(f'arrays have (neta, ntau) = ({neta}, {ntau}); coordinates '
+                             f'({len(self.eta)}, {len(self.tau)})')
+        self.shape = (C, nx, ny, neta, ntau)
+        self.ch, self.sh = np.cosh(self.eta)[:, None], np.sinh(self.eta)[:, None]
+        self.xg = (np.arange(nx, dtype=np.float64) if self.x is None
+                   else np.asarray(self.x, dtype=np.float64))
+        self.yg = (np.arange(ny, dtype=np.float64) if self.y is None
+                   else np.asarray(self.y, dtype=np.float64))
+        self.edge = np.abs(self.eta) >= self.edge_eta
+        z = lambda *s: np.zeros(s)                               # noqa: E731
+        self.num, self.den = z(neta, ntau), z(neta, ntau)
+        self.Sp, self.St = z(neta, ntau), z(neta, ntau)          # sums over events
+        self.S0p, self.S0t = z(neta, ntau), z(neta, ntau)
+        self.Ep, self.Et = z(neta, ntau), z(neta, ntau)
+        self.fo_p, self.fo_t = z(ntau), z(ntau)
+        # flow, pooled over events: sums of w, w*v per (eta, tau), w = true e
+        self.fw = z(neta, ntau)
+        self.fl = {k: z(neta, ntau) for k in
+                   ('vx_p', 'vx_t', 'vy_p', 'vy_t', 'vr_p', 'vr_t')}
+        self.dv2 = z(3, ntau)                                    # sum w dv^2 per component
+        self.fw_tau = z(ntau)
+        self.peak_p, self.peak_t = [], []                        # one row (ntau,) per event
+        self.edge_p, self.edge_t = z(ntau), z(ntau)
+        # transverse power of e at the chosen tau steps: sum of |FFT2|^2 over events and
+        # eta slices, and their count
+        self.pw = {it: [np.zeros((nx, ny)), np.zeros((nx, ny)), 0]
+                   for it in self.power_tau_index if it < ntau}
+        self._init = True
+
+    def add(self, pred, true):
+        pred = np.asarray(pred)
+        true = np.asarray(true)
+        if pred.shape != true.shape or pred.ndim != 6:
+            raise ValueError(f'pred and true must both be (b, 4, nx, ny, neta, ntau); got '
+                             f'{pred.shape} and {true.shape}')
+        if not self._init:
+            self._setup(true.shape)
+        elif tuple(true.shape[1:]) != self.shape:
+            raise ValueError(f'event shape {true.shape[1:]}, earlier {self.shape}')
+        tau, ch, sh = self.tau, self.ch, self.sh
+        for i in range(true.shape[0]):
+            et = true[i, 0].astype(np.float64)
+            w = np.where(et > self.weight_threshold, et, 0.0)
+            self.num += (w * (pred[i, 3] - true[i, 3])).sum(axis=(0, 1))
+            self.den += w.sum(axis=(0, 1))
+            s0, s, e = _slice_sums(pred[i], tau, ch, sh)
+            self.S0p += s0; self.Sp += s; self.Ep += e
+            s0, s, e = _slice_sums(true[i], tau, ch, sh)
+            self.S0t += s0; self.St += s; self.Et += e
+            self.fo_p += (pred[i, 0] > self.e_fo).sum(axis=(0, 1, 2))
+            self.fo_t += (true[i, 0] > self.e_fo).sum(axis=(0, 1, 2))
+            # flow, peak, edges
+            wf = np.clip(et, 0.0, None)
+            ux, uy = _centroid_dirs(wf, self.xg, self.yg)
+            self.fw += wf.sum(axis=(0, 1))
+            self.fw_tau += wf.sum(axis=(0, 1, 2))
+            for tag, f in (('p', pred[i]), ('t', true[i])):
+                vx, vy = f[1].astype(np.float64), f[2].astype(np.float64)
+                self.fl[f'vx_{tag}'] += (wf * vx).sum(axis=(0, 1))
+                self.fl[f'vy_{tag}'] += (wf * vy).sum(axis=(0, 1))
+                self.fl[f'vr_{tag}'] += (wf * (vx * ux + vy * uy)).sum(axis=(0, 1))
+            for c in range(3):
+                self.dv2[c] += (wf * (pred[i, c + 1].astype(np.float64)
+                                      - true[i, c + 1]) ** 2).sum(axis=(0, 1, 2))
+            self.peak_p.append(pred[i, 0].max(axis=(0, 1, 2)))
+            self.peak_t.append(et.max(axis=(0, 1, 2)))
+            if self.edge.any():
+                self.edge_p += pred[i, 0][:, :, self.edge].astype(np.float64).sum(axis=(0, 1, 2))
+                self.edge_t += et[:, :, self.edge].sum(axis=(0, 1, 2))
+            for it, acc in self.pw.items():
+                for j, f in ((0, pred[i, 0, :, :, :, it]), (1, true[i, 0, :, :, :, it])):
+                    ff = np.fft.fft2(f.transpose(2, 0, 1), axes=(-2, -1))
+                    acc[j] += (np.abs(ff) ** 2).sum(axis=0)
+                acc[2] += f.shape[2]
+        self.N += true.shape[0]
+
+    def result(self):
+        """``(arrays, summary)`` over all events added (see ``field_diagnostics``)."""
+        if not self._init:
+            raise ValueError('no events added')
+        eta, tau, N = self.eta, self.tau, self.N
+        _, nx, ny, neta, ntau = self.shape
+        weight_threshold, e_fo, eta_window = self.weight_threshold, self.e_fo, self.eta_window
+        midrap_eta, edge_eta, vr_min = self.midrap_eta, self.edge_eta, self.vr_min
+        n_kbins, edge, fl, fw = self.n_kbins, self.edge, self.fl, self.fw
+        num, den, fo_p, fo_t = self.num, self.den, self.fo_p, self.fo_t
+        dv2, fw_tau, edge_p, edge_t = self.dv2, self.fw_tau, self.edge_p, self.edge_t
+        peak_p = np.array(self.peak_p, dtype=np.float64).reshape(N, ntau)
+        peak_t = np.array(self.peak_t, dtype=np.float64).reshape(N, ntau)
+
+        with np.errstate(invalid='ignore', divide='ignore'):
+            vz_bias = np.where(den > 0, num / den, np.nan)               # (neta, ntau)
+        symmetric = np.allclose(eta, -eta[::-1], atol=1e-6 * max(1.0, np.abs(eta).max()))
+        vz_odd = 0.5 * (vz_bias - vz_bias[::-1]) if symmetric else np.full_like(vz_bias, np.nan)
+        vz_even = 0.5 * (vz_bias + vz_bias[::-1]) if symmetric else np.full_like(vz_bias, np.nan)
+
+        Sp, St, S0p, S0t, Ep, Et = self.Sp, self.St, self.S0p, self.S0t, self.Ep, self.Et
+        win = np.abs(eta) < eta_window
+        live = S0t.sum(axis=0) > 0                                       # tau steps before freeze-out
+        with np.errstate(invalid='ignore', divide='ignore'):
+            S0_ratio_tau = np.where(live, S0p.sum(axis=0) / S0t.sum(axis=0), np.nan)
+            S_ratio_tau = np.where(live, Sp[win].sum(axis=0) / St[win].sum(axis=0), np.nan)
+            E_ratio_tau = np.where(live, Ep[win].sum(axis=0) / Et[win].sum(axis=0), np.nan)
+            # the forward region separately: ill-conditioned u^tau there, but this is where
+            # the eta wrap acts, so it is reported, not dropped
+            fwd = ~win
+            S_ratio_fwd_tau = (np.where(live, Sp[fwd].sum(axis=0) / St[fwd].sum(axis=0), np.nan)
+                               if fwd.any() else np.full(ntau, np.nan))
+            S0_ratio_fwd_tau = (np.where(live, S0p[fwd].sum(axis=0) / S0t[fwd].sum(axis=0), np.nan)
+                                if fwd.any() else np.full(ntau, np.nan))
+            S_ratio_eta_tau = np.where(St > 0, Sp / St, np.nan)
+            fo_ratio = np.where(fo_t > 0, fo_p / fo_t, np.nan)
+
+        with np.errstate(invalid='ignore', divide='ignore'), warnings.catch_warnings():
+            warnings.simplefilter('ignore', RuntimeWarning)          # all-NaN after freeze-out
+            fmean = {k: np.where(fw > 0, v / fw, np.nan) for k, v in fl.items()}  # (neta, ntau)
+            mid = np.abs(eta) < midrap_eta
+            fw_mid = fw[mid].sum(axis=0)
+            vr_mid_p = np.where(fw_mid > 0, fl['vr_p'][mid].sum(axis=0) / fw_mid, np.nan)
+            vr_mid_t = np.where(fw_mid > 0, fl['vr_t'][mid].sum(axis=0) / fw_mid, np.nan)
+            vr_rel_mid_tau = np.where(live & (vr_mid_t > vr_min), vr_mid_p / vr_mid_t - 1, np.nan)
+            drift_tau = np.sqrt(np.nanmean((fmean['vx_p'] - fmean['vx_t']) ** 2
+                                           + (fmean['vy_p'] - fmean['vy_t']) ** 2, axis=0)
+                                ) if np.isfinite(fmean['vx_p']).any() else np.full(ntau, np.nan)
+            drift_tau = np.where(live, drift_tau, np.nan)
+            vel_err_ew = np.where(live & (fw_tau > 0),
+                                  np.sqrt(dv2 / np.where(fw_tau > 0, fw_tau, 1)),
+                                  np.nan)                                # (3, ntau)
+            pk = np.where(peak_t > 0, peak_p / np.where(peak_t > 0, peak_t, 1), np.nan)
+            peak_ratio_tau = (np.where(live, np.nanmean(pk, axis=0), np.nan) if N
+                              else np.full(ntau, np.nan))
+            e_edge_ratio_tau = (np.where(live & (edge_t > 0),
+                                         edge_p / np.where(edge_t > 0, edge_t, 1), np.nan)
+                                if edge.any() else np.full(ntau, np.nan))
+
+        power = {}
+        k = None
+        for it, (sp, st, cnt) in self.pw.items():
+            pp, k = _bin_power(sp / max(cnt, 1), n_kbins)
+            pt, _ = _bin_power(st / max(cnt, 1), n_kbins)
+            with np.errstate(invalid='ignore', divide='ignore'):
+                power[it] = np.where(pt > 0, pp / pt, np.nan)
+        k_centers = k if power else np.array([])
+
+        arrays = {
+            'eta': eta, 'tau': tau,
+            'vz_bias': vz_bias, 'vz_bias_odd': vz_odd, 'vz_bias_even': vz_even,
+            'S_pred_eta_tau': Sp, 'S_true_eta_tau': St,
+            'E_pred_eta_tau': Ep, 'E_true_eta_tau': Et,
+            'S0_pred_eta_tau': S0p, 'S0_true_eta_tau': S0t,
+            'S0_ratio_tau': S0_ratio_tau, 'S_ratio_tau': S_ratio_tau, 'E_ratio_tau': E_ratio_tau,
+            'S_ratio_forward_tau': S_ratio_fwd_tau, 'S0_ratio_forward_tau': S0_ratio_fwd_tau,
+            'S_ratio_eta_tau': S_ratio_eta_tau,
+            'fo_cells_pred': fo_p, 'fo_cells_true': fo_t, 'fo_ratio_tau': fo_ratio,
+            'power_k': k_centers,
+            'power_tau_index': np.array(sorted(power)),
+            'power_ratio': (np.stack([power[i] for i in sorted(power)]) if power
+                            else np.zeros((0, n_kbins))),
+            'vx_pred_eta_tau': fmean['vx_p'], 'vx_true_eta_tau': fmean['vx_t'],
+            'vy_pred_eta_tau': fmean['vy_p'], 'vy_true_eta_tau': fmean['vy_t'],
+            'vr_pred_eta_tau': fmean['vr_p'], 'vr_true_eta_tau': fmean['vr_t'],
+            'vr_mid_pred_tau': vr_mid_p, 'vr_mid_true_tau': vr_mid_t,
+            'vr_rel_mid_tau': vr_rel_mid_tau, 'drift_tau': drift_tau,
+            'vel_err_ew_tau': vel_err_ew, 'peak_ratio_tau': peak_ratio_tau,
+            'e_edge_ratio_tau': e_edge_ratio_tau,
+        }
+
+        def _rms(a):
+            a = a[np.isfinite(a)]
+            return float(np.sqrt((a ** 2).mean())) if a.size else float('nan')
+
+        first = [i for i in range(min(3, ntau)) if live[i]]
+        hi = slice(2 * n_kbins // 3, n_kbins)
+        summary = {
+            'n_events': int(N),
+            'weight_threshold': weight_threshold, 'e_fo': e_fo, 'eta_window': eta_window,
+            'eta_symmetric': bool(symmetric),
+            'vz_bias_rms': _rms(vz_bias),
+            'vz_bias_odd_rms': _rms(vz_odd),
+            'vz_bias_even_rms': _rms(vz_even),
+            'vz_bias_odd_rms_first3': _rms(vz_odd[:, :3]),
+            'S0_ratio_first3': (_nanmean(S0_ratio_tau[first])) if first else float('nan'),
+            'S0_ratio_mean': (_nanmean(S0_ratio_tau)),
+            'S_ratio_first3': (_nanmean(S_ratio_tau[first])) if first else float('nan'),
+            'S_ratio_mean': (_nanmean(S_ratio_tau)),
+            'S_ratio_max_dev': float(np.nanmax(np.abs(S_ratio_tau - 1))),
+            'E_ratio_first3': (_nanmean(E_ratio_tau[first])) if first else float('nan'),
+            'E_ratio_mean': (_nanmean(E_ratio_tau)),
+            'S_ratio_forward_first3': ((_nanmean(S_ratio_fwd_tau[first]))
+                                       if first else float('nan')),
+            'S_ratio_forward_mean': (_nanmean(S_ratio_fwd_tau)),
+            'S0_ratio_forward_mean': (_nanmean(S0_ratio_fwd_tau)),
+            'S_ratio_midrap_first3': (_nanmean(
+                S_ratio_eta_tau[np.abs(eta) < 1.0][:, first])) if first else float('nan'),
+            'fo_ratio_first3': (_nanmean(fo_ratio[first])) if first else float('nan'),
+            'fo_ratio_mean': (_nanmean(fo_ratio)),
+            'power_ratio_high_k': {int(i): (_nanmean(power[i][hi])) for i in sorted(power)},
+            'live_tau_steps': int(live.sum()),
+            'midrap_eta': midrap_eta, 'edge_eta': edge_eta, 'vr_min': vr_min,
+            'vr_rel_mid_mean': _nanmean(vr_rel_mid_tau),
+            'vr_diff_mid_first3': (_nanmean((vr_mid_p - vr_mid_t)[first])) if first
+                                  else float('nan'),
+            'drift_rms_first3': (_nanmean(drift_tau[first])) if first else float('nan'),
+            'drift_rms_mean': _nanmean(drift_tau),
+            'vel_err_ew_vx': _nanmean(vel_err_ew[0]),
+            'vel_err_ew_vy': _nanmean(vel_err_ew[1]),
+            'vel_err_ew_vz': _nanmean(vel_err_ew[2]),
+            'peak_ratio_first3': (_nanmean(peak_ratio_tau[first])) if first else float('nan'),
+            'peak_ratio_mean': _nanmean(peak_ratio_tau),
+            'e_edge_ratio_first3': (_nanmean(e_edge_ratio_tau[first])) if first
+                                   else float('nan'),
+            'e_edge_ratio_mean': _nanmean(e_edge_ratio_tau),
+        }
+        return arrays, summary
 
 
 def field_diagnostics(pred, true, eta, tau, *, weight_threshold=0.3, e_fo=0.18,
@@ -128,184 +377,12 @@ def field_diagnostics(pred, true, eta, tau, *, weight_threshold=0.3, e_fo=0.18,
     vr_min : the mid-rapidity v_r ratio is averaged over the tau steps where the true
         v_r exceeds this (early on it is near zero and a ratio is meaningless)
     """
-    pred = np.asarray(pred)
-    true = np.asarray(true)
-    eta = np.asarray(eta, dtype=np.float64)
-    tau = np.asarray(tau, dtype=np.float64)
-    N, C, nx, ny, neta, ntau = true.shape
-    if C < 4:
-        raise ValueError(f'need channels (e, vx, vy, vz); got {C}')
-    ch, sh = np.cosh(eta)[:, None], np.sinh(eta)[:, None]
-    xg = np.arange(nx, dtype=np.float64) if x is None else np.asarray(x, dtype=np.float64)
-    yg = np.arange(ny, dtype=np.float64) if y is None else np.asarray(y, dtype=np.float64)
-    edge = np.abs(eta) >= edge_eta
-
-    num = np.zeros((neta, ntau))
-    den = np.zeros((neta, ntau))
-    S_p = np.zeros((N, neta, ntau)); S_t = np.zeros_like(S_p)
-    S0_p = np.zeros_like(S_p);       S0_t = np.zeros_like(S_p)
-    E_p = np.zeros_like(S_p);        E_t = np.zeros_like(S_p)
-    fo_p = np.zeros(ntau); fo_t = np.zeros(ntau)
-    # flow, pooled over events: sums of w, w*v per (eta, tau), w = true e
-    fw = np.zeros((neta, ntau))
-    fl = {k: np.zeros((neta, ntau)) for k in
-          ('vx_p', 'vx_t', 'vy_p', 'vy_t', 'vr_p', 'vr_t')}
-    dv2 = np.zeros((3, ntau))                                 # sum w dv^2 per component
-    fw_tau = np.zeros(ntau)
-    peak_p = np.zeros((N, ntau)); peak_t = np.zeros((N, ntau))
-    edge_p = np.zeros(ntau); edge_t = np.zeros(ntau)
-    for i in range(N):
-        et = true[i, 0].astype(np.float64)
-        w = np.where(et > weight_threshold, et, 0.0)
-        num += (w * (pred[i, 3] - true[i, 3])).sum(axis=(0, 1))
-        den += w.sum(axis=(0, 1))
-        S0_p[i], S_p[i], E_p[i] = _slice_sums(pred[i], tau, ch, sh)
-        S0_t[i], S_t[i], E_t[i] = _slice_sums(true[i], tau, ch, sh)
-        fo_p += (pred[i, 0] > e_fo).sum(axis=(0, 1, 2))
-        fo_t += (true[i, 0] > e_fo).sum(axis=(0, 1, 2))
-        # flow, peak, edges
-        wf = np.clip(et, 0.0, None)
-        ux, uy = _centroid_dirs(wf, xg, yg)
-        fw += wf.sum(axis=(0, 1))
-        fw_tau += wf.sum(axis=(0, 1, 2))
-        for tag, f in (('p', pred[i]), ('t', true[i])):
-            vx, vy = f[1].astype(np.float64), f[2].astype(np.float64)
-            fl[f'vx_{tag}'] += (wf * vx).sum(axis=(0, 1))
-            fl[f'vy_{tag}'] += (wf * vy).sum(axis=(0, 1))
-            fl[f'vr_{tag}'] += (wf * (vx * ux + vy * uy)).sum(axis=(0, 1))
-        for c in range(3):
-            dv2[c] += (wf * (pred[i, c + 1].astype(np.float64)
-                             - true[i, c + 1]) ** 2).sum(axis=(0, 1, 2))
-        peak_p[i] = pred[i, 0].max(axis=(0, 1, 2))
-        peak_t[i] = et.max(axis=(0, 1, 2))
-        if edge.any():
-            edge_p += pred[i, 0][:, :, edge].astype(np.float64).sum(axis=(0, 1, 2))
-            edge_t += et[:, :, edge].sum(axis=(0, 1, 2))
-
-    with np.errstate(invalid='ignore', divide='ignore'):
-        vz_bias = np.where(den > 0, num / den, np.nan)               # (neta, ntau)
-    symmetric = np.allclose(eta, -eta[::-1], atol=1e-6 * max(1.0, np.abs(eta).max()))
-    vz_odd = 0.5 * (vz_bias - vz_bias[::-1]) if symmetric else np.full_like(vz_bias, np.nan)
-    vz_even = 0.5 * (vz_bias + vz_bias[::-1]) if symmetric else np.full_like(vz_bias, np.nan)
-
-    Sp, St = S_p.sum(axis=0), S_t.sum(axis=0)                        # (neta, ntau)
-    S0p, S0t = S0_p.sum(axis=0), S0_t.sum(axis=0)
-    Ep, Et = E_p.sum(axis=0), E_t.sum(axis=0)
-    win = np.abs(eta) < eta_window
-    live = S0t.sum(axis=0) > 0                                       # tau steps before freeze-out
-    with np.errstate(invalid='ignore', divide='ignore'):
-        S0_ratio_tau = np.where(live, S0p.sum(axis=0) / S0t.sum(axis=0), np.nan)
-        S_ratio_tau = np.where(live, Sp[win].sum(axis=0) / St[win].sum(axis=0), np.nan)
-        E_ratio_tau = np.where(live, Ep[win].sum(axis=0) / Et[win].sum(axis=0), np.nan)
-        # the forward region separately: ill-conditioned u^tau there, but this is where
-        # the eta wrap acts, so it is reported, not dropped
-        fwd = ~win
-        S_ratio_fwd_tau = (np.where(live, Sp[fwd].sum(axis=0) / St[fwd].sum(axis=0), np.nan)
-                           if fwd.any() else np.full(ntau, np.nan))
-        S0_ratio_fwd_tau = (np.where(live, S0p[fwd].sum(axis=0) / S0t[fwd].sum(axis=0), np.nan)
-                            if fwd.any() else np.full(ntau, np.nan))
-        S_ratio_eta_tau = np.where(St > 0, Sp / St, np.nan)
-        fo_ratio = np.where(fo_t > 0, fo_p / fo_t, np.nan)
-
-    with np.errstate(invalid='ignore', divide='ignore'), warnings.catch_warnings():
-        warnings.simplefilter('ignore', RuntimeWarning)          # all-NaN after freeze-out
-        fmean = {k: np.where(fw > 0, v / fw, np.nan) for k, v in fl.items()}  # (neta, ntau)
-        mid = np.abs(eta) < midrap_eta
-        fw_mid = fw[mid].sum(axis=0)
-        vr_mid_p = np.where(fw_mid > 0, fl['vr_p'][mid].sum(axis=0) / fw_mid, np.nan)
-        vr_mid_t = np.where(fw_mid > 0, fl['vr_t'][mid].sum(axis=0) / fw_mid, np.nan)
-        vr_rel_mid_tau = np.where(live & (vr_mid_t > vr_min), vr_mid_p / vr_mid_t - 1, np.nan)
-        drift_tau = np.sqrt(np.nanmean((fmean['vx_p'] - fmean['vx_t']) ** 2
-                                       + (fmean['vy_p'] - fmean['vy_t']) ** 2, axis=0)
-                            ) if np.isfinite(fmean['vx_p']).any() else np.full(ntau, np.nan)
-        drift_tau = np.where(live, drift_tau, np.nan)
-        vel_err_ew = np.where(live & (fw_tau > 0), np.sqrt(dv2 / np.where(fw_tau > 0, fw_tau, 1)),
-                              np.nan)                                    # (3, ntau)
-        pk = np.where(peak_t > 0, peak_p / np.where(peak_t > 0, peak_t, 1), np.nan)
-        peak_ratio_tau = np.where(live, np.nanmean(pk, axis=0), np.nan) if N else np.full(ntau, np.nan)
-        e_edge_ratio_tau = (np.where(live & (edge_t > 0), edge_p / np.where(edge_t > 0, edge_t, 1),
-                                     np.nan) if edge.any() else np.full(ntau, np.nan))
-
-    power = {}
-    for it in power_tau_index:
-        if it >= ntau:
-            continue
-        pp, k = _radial_power(pred[:, 0, :, :, :, it].transpose(0, 3, 1, 2), n_kbins)
-        pt, _ = _radial_power(true[:, 0, :, :, :, it].transpose(0, 3, 1, 2), n_kbins)
-        with np.errstate(invalid='ignore', divide='ignore'):
-            power[it] = np.where(pt > 0, pp / pt, np.nan)
-    k_centers = k if power else np.array([])
-
-    arrays = {
-        'eta': eta, 'tau': tau,
-        'vz_bias': vz_bias, 'vz_bias_odd': vz_odd, 'vz_bias_even': vz_even,
-        'S_pred_eta_tau': Sp, 'S_true_eta_tau': St,
-        'E_pred_eta_tau': Ep, 'E_true_eta_tau': Et,
-        'S0_pred_eta_tau': S0p, 'S0_true_eta_tau': S0t,
-        'S0_ratio_tau': S0_ratio_tau, 'S_ratio_tau': S_ratio_tau, 'E_ratio_tau': E_ratio_tau,
-        'S_ratio_forward_tau': S_ratio_fwd_tau, 'S0_ratio_forward_tau': S0_ratio_fwd_tau,
-        'S_ratio_eta_tau': S_ratio_eta_tau,
-        'fo_cells_pred': fo_p, 'fo_cells_true': fo_t, 'fo_ratio_tau': fo_ratio,
-        'power_k': k_centers,
-        'power_tau_index': np.array(sorted(power)),
-        'power_ratio': (np.stack([power[i] for i in sorted(power)]) if power
-                        else np.zeros((0, n_kbins))),
-        'vx_pred_eta_tau': fmean['vx_p'], 'vx_true_eta_tau': fmean['vx_t'],
-        'vy_pred_eta_tau': fmean['vy_p'], 'vy_true_eta_tau': fmean['vy_t'],
-        'vr_pred_eta_tau': fmean['vr_p'], 'vr_true_eta_tau': fmean['vr_t'],
-        'vr_mid_pred_tau': vr_mid_p, 'vr_mid_true_tau': vr_mid_t,
-        'vr_rel_mid_tau': vr_rel_mid_tau, 'drift_tau': drift_tau,
-        'vel_err_ew_tau': vel_err_ew, 'peak_ratio_tau': peak_ratio_tau,
-        'e_edge_ratio_tau': e_edge_ratio_tau,
-    }
-
-    def _rms(a):
-        a = a[np.isfinite(a)]
-        return float(np.sqrt((a ** 2).mean())) if a.size else float('nan')
-
-    first = [i for i in range(min(3, ntau)) if live[i]]
-    hi = slice(2 * n_kbins // 3, n_kbins)
-    summary = {
-        'n_events': int(N),
-        'weight_threshold': weight_threshold, 'e_fo': e_fo, 'eta_window': eta_window,
-        'eta_symmetric': bool(symmetric),
-        'vz_bias_rms': _rms(vz_bias),
-        'vz_bias_odd_rms': _rms(vz_odd),
-        'vz_bias_even_rms': _rms(vz_even),
-        'vz_bias_odd_rms_first3': _rms(vz_odd[:, :3]),
-        'S0_ratio_first3': (_nanmean(S0_ratio_tau[first])) if first else float('nan'),
-        'S0_ratio_mean': (_nanmean(S0_ratio_tau)),
-        'S_ratio_first3': (_nanmean(S_ratio_tau[first])) if first else float('nan'),
-        'S_ratio_mean': (_nanmean(S_ratio_tau)),
-        'S_ratio_max_dev': float(np.nanmax(np.abs(S_ratio_tau - 1))),
-        'E_ratio_first3': (_nanmean(E_ratio_tau[first])) if first else float('nan'),
-        'E_ratio_mean': (_nanmean(E_ratio_tau)),
-        'S_ratio_forward_first3': ((_nanmean(S_ratio_fwd_tau[first]))
-                                   if first else float('nan')),
-        'S_ratio_forward_mean': (_nanmean(S_ratio_fwd_tau)),
-        'S0_ratio_forward_mean': (_nanmean(S0_ratio_fwd_tau)),
-        'S_ratio_midrap_first3': (_nanmean(
-            S_ratio_eta_tau[np.abs(eta) < 1.0][:, first])) if first else float('nan'),
-        'fo_ratio_first3': (_nanmean(fo_ratio[first])) if first else float('nan'),
-        'fo_ratio_mean': (_nanmean(fo_ratio)),
-        'power_ratio_high_k': {int(i): (_nanmean(power[i][hi])) for i in sorted(power)},
-        'live_tau_steps': int(live.sum()),
-        'midrap_eta': midrap_eta, 'edge_eta': edge_eta, 'vr_min': vr_min,
-        'vr_rel_mid_mean': _nanmean(vr_rel_mid_tau),
-        'vr_diff_mid_first3': (_nanmean((vr_mid_p - vr_mid_t)[first])) if first
-                              else float('nan'),
-        'drift_rms_first3': (_nanmean(drift_tau[first])) if first else float('nan'),
-        'drift_rms_mean': _nanmean(drift_tau),
-        'vel_err_ew_vx': _nanmean(vel_err_ew[0]),
-        'vel_err_ew_vy': _nanmean(vel_err_ew[1]),
-        'vel_err_ew_vz': _nanmean(vel_err_ew[2]),
-        'peak_ratio_first3': (_nanmean(peak_ratio_tau[first])) if first else float('nan'),
-        'peak_ratio_mean': _nanmean(peak_ratio_tau),
-        'e_edge_ratio_first3': (_nanmean(e_edge_ratio_tau[first])) if first
-                               else float('nan'),
-        'e_edge_ratio_mean': _nanmean(e_edge_ratio_tau),
-    }
-    return arrays, summary
+    acc = FieldDiagnosticsAccumulator(
+        eta, tau, weight_threshold=weight_threshold, e_fo=e_fo, eta_window=eta_window,
+        power_tau_index=power_tau_index, n_kbins=n_kbins, x=x, y=y, midrap_eta=midrap_eta,
+        edge_eta=edge_eta, vr_min=vr_min)
+    acc.add(pred, true)
+    return acc.result()
 
 
 def save_field_diagnostics(arrays, summary, out_dir, *, title='', figures=True):

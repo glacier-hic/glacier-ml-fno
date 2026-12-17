@@ -78,6 +78,86 @@ def predictions_size_gib(event_shape, n_events):
     return 2 * 4 * float(np.prod(event_shape)) * n_events / 2 ** 30
 
 
+class PredictionsWriter:
+    """``predictions.h5`` written batch by batch (see :func:`save_predictions`).
+
+    ``event_shape`` is ``(C, nx, ny, neta, T)``; ``n_events`` how many events the file
+    holds, filled in order by ``write(pred_b, true_b)`` (extra events are ignored, so a
+    caller can feed every batch).  ``close()`` (or the ``with`` block) checks that all
+    were written.  Same layout and attributes as ``save_predictions``.
+    """
+
+    def __init__(self, path, event_shape, n_events, coords, *, event_index=None,
+                 channel_names=None, meta=None, train_config_yaml=None):
+        import h5py
+
+        event_shape = tuple(int(v) for v in event_shape)
+        if len(event_shape) != 5:
+            raise ValueError(f'event_shape must be (C, nx, ny, neta, T); got {event_shape}')
+        self.n = int(n_events)
+        if self.n < 1:
+            raise ValueError('no events to save')
+        self.event_shape = event_shape
+        event_index = (np.arange(self.n) if event_index is None
+                       else np.asarray(event_index)[:self.n])
+        if len(event_index) != self.n:
+            raise ValueError(f'{len(event_index)} event indices for {self.n} events')
+        channel_names = list(channel_names or DEFAULT_CHANNELS[:event_shape[0]])
+        if len(channel_names) != event_shape[0]:
+            raise ValueError(f'{len(channel_names)} channel names for {event_shape[0]} channels')
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        chunks = (1, 1) + event_shape[1:4] + (min(4, event_shape[4]),)
+        self._f = f = h5py.File(self.path, 'w')
+        self._ds = {name: f.create_dataset(name, shape=(self.n,) + event_shape,
+                                           dtype='float32', chunks=chunks, compression='lzf')
+                    for name in ('pred', 'true')}
+        for ax, key in zip(AXES, _COORD_KEYS):
+            f.create_dataset(ax, data=np.asarray(coords[key], dtype=np.float64))
+        f.create_dataset('event_index', data=event_index.astype(np.int64))
+        f.attrs['format_version'] = FORMAT_VERSION
+        f.attrs['channel_names'] = json.dumps(channel_names)
+        f.attrs['meta'] = json.dumps(meta or {}, default=str)
+        if train_config_yaml is not None:
+            f.attrs['train_config_yaml'] = train_config_yaml
+        self.pos = 0
+
+    @property
+    def full(self):
+        return self.pos >= self.n
+
+    def write(self, pred, true):
+        """Append the next events (b, C, nx, ny, neta, T); beyond ``n_events`` ignored."""
+        if tuple(pred.shape) != tuple(true.shape) or tuple(pred.shape[1:]) != self.event_shape:
+            raise ValueError(f'pred {tuple(pred.shape)} and true {tuple(true.shape)}: expected '
+                             f'(b,) + {self.event_shape}')
+        for i in range(pred.shape[0]):             # one event at a time: no full copy
+            if self.full:
+                break
+            self._ds['pred'][self.pos] = np.asarray(pred[i], dtype=np.float32)
+            self._ds['true'][self.pos] = np.asarray(true[i], dtype=np.float32)
+            self.pos += 1
+
+    def close(self):
+        if self._f is None:
+            return self.path
+        self._f.close()
+        self._f = None
+        if self.pos < self.n:
+            raise ValueError(f'{self.path}: {self.pos} of {self.n} events written')
+        return self.path
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, *exc):
+        if exc_type is None:
+            self.close()
+        elif self._f is not None:
+            self._f.close()
+            self._f = None
+
+
 def save_predictions(path, pred, true, coords, *, event_index=None, channel_names=None,
                      meta=None, train_config_yaml=None, n_events=None):
     """Write predicted and true fields to ``path`` (an ``.h5`` file).
@@ -96,38 +176,18 @@ def save_predictions(path, pred, true, coords, *, event_index=None, channel_name
     meta : dict, optional
         Anything JSON-serialisable describing the run (model_dir, checkpoint, ...).
     """
-    import h5py
-
     if tuple(pred.shape) != tuple(true.shape) or len(pred.shape) != 6:
         raise ValueError(f'pred and true must both be (N, C, nx, ny, neta, T); got '
                          f'{tuple(pred.shape)} and {tuple(true.shape)}')
     n = pred.shape[0] if n_events is None else min(int(n_events), pred.shape[0])
     if n < 1:
         raise ValueError('no events to save')
-    event_index = np.arange(pred.shape[0]) if event_index is None else np.asarray(event_index)
-    event_index = event_index[:n]
-    channel_names = list(channel_names or DEFAULT_CHANNELS[:pred.shape[1]])
-    if len(channel_names) != pred.shape[1]:
-        raise ValueError(f'{len(channel_names)} channel names for {pred.shape[1]} channels')
-
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    chunks = (1, 1) + tuple(pred.shape[2:5]) + (min(4, pred.shape[5]),)
-    with h5py.File(path, 'w') as f:
-        for name, arr in (('pred', pred), ('true', true)):
-            ds = f.create_dataset(name, shape=(n,) + tuple(pred.shape[1:]), dtype='float32',
-                                  chunks=chunks, compression='lzf')
-            for i in range(n):                      # one event at a time: no full copy
-                ds[i] = np.asarray(arr[i], dtype=np.float32)
-        for ax, key in zip(AXES, _COORD_KEYS):
-            f.create_dataset(ax, data=np.asarray(coords[key], dtype=np.float64))
-        f.create_dataset('event_index', data=event_index.astype(np.int64))
-        f.attrs['format_version'] = FORMAT_VERSION
-        f.attrs['channel_names'] = json.dumps(channel_names)
-        f.attrs['meta'] = json.dumps(meta or {}, default=str)
-        if train_config_yaml is not None:
-            f.attrs['train_config_yaml'] = train_config_yaml
-    return path
+    with PredictionsWriter(path, pred.shape[1:], n, coords, event_index=event_index,
+                           channel_names=channel_names, meta=meta,
+                           train_config_yaml=train_config_yaml) as w:
+        for i in range(n):
+            w.write(pred[i:i + 1], true[i:i + 1])
+    return w.path
 
 
 def _cell_row(e, event_index, flat, shape, coords, err, p, t):
@@ -141,58 +201,110 @@ def _cell_row(e, event_index, flat, shape, coords, err, p, t):
     return row
 
 
+class ErrorSummaryAccumulator:
+    """The error summary of :func:`compute_error_summary`, fed batch by batch.
+
+    ``add(pred_b, true_b)`` takes the next events ``(b, C, nx, ny, neta, T)``;
+    ``result()`` returns ``(arrays, info)``.  ``event_index`` gives the source row of
+    every event that will be added (default 0, 1, ...).  Memory: the maps and the k
+    worst cells per event and channel, not the fields.
+    """
+
+    def __init__(self, coords, *, channel_names=None, event_index=None, k=20):
+        self.co = {ax: np.asarray(coords[key]) for ax, key in zip(AXES, _COORD_KEYS)}
+        self.channel_names = channel_names
+        self.event_index = None if event_index is None else np.asarray(event_index)
+        self.k = int(k)
+        self.n = 0
+        self._init = False
+
+    def _setup(self, nc, shape):
+        self.nc, self.shape = nc, shape
+        self.max_et = np.zeros((nc,) + shape[2:])
+        self.sum_et = np.zeros((nc,) + shape[2:])
+        self.max_xy = np.zeros((nc,) + shape[:2])
+        self.sum_xy = np.zeros((nc,) + shape[:2])
+        self.ev_max, self.ev_rms, self.tr_max = [], [], []
+        self.cand = [[] for _ in range(nc)]
+        self._init = True
+
+    def add(self, pred, true):
+        nc = int(pred.shape[1])
+        shape = tuple(int(v) for v in pred.shape[2:])
+        if not self._init:
+            self._setup(nc, shape)
+        elif (nc, shape) != (self.nc, self.shape):
+            raise ValueError(f'event shape {(nc,) + shape}, earlier {(self.nc,) + self.shape}')
+        k = self.k
+        for j in range(pred.shape[0]):
+            e = self.n
+            p_all = np.asarray(pred[j], dtype=np.float32)
+            t_all = np.asarray(true[j], dtype=np.float32)
+            em, er, tm = np.zeros(nc), np.zeros(nc), np.zeros(nc)
+            for c in range(nc):
+                p, t = p_all[c], t_all[c]
+                d = np.abs(p - t)
+                self.max_et[c] = np.maximum(self.max_et[c], d.max(axis=(0, 1)))
+                self.sum_et[c] += d.mean(axis=(0, 1))
+                self.max_xy[c] = np.maximum(self.max_xy[c], d.max(axis=(2, 3)))
+                self.sum_xy[c] += d.mean(axis=(2, 3))
+                em[c] = d.max()
+                er[c] = np.sqrt(np.mean(d.astype(np.float64) ** 2))
+                tm[c] = np.abs(t).max()
+                flat = d.ravel()
+                kk = min(k, flat.size)
+                for i in np.argpartition(flat, -kk)[-kk:]:
+                    self.cand[c].append((float(flat[i]), e, int(i), float(p.ravel()[i]),
+                                         float(t.ravel()[i])))
+                # only the k largest per channel can survive: keep the list short
+                if len(self.cand[c]) > 4 * k:
+                    self.cand[c].sort(key=lambda r: -r[0])
+                    del self.cand[c][k:]
+            self.ev_max.append(em); self.ev_rms.append(er); self.tr_max.append(tm)
+            self.n += 1
+
+    def result(self):
+        """``(arrays, info)`` over all events added, what ``save_error_summary`` writes."""
+        if not self._init:
+            raise ValueError('no events added')
+        n, nc, k, co = self.n, self.nc, self.k, self.co
+        channel_names = list(self.channel_names or DEFAULT_CHANNELS[:nc])
+        event_index = np.arange(n) if self.event_index is None else self.event_index[:n]
+        if len(event_index) != n:
+            raise ValueError(f'{len(event_index)} event indices for {n} events')
+        worst = {}
+        for c, name in enumerate(channel_names):
+            cand = sorted(self.cand[c], key=lambda r: -r[0])
+            worst[name] = [_cell_row(e, event_index[e], i, self.shape, co, err, pv, tv)
+                           for err, e, i, pv, tv in cand[:k]]
+        arrays = {'x': co['x'], 'y': co['y'], 'eta': co['eta'], 'tau': co['tau'],
+                  'event_index': event_index.astype(np.int64),
+                  'max_eta_tau': self.max_et, 'mean_eta_tau': self.sum_et / max(n, 1),
+                  'max_xy': self.max_xy, 'mean_xy': self.sum_xy / max(n, 1),
+                  'event_max': np.array(self.ev_max).reshape(n, nc),
+                  'event_rms': np.array(self.ev_rms).reshape(n, nc),
+                  'true_max': np.array(self.tr_max).reshape(n, nc)}
+        info = {'format_version': FORMAT_VERSION, 'channel_names': channel_names,
+                'n_events': n, 'k': int(k), 'worst': worst}
+        return arrays, info
+
+
 def compute_error_summary(pred, true, coords, *, channel_names=None, event_index=None, k=20):
     """Reductions of |pred - true| over all events: maps, per-event numbers, worst cells.
 
     ``pred`` and ``true`` are ``(N, C, nx, ny, neta, T)``, numpy arrays or anything that
     returns one event by ``pred[e]`` (an ``h5py`` dataset); one event is read at a time.
     ``coords`` as ``compute_grid_coords`` returns them. Returns ``(arrays, info)``, what
-    ``save_error_summary`` writes.
+    ``save_error_summary`` writes.  ``ErrorSummaryAccumulator`` does the same batch by
+    batch.
     """
-    n, nc = int(pred.shape[0]), int(pred.shape[1])
-    shape = tuple(int(s) for s in pred.shape[2:])
-    co = {ax: np.asarray(coords[key]) for ax, key in zip(AXES, _COORD_KEYS)}
-    channel_names = list(channel_names or DEFAULT_CHANNELS[:nc])
-    event_index = np.arange(n) if event_index is None else np.asarray(event_index)
-    max_et = np.zeros((nc,) + shape[2:])
-    sum_et = np.zeros((nc,) + shape[2:])
-    max_xy = np.zeros((nc,) + shape[:2])
-    sum_xy = np.zeros((nc,) + shape[:2])
-    ev_max = np.zeros((n, nc))
-    ev_rms = np.zeros((n, nc))
-    tr_max = np.zeros((n, nc))
-    cand = [[] for _ in range(nc)]
-    for e in range(n):
-        p_all = np.asarray(pred[e], dtype=np.float32)
-        t_all = np.asarray(true[e], dtype=np.float32)
-        for c in range(nc):
-            p, t = p_all[c], t_all[c]
-            d = np.abs(p - t)
-            max_et[c] = np.maximum(max_et[c], d.max(axis=(0, 1)))
-            sum_et[c] += d.mean(axis=(0, 1))
-            max_xy[c] = np.maximum(max_xy[c], d.max(axis=(2, 3)))
-            sum_xy[c] += d.mean(axis=(2, 3))
-            ev_max[e, c] = d.max()
-            ev_rms[e, c] = np.sqrt(np.mean(d.astype(np.float64) ** 2))
-            tr_max[e, c] = np.abs(t).max()
-            flat = d.ravel()
-            kk = min(k, flat.size)
-            for i in np.argpartition(flat, -kk)[-kk:]:
-                cand[c].append((float(flat[i]), e, int(i), float(p.ravel()[i]),
-                                float(t.ravel()[i])))
-    worst = {}
-    for c, name in enumerate(channel_names):
-        cand[c].sort(key=lambda r: -r[0])
-        worst[name] = [_cell_row(e, event_index[e], i, shape, co, err, pv, tv)
-                       for err, e, i, pv, tv in cand[c][:k]]
-    arrays = {'x': co['x'], 'y': co['y'], 'eta': co['eta'], 'tau': co['tau'],
-              'event_index': event_index.astype(np.int64),
-              'max_eta_tau': max_et, 'mean_eta_tau': sum_et / max(n, 1),
-              'max_xy': max_xy, 'mean_xy': sum_xy / max(n, 1),
-              'event_max': ev_max, 'event_rms': ev_rms, 'true_max': tr_max}
-    info = {'format_version': FORMAT_VERSION, 'channel_names': channel_names,
-            'n_events': n, 'k': int(k), 'worst': worst}
-    return arrays, info
+    acc = ErrorSummaryAccumulator(coords, channel_names=channel_names,
+                                  event_index=event_index, k=k)
+    for e in range(int(pred.shape[0])):
+        acc.add(np.asarray(pred[e])[None], np.asarray(true[e])[None])
+    if acc.n == 0:
+        raise ValueError('no events')
+    return acc.result()
 
 
 def save_error_summary(odir, arrays, info):

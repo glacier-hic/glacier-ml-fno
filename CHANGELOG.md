@@ -8,6 +8,33 @@ FNO4d (`0.1` to `0.7.6`, `v0.6.1`) and `fno4d-final`, its last state, stay for i
 The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Rev. C 113,
 014904 (2026), arXiv:2507.23598.
 
+## Unreleased
+
+### Changed
+
+- **`evaluate.py` scores event by event.** The events are read lazily and scored batch by batch
+  (`eval_batch_size`), and each batch is dropped once reduced. Peak memory is now one batch, about
+  5 GB per event on the 64 × 64 × 32 × 112 grid, whatever the number of events. Before, every
+  event's fields were held in float32 and float64 at once, with their FFTs, and 40 test events ran
+  out of memory on the GB10 (121 GB) with either metric backend. The numbers are unchanged: those
+  of `ModelEval` with the `numpy` backend. `metric_backend` is now ignored.
+- New batch-by-batch counterparts, each giving its whole-array function's numbers:
+  - `glacierfno.eval.iter_inference`, for `run_inference`, which now uses it;
+  - `glacierfno.model_eval.StreamingModelEval`, for `ModelEval`;
+  - `glacierfno.eval_store.ErrorSummaryAccumulator` and `PredictionsWriter`, for
+    `compute_error_summary` and `save_predictions`, which now wrap them;
+  - `glacierfno.field_diagnostics.FieldDiagnosticsAccumulator`, for `field_diagnostics`, which now
+    wraps it.
+
+  Tests in `tests/test_streaming_eval.py`.
+
+### New
+
+- `experiments/larger_check/`: 4 arms × 2 seeds on the AuAu_0_10_v1 production (160 training,
+  40 validation and 40 independent test events), with `run_all.sh` (upload to the OSDF) and
+  `lambda_run.sh` (training image on a cloud GPU, two jobs per GPU, OSDF login and upload
+  check, Lambda's guest agent).
+
 ## 0.2.0 (2026-12-16), tag `glacier-v0.2.0`
 
 Fixes for the open residuals of the 3+1D FNO (the vz bias odd in η<sub>s</sub>, the early-τ excess)
