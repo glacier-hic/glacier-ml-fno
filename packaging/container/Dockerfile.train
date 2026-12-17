@@ -45,6 +45,8 @@ ARG TORCH_CUDA=cu126
 # The glacier-ml-fno repository and the ref to build (the CI resolves it to a commit)
 ARG FNO_REPO=https://github.com/glacier-hic/glacier-ml-fno.git
 ARG FNO_REF=main
+# the base's name, for BUILD_INFO.txt and the label (an ARG before FROM is not seen after it)
+ARG GLACIER_IMAGE
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -115,8 +117,6 @@ pelicanfs, gcsfs; print('imports ok', torch.__version__, glacierfno.__version__)
   && rm -rf /opt/glacier-ml-fno/.git \
   && mkdir -p /work && chmod 1777 /work
 
-# Declared here: an ARG before a RUN is part of that step's cache key; these only label.
-ARG GLACIER_IMAGE
 LABEL org.opencontainers.image.title="glacier-ml-fno" \
       org.opencontainers.image.description="glacier-ml-fno: train the 3+1D FNO models and run them in GLACIER (glacier-prod + PyTorch, glacierfno, the neuraloperator fork)" \
       org.opencontainers.image.source="https://github.com/glacier-hic/glacier-ml-fno" \
