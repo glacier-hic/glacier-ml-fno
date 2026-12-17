@@ -252,3 +252,60 @@ def load_torch_model(model, ckpt_path, device, *, eval_mode: bool = True):
     if eval_mode:
         model.eval()
     return model
+
+
+# ---------------------------------------------------------------------------
+# causality: |v| < 1
+# ---------------------------------------------------------------------------
+def limit_speed(fields, v_max: float = 0.999):
+    """Scale the velocity of every cell with |v| > ``v_max`` down to ``v_max``, keeping its
+    direction, in place.  ``fields`` is ``(..., 4, nx, ny, neta, T)`` with channels
+    (e, vx, vy, vz), physical units; e is untouched.  Returns ``fields``.
+
+    The network output is not bounded: near the eta edges the true vz is close to
+    tanh(eta_max) ~ 0.9999, and in vacuum the velocities are unconstrained, so predicted
+    |v| > 1 is common there.  Anything that builds u^mu = gamma (1, v) (Cooper-Frye, the
+    hadronization in X-SCAPE) needs |v| < 1.
+    """
+    v = fields[..., 1:4, :, :, :, :]
+    speed = np.sqrt((v.astype(np.float64) ** 2).sum(axis=-5, keepdims=True))
+    over = speed > v_max
+    if over.any():
+        scale = np.where(over, v_max / np.where(over, speed, 1.0), 1.0)
+        v *= scale.astype(v.dtype)
+    return fields
+
+
+class SpeedCheck:
+    """Counts of predicted |v| > 1, fed batch by batch: overall, in matter (true e above
+    ``e_active``) and in vacuum (true e below ``e_vacuum``), and the largest |v| in
+    matter.  ``result()`` is the ``causality`` block of ``metrics_eval.json``."""
+
+    def __init__(self, e_active: float = 0.3, e_vacuum: float = 0.05):
+        self.e_active, self.e_vacuum = float(e_active), float(e_vacuum)
+        self.n = {'all': 0, 'active': 0, 'vacuum': 0}
+        self.over = {'all': 0, 'active': 0, 'vacuum': 0}
+        self.v_max_active = 0.0
+
+    def add(self, pred, true):
+        v = np.sqrt((pred[:, 1:4].astype(np.float64) ** 2).sum(axis=1))   # (b, nx, ny, neta, T)
+        e = true[:, 0]
+        over = v > 1.0
+        for k, sel in (('all', None), ('active', e > self.e_active), ('vacuum', e < self.e_vacuum)):
+            if sel is None:
+                self.n[k] += over.size
+                self.over[k] += int(over.sum())
+            else:
+                self.n[k] += int(sel.sum())
+                self.over[k] += int((over & sel).sum())
+        act = e > self.e_active
+        if act.any():
+            self.v_max_active = max(self.v_max_active, float(v[act].max()))
+
+    def result(self):
+        frac = {k: (self.over[k] / self.n[k] if self.n[k] else float('nan')) for k in self.n}
+        return {'superluminal_frac_all': frac['all'],
+                'superluminal_frac_active': frac['active'],
+                'superluminal_frac_vacuum': frac['vacuum'],
+                'v_max_active': self.v_max_active,
+                'e_active': self.e_active, 'e_vacuum': self.e_vacuum}

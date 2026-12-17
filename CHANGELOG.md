@@ -38,6 +38,12 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
 
 ### New
 
+- **Causality check in `evaluate.py`:** `metrics_eval.json` reports the fraction of predicted
+  |v| > 1 in matter (true e above `active_threshold`), in vacuum and overall, and the largest
+  |v| in matter (`causality`). A baseline `fno` predicts |v| > 1 in 10% of the matter cells of
+  the Au+Au test set. `velocity_limit: v_max` (off by default) scales such velocities down to
+  v_max, keeping their direction, before scoring and storing. `glacierfno.eval.limit_speed`
+  does the same for any prediction, as needed before building u^μ.
 - `experiments/larger_check/`: 4 arms × 2 seeds on the AuAu_0_10_v1 production (160 training,
   40 validation and 40 independent test events), with `run_all.sh` (upload to the OSDF) and
   `lambda_run.sh` (training image on a cloud GPU, two jobs per GPU, OSDF login and upload

@@ -52,6 +52,10 @@
 #   error_summary    : true → odir/error_summary.{npz,json}: |pred - true| maps over
 #                      (eta, tau) and (x, y), per-event errors and the worst cells, over
 #                      ALL scored events (a few MB); the viewers use it
+#   velocity_limit   : null (default) | v_max: predicted |v| > v_max scaled down to v_max
+#                      (direction kept) before scoring and storing.  The fraction of
+#                      predicted |v| > 1 (in matter, in vacuum, all) is always reported
+#                      (metrics_eval.json "causality")
 #   eval_overlap     : exclude | report | error | off (default exclude): events that
 #                      are the same collision as a training event of this run (by
 #                      model_dir/data_manifest.json, written by train.py) are left out
@@ -103,7 +107,8 @@ from glacierfno.norm_utils import Normalizer
 from glacierfno.downsample import parse_downsample_cfg, effective_grid_params, DownsampledArrayView
 from glacierfno.data import build_source, train_split
 from glacierfno.data.fingerprint import check_eval_overlap
-from glacierfno.eval import iter_inference, compute_grid_coords, load_torch_model
+from glacierfno.eval import (iter_inference, compute_grid_coords, load_torch_model,
+                             limit_speed, SpeedCheck)
 from glacierfno.training_utils import verify_embedding_grid, load_embedding_grid
 from glacierfno.data import validate_windowing
 from glacierfno.rollout import growing_prefix_rollout, teacher_forced, rollout_gap
@@ -182,6 +187,14 @@ do_diag          = bool(diag_cfg.get('enabled', False)) if isinstance(diag_cfg, 
 if not isinstance(diag_cfg, dict):
     diag_cfg = {}
 eval_overlap     = eval_cfg.get('eval_overlap', 'exclude')
+# |v| <= velocity_limit: rescale predicted superluminal velocities (direction kept) before
+# scoring and storing; null = off (the raw network output is scored).  The counts of
+# |v| > 1 are reported either way (metrics_eval.json, "causality").
+velocity_limit   = eval_cfg.get('velocity_limit')
+if velocity_limit is not None:
+    velocity_limit = float(velocity_limit)
+    if not 0 < velocity_limit <= 1:
+        raise ValueError(f'velocity_limit must be in (0, 1]; got {velocity_limit}')
 # rollout scoring (PLAN_iterative_rollout.md §8 D / §9) — off by default because
 # it costs ~T^2/2 per-slice passes on top of the one-pass evaluation.
 rollout_cfg      = eval_cfg.get('rollout', {}) or {}
@@ -400,6 +413,9 @@ if _n_save:
               'split': 'val' if (use_train_split and not using_eval_files) else 'all'},
         train_config_yaml=yaml.safe_dump(train_cfg, sort_keys=False))
 first_event = None                                       # event 0 for contours.png
+speed_check = SpeedCheck(e_active=active_threshold or 0.3)
+if velocity_limit is not None:
+    print(f'velocity_limit:  predicted |v| > {velocity_limit} scaled down to it (direction kept)')
 
 print(f'Running batched inference (windowing: {eval_windowing_mode}), '
       f'{n_scored} events in batches of {eval_batch_size}, scoring each batch ...')
@@ -411,6 +427,9 @@ for _pos, _pred_b, _true_b in iter_inference(
         windowing={'mode': eval_windowing_mode}, indices=event_rows,
         xyslice=xyslice, etaslice=etaslice, tauslice=tauslice):
     _t0 = perf_counter()
+    speed_check.add(_pred_b, _true_b)                    # the raw output, before any limit
+    if velocity_limit is not None:
+        limit_speed(_pred_b, velocity_limit)
     if writer is not None and not writer.full:
         writer.write(_pred_b, _true_b)
     if err_acc is not None:
@@ -526,6 +545,12 @@ for name, arr in per_field.items():
 metrics_path = odir / 'metrics_eval.json'
 _out = dict(summary)
 _out['data_overlap'] = overlap_info
+_out['causality'] = dict(speed_check.result(), velocity_limit=velocity_limit)
+_c = _out['causality']
+print(f"\n|v| > 1 predicted (before any limit): {_c['superluminal_frac_active']:.2%} of the cells "
+      f"with true e > {_c['e_active']:g}, {_c['superluminal_frac_vacuum']:.2%} with e < "
+      f"{_c['e_vacuum']:g}, {_c['superluminal_frac_all']:.2%} of all; largest |v| in matter "
+      f"{_c['v_max_active']:.4f}")
 _out['per_field'] = {m: {n: float(v) for n, v in zip(evaluator.channel_names, arr)}
                      for m, arr in per_field.items()}
 if rollout_summary is not None:

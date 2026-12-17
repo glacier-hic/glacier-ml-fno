@@ -47,6 +47,16 @@ python evaluate.py --config config_eval.yaml
    the field diagnostics and `predictions.h5` are reduced batch by batch, and the batch is
    dropped. Then it prints the summary and a per-field table and writes the outputs.
 
+!!! warning "Predicted speeds above light speed"
+    The network output is not bounded. Near the η edges the true vz is close to
+    tanh(4.84) ≈ 0.9999, and in vacuum the velocities are unconstrained, so predicted |v| > 1
+    is common: 10% of the cells with true e > 0.3 for a baseline `fno` (raw vz) on the
+    Au+Au test set, up to |v| = 1.10. `metrics_eval.json` reports it under `causality`
+    (`superluminal_frac_active`, `_vacuum`, `_all`, `v_max_active`), counted on the raw
+    output. `velocity_limit: 0.999` rescales those cells before scoring and storing.
+    Anything that builds u^μ from the prediction (Cooper–Frye, hadronization) needs the limit:
+    `glacierfno.eval.limit_speed(fields, 0.999)`.
+
 !!! note "Memory does not grow with the number of events"
     Peak memory is one batch, about 5 GB per event on the 64 × 64 × 32 × 112 grid, plus
     the model. With `metric_backend: numpy` the numbers are those of `ModelEval` with the
@@ -73,6 +83,7 @@ python evaluate.py --config config_eval.yaml
 | `active_threshold` | `0.3` | GeV/fm³ mask for the relative metrics; `0` turns it off |
 | `eval_batch_size` | `8` | events per batch, for the forward pass and the scoring; memory grows with it, not with the number of events |
 | `metric_backend` | `numpy` | `numpy` (float64 on the CPU, the reference) or `torch` (float32 on the GPU, several times faster, about 1e-5 from `numpy`); per batch either way |
+| `velocity_limit` | `null` | v_max: predicted \|v\| > v_max is scaled down to v_max (direction kept) before scoring and storing; `null` scores the raw output. The fraction of predicted \|v\| > 1 is reported either way |
 | `odir` | `./out_eval` | output directory |
 | `save_figures` | `true` | write `dashboard.png`, `nrmse_heatmap.png`, `contours.png` and `error_map.png` |
 | `save_predictions` | `false` | `true` (the first 10 scored events), N (the first N) or `all`: write prediction and truth to `predictions.h5` for the plots and the viewers ([Looking at predictions](viewer.md)) |

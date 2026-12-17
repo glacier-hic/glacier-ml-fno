@@ -35,6 +35,9 @@ eval_batch_size: 8              # events per batch, for the forward pass and the
                                 #   not with the number of events (~5 GB per event at 64x64x32x112)
 metric_backend: numpy           # numpy (float64, CPU: the reference) | torch (float32 on the GPU,
                                 #   several times faster, ~1e-5 from numpy); per batch either way
+# velocity_limit: 0.999          # scale predicted |v| above this down to it (direction kept)
+#                               #   before scoring/storing; default null = the raw output.
+#                               #   The fraction of predicted |v| > 1 is always reported.
 
 # --- output ----------------------------------------------------------------
 odir: ./out_eval                # metrics_eval.json + dashboard.png + nrmse_heatmap.png
