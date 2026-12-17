@@ -22,7 +22,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
     
     
       
@@ -30,10 +30,10 @@
       
     
     
-      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -3559,13 +3559,31 @@ stops.</p>
 <td><code>eval_batch_size</code></td>
 <td><code>8</code></td>
 <td><code>8</code></td>
-<td>inference batch size</td>
+<td>events per batch, for the forward pass and the scoring (memory grows with it)</td>
 </tr>
 <tr>
 <td><code>metric_backend</code></td>
 <td><code>numpy</code></td>
 <td><code>numpy</code></td>
-<td><code>numpy</code> or <code>torch</code> (FFT metrics on the GPU)</td>
+<td><code>numpy</code> (float64, CPU) or <code>torch</code> (float32 on the GPU, faster); per batch either way</td>
+</tr>
+<tr>
+<td><code>vacuum_fill</code></td>
+<td><em>commented</em> (<code>null</code>)</td>
+<td><code>null</code></td>
+<td>where the predicted e is below it: Bjorken velocities, before scoring</td>
+</tr>
+<tr>
+<td><code>error_summary_v_cut</code></td>
+<td><em>commented</em> (<code>auto</code>)</td>
+<td><code>auto</code></td>
+<td>velocity errors below this true e count as 0 in the error summary</td>
+</tr>
+<tr>
+<td><code>velocity_limit</code></td>
+<td><em>commented</em> (<code>null</code>)</td>
+<td><code>null</code></td>
+<td>scale predicted |v| above this down to it before scoring; the fraction of |v| &gt; 1 is reported either way</td>
 </tr>
 <tr>
 <td><code>odir</code></td>
@@ -4024,10 +4042,10 @@ the batches stay on the host.</p>
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
         <script src="../../assets/mathjax.js"></script>
       

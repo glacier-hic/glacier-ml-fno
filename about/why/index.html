@@ -22,7 +22,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
     
     
       
@@ -30,10 +30,10 @@
       
     
     
-      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -2511,10 +2511,10 @@ instead and is run as a rollout from the initial condition
 (<a href="../../models/trajectory/">Trajectory or autoregressive</a>).</p>
 <p><strong>Many events at the cost of the initial states.</strong> Once trained, the cost of a medium no longer
 grows with the hydro's: event-by-event samples for jet-medium studies, for model comparisons or
-for scans of the initial state can be made with the model in place of MUSIC. GLACIER's
-<a href="https://glacier-hic.github.io/glacier/python/fno/"><code>PyFNOHydro</code></a> runs a PyTorch model as the
-hydro module of a full X-SCAPE event, so Matter, LBT and iSS run on the predicted medium as they
-would on MUSIC, and jet quenching and hadron observables can be compared side by side with MUSIC.</p>
+for scans of the initial state can be made with the model in place of MUSIC. glacier-contrib's
+<a href="https://glacier-hic.github.io/glacier/contribs/fno3d/">PyFnoHydro3d</a> runs a trained model as the
+hydro module of a full GLACIER job, so iSS, MATTER and LBT run on the predicted medium
+as they would on MUSIC, and hadron and jet observables can be compared side by side with MUSIC.</p>
 <p><strong>The jet's wake.</strong> GLACIER's jet productions evolve every event twice on the same initial
 condition: without the jet (<code>arr_bg</code>) and with the energy and momentum it deposits (<code>arr</code>).
 <code>arr - arr_bg</code> is the jet's effect on the medium alone, the target of a deposition model. Both legs
@@ -2585,8 +2585,12 @@ each extension in this repository answers one of them:</p>
 <td>inference checked against PyTorch; training to be validated (<a href="../../mlx/">MLX and C++</a>)</td>
 </tr>
 <tr>
+<td>The best trained model so far</td>
+<td>the plain <code>fno</code> with the vacuum velocity mask, test nRMSE 0.081 on Au+Au 0–10 %; hadrons within 1–3 % of MUSIC (<a href="../../models/choosing/#auau-the-larger-check">Choosing a model</a>)</td>
+</tr>
+<tr>
 <td>A 3+1D model inside X-SCAPE</td>
-<td>not yet: <code>PyFNOHydro</code> stores a 2+1D, boost-invariant evolution; a 3+1D model needs its own module (<a href="https://glacier-hic.github.io/glacier/python/fno/">GLACIER: Live PyTorch FNO hydro</a>)</td>
+<td>works, in glacier-contrib's PyFnoHydro3d: as the hydro of a GLACIER job (3D MC-Glauber, the string stage, the FNO, SurfaceFinder, iSS), about 1.6 s per event for the prediction; jets (MATTER + LBT) run in its medium, not yet compared with MUSIC's (<a href="https://glacier-hic.github.io/glacier/contribs/fno3d/">GLACIER: 3+1D FNO hydro</a>)</td>
 </tr>
 <tr>
 <td>Jet energy deposition as a source in the surrogate</td>
@@ -2729,10 +2733,10 @@ each extension in this repository answers one of them:</p>
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
         <script src="../../assets/mathjax.js"></script>
       

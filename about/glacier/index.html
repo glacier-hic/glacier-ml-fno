@@ -22,7 +22,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
     
     
       
@@ -30,10 +30,10 @@
       
     
     
-      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -2530,8 +2530,8 @@ GLACIER's Python package the training code is pinned to.</p>
 </tr>
 <tr>
 <td><a href="https://github.com/glacier-hic/glacier-contrib">glacier-contrib</a></td>
-<td><code>pyfnohydro</code>, FnoHydro</td>
-<td>runs trained models inside X-SCAPE: <code>PyFNOHydro</code> from Python, <code>FnoHydro</code> in C++ through LibTorch</td>
+<td><code>pyfnohydro3d</code>, <code>pyfnohydro</code>, FnoHydro</td>
+<td>runs trained models inside X-SCAPE: the 3+1D models of this repository with <code>PyFnoHydro3d</code> (it imports <code>glacierfno.inference</code>); the 2+1D models with <code>PyFNOHydro</code> from Python and <code>FnoHydro</code> in C++ through LibTorch</td>
 </tr>
 </tbody>
 </table>
@@ -2550,17 +2550,18 @@ GLACIER's Python package the training code is pinned to.</p>
   T --&gt; C[("checkpoint&lt;br/&gt;+ normalizer.npz")]
   C --&gt;|"output_prefix:&lt;br/&gt;upload"| O
   subgraph X["glacier-contrib, in X-SCAPE"]
-    F["PyFNOHydro (Python)&lt;br/&gt;FnoHydro (C++, LibTorch)"]
+    F["PyFnoHydro3d&lt;br/&gt;(FnoPredictor)"]
   end
   C --&gt; F
-  F --&gt; J["Matter, LBT, iSS&lt;br/&gt;on the predicted medium"]</code></pre>
+  F --&gt; J["SurfaceFinder, iSS&lt;br/&gt;(bulk hadrons)"]
+  F -- "medium" --&gt; E["MATTER + LBT&lt;br/&gt;(jets)"]</code></pre>
 <ol>
 <li><strong>GLACIER's productions write the evolutions.</strong> <code>prod_hydro</code> writes one MUSIC evolution per
    event (<code>H5BulkWriter</code>); <code>prod_jet</code> writes background/jet pairs (<code>PairH5Writer</code>): <code>arr</code> with the
    jet's deposited energy, <code>arr_bg</code> without it, on the same initial condition. Both resample
    MUSIC's evolution onto a fixed output grid; the format is described on GLACIER's
-   <a href="https://glacier-hic.github.io/glacier/python/fno/">Live PyTorch FNO hydro</a> page, section
-   <em>Training data from the productions</em>.</li>
+   <a href="https://glacier-hic.github.io/glacier/contribs/fno/#training-data-from-the-productions">2+1D FNO hydro</a>
+   page, section <em>Training data from the productions</em>.</li>
 <li><strong>The files go to the OSDF or stay on disk.</strong> GLACIER shares productions in the public
    namespace <code>osdf:///fno4hic</code>, which reads without a login
    (<a href="https://glacier-hic.github.io/glacier/run/osdf/">Data on the OSDF</a>). The test production
@@ -2571,13 +2572,31 @@ GLACIER's Python package the training code is pinned to.</p>
 <li><strong>The run's outputs</strong> (the checkpoints, <code>normalizer.npz</code>, the logs) stay in <code>model_dir</code> and
    <code>odir</code>, or are uploaded with <code>output_prefix</code> to the OSDF (through GLACIER's <code>js_osdf.py</code>) or to
    Google Cloud Storage (<a href="../../data/remote/">Remote data</a>).</li>
-<li><strong>glacier-contrib runs a model in X-SCAPE.</strong> <code>PyFNOHydro</code> takes a JIT-traced TorchScript file,
-   a model class plus a checkpoint, or a live <code>torch.nn.Module</code>; the C++ <code>FnoHydro</code> takes a traced
-   file. The grid (<code>nx</code>, <code>ny</code>, <code>ntau</code>, <code>x_min</code>, <code>y_min</code>, <code>dtau</code>, the number of features) must be
-   the one the model was trained on; nothing checks this. <code>PyFNOHydro</code> stores a 2+1D,
-   boost-invariant evolution today; a 3+1D model needs a module of its own. How to use them:
-   GLACIER's <a href="https://glacier-hic.github.io/glacier/python/fno/">Live PyTorch FNO hydro</a> and
-   <a href="https://glacier-hic.github.io/glacier/about/python-ml/">Python and machine learning</a>.</li>
+<li>
+<p><strong>glacier-contrib runs a model in X-SCAPE.</strong> PyFnoHydro3d loads a run's best or last
+   checkpoint through <a href="../../api/eval/"><code>FnoPredictor</code></a> (the normalization and the vz target
+   undone, the training's crops and grid from <code>training_view</code>) and checks that the grid matches
+   the training's. It runs a model three ways:</p>
+<ul>
+<li><strong>as the hydro of a GLACIER job</strong> (<code>&lt;Hydro&gt;&lt;CustomModuleFnoHydro3d&gt;</code>, <code>run_fno_live.py</code>):
+  3D MC-Glauber strings, deposited by the module's own MUSIC to τ = 0.5 fm/c, then the FNO;
+  its evolution is the medium for iSS and for MATTER and LBT (jets, with the jet user XML;
+  the medium does not respond to the jet). With the training
+  production's seeds it draws the same events, and the FNO's input equals the training
+  file's first frame bit for bit;</li>
+<li><strong>live from stored events</strong> (<code>LiveFnoEvolution</code>): each event's first frame read from a
+  MUSIC file and predicted on the GPU;</li>
+<li><strong>from prediction files</strong> of <a href="../../train/evaluation/#prediction-files"><code>predict.py</code></a>.</li>
+</ul>
+<p>All three go through the same SurfaceFinder and iSS, which is how the models are validated
+against MUSIC (<a href="../../train/evaluation/#hadronic-validation">Hadronic validation</a>). How to
+run it, with timing and GPU memory: GLACIER's
+<a href="https://glacier-hic.github.io/glacier/contribs/fno3d/">3+1D FNO hydro</a>. The 2+1D models of
+the FNO4d paper run in <code>PyFNOHydro</code> and the C++ <code>FnoHydro</code>
+(<a href="https://glacier-hic.github.io/glacier/contribs/fno/">2+1D FNO hydro</a>). The overview on
+GLACIER's side: <a href="https://glacier-hic.github.io/glacier/contribs/">Contribs</a> and
+<a href="https://glacier-hic.github.io/glacier/about/python-ml/">Python and machine learning</a>.</p>
+</li>
 </ol>
 <h2 id="the-format-contract-pyglacierevolution_layout">The format contract: <code>pyglacier.evolution_layout</code><a class="headerlink" href="#the-format-contract-pyglacierevolution_layout" title="Permanent link">¶</a></h2>
 <p>What a file looks like is defined once, next to the writers, in GLACIER's
@@ -2645,8 +2664,8 @@ GLACIER now. The full story: <a href="../../reference/history/">From FNO4d to gl
 <ul>
 <li><a href="../../start/">Get started</a>: install, and train on the test production.</li>
 <li><a href="../../data/reader/">The reader</a>: how <code>EvolutionArray</code> reads the files.</li>
-<li>GLACIER's <a href="https://glacier-hic.github.io/glacier/python/fno/">Live PyTorch FNO hydro</a>: running
-  a model in X-SCAPE.</li>
+<li>GLACIER's <a href="https://glacier-hic.github.io/glacier/contribs/fno3d/">3+1D FNO hydro</a>: running
+  a model in a GLACIER job.</li>
 </ul>
 
 
@@ -2773,10 +2792,10 @@ GLACIER now. The full story: <a href="../../reference/history/">From FNO4d to gl
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
         <script src="../../assets/mathjax.js"></script>
       

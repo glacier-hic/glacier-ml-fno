@@ -22,7 +22,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
     
     
       
@@ -30,10 +30,10 @@
       
     
     
-      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -1554,6 +1554,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#velocities-of-a-model-trained-with-a-vacuum-mask" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Velocities of a model trained with a vacuum mask
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-jupyter-notebook" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2434,6 +2445,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#velocities-of-a-model-trained-with-a-vacuum-mask" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Velocities of a model trained with a vacuum mask
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-jupyter-notebook" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2628,6 +2650,33 @@ largest error, which also says whether an event's fields are stored. To look at 
 not, evaluate again with <code>save_predictions: all</code>, or with <code>eval_input_files</code> and <code>nevents</code>
 narrowed to it. An evaluation directory without <code>predictions.h5</code> opens from its summary alone:
 then the error maps, tables and diagnostics show, and slices and contours do not.</p>
+<h2 id="velocities-of-a-model-trained-with-a-vacuum-mask">Velocities of a model trained with a vacuum mask<a class="headerlink" href="#velocities-of-a-model-trained-with-a-vacuum-mask" title="Permanent link">¶</a></h2>
+<p>A model trained with <code>vacuum_velocity_mask: {e_min: 0.05}</code> never saw the velocities of cells
+with a true e below e_min. Its velocities there, in the vacuum around the fireball and in the
+grid corners, are unconstrained, and often superluminal. In the larger check, MV_s2's vx error
+was 0.005 above e = 0.05, but 0.11 below it. Such a run therefore opens with a <strong>velocity cut</strong>
+at its e_min, taken from the training config stored in <code>predictions.h5</code>:</p>
+<ul>
+<li><strong>Slices and contours</strong> show velocities only where the true e is at or above the cut. Below
+  it the cells are blank, for the truth too, so like is compared with like.</li>
+<li><strong>The η profiles</strong> average velocities only over those cells.</li>
+<li><strong>The error maps, worst cells and event table</strong> count velocity errors below the cut as 0.
+  The error summary of <code>evaluate.py</code> does the same (<code>error_summary_v_cut</code>, by default the
+  training's e_min). An older summary made without the cut is not used for velocities; the
+  stored fields are, and the title gives the number of events.</li>
+<li><strong>Every figure with a cut velocity says so:</strong> "velocities only where true e ≥ 0.05 GeV/fm³".</li>
+<li><strong>ε is never cut.</strong></li>
+</ul>
+<p>The cut is far outside the matter. With the production's equation of state (MUSIC EOS 91,
+hotQCD and the SMASH hadron list), e = 0.05 GeV/fm³ is T ≈ 120 MeV. Freeze-out at T = 150 MeV
+is e = 0.243 GeV/fm³, about 5× higher, and the metrics' <code>active_threshold</code> of 0.3 GeV/fm³ is
+about 154 MeV.</p>
+<p>When runs are compared, the largest cut among them applies to all, so a baseline is shown on
+the same cells as the masked model. <code>EvalPredictions.open(path, v_cut=None)</code> opens without a
+cut. <code>v_cut=0.1</code> sets one, and so does <code>ep.v_cut = 0.1</code> after opening.</p>
+<p>For output that is defined everywhere, for example before building u^μ, <code>evaluate.py</code>'s
+<code>vacuum_fill: 0.05</code> sets the velocities to Bjorken flow (vx = vy = 0, vz = tanh η_s) where the
+<em>predicted</em> e is below 0.05. <code>glacierfno.eval.fill_vacuum</code> does the same for any prediction.</p>
 <h2 id="the-jupyter-notebook">The Jupyter notebook<a class="headerlink" href="#the-jupyter-notebook" title="Permanent link">¶</a></h2>
 <div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nb">cd</span><span class="w"> </span>glacier-ml-fno<span class="w">                  </span><span class="c1"># the repository, or notebooks/</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>jupyter<span class="w"> </span>lab<span class="w">                        </span><span class="c1"># open notebooks/eval_viewer.ipynb</span>
@@ -2861,10 +2910,10 @@ plotting module <code>contour_v_plot</code> is still in the package, unused; it 
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
         <script src="../../assets/mathjax.js"></script>
       

@@ -888,7 +888,7 @@ The evolutions are also large. One event of GLACIER's Au+Au 0–10 % hydro test 
 
 **One forward pass per event.** A model trained in the default `trajectory` mode learns f(u0, τk): from the initial condition u0 to the state at every later τk, in one call. It needs nothing but the initial condition, which is what a simulation has. A model trained on one-step windows learns uk → uk+1 instead and is run as a rollout from the initial condition ([Trajectory or autoregressive](https://glacier-hic.github.io/glacier-ml-fno/models/trajectory/index.md)).
 
-**Many events at the cost of the initial states.** Once trained, the cost of a medium no longer grows with the hydro's: event-by-event samples for jet-medium studies, for model comparisons or for scans of the initial state can be made with the model in place of MUSIC. GLACIER's [`PyFNOHydro`](https://glacier-hic.github.io/glacier/python/fno/) runs a PyTorch model as the hydro module of a full X-SCAPE event, so Matter, LBT and iSS run on the predicted medium as they would on MUSIC, and jet quenching and hadron observables can be compared side by side with MUSIC.
+**Many events at the cost of the initial states.** Once trained, the cost of a medium no longer grows with the hydro's: event-by-event samples for jet-medium studies, for model comparisons or for scans of the initial state can be made with the model in place of MUSIC. glacier-contrib's [PyFnoHydro3d](https://glacier-hic.github.io/glacier/contribs/fno3d/) runs a trained model as the hydro module of a full GLACIER job, so iSS, MATTER and LBT run on the predicted medium as they would on MUSIC, and hadron and jet observables can be compared side by side with MUSIC.
 
 **The jet's wake.** GLACIER's jet productions evolve every event twice on the same initial condition: without the jet (`arr_bg`) and with the energy and momentum it deposits (`arr`). `arr - arr_bg` is the jet's effect on the medium alone, the target of a deposition model. Both legs are training data here ([The reader](https://glacier-hic.github.io/glacier-ml-fno/data/reader/index.md) picks them with `h5_key`). How a jet source enters the surrogate is designed (operator splitting: an exact injection of the window-integrated source plus a learned local correction, in [`docs/notes/PLAN_jet_source.md`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/docs/notes/PLAN_jet_source.md)) but not implemented. What exists is the rollout's seam for it: `rollout_from_ic` can start from any state at any τ and calls a `perturb` function on every predicted slice, in physical units, before it is fed back.
 
@@ -908,14 +908,15 @@ Which one to use for what is on [Choosing a model](https://glacier-hic.github.io
 
 ## What works today, and what does not
 
-|                                                                             | Status                                                                                                                                                                                      |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Training and evaluation in PyTorch on GLACIER's files, local or on the OSDF | works; the default config trains one epoch on the GB10's GPU in about 35 s (50 s for the whole run) ([Quick start](https://glacier-hic.github.io/glacier-ml-fno/start/quickstart/index.md)) |
-| The four model types, the two training regimes, the rollout                 | implemented, with tests ([Models](https://glacier-hic.github.io/glacier-ml-fno/models/index.md))                                                                                            |
-| MLX on Apple Silicon                                                        | inference checked against PyTorch; training to be validated ([MLX and C++](https://glacier-hic.github.io/glacier-ml-fno/mlx/index.md))                                                      |
-| A 3+1D model inside X-SCAPE                                                 | not yet: `PyFNOHydro` stores a 2+1D, boost-invariant evolution; a 3+1D model needs its own module ([GLACIER: Live PyTorch FNO hydro](https://glacier-hic.github.io/glacier/python/fno/))    |
-| Jet energy deposition as a source in the surrogate                          | designed, not implemented                                                                                                                                                                   |
-| A publication of the 3+1D work                                              | none yet                                                                                                                                                                                    |
+|                                                                             | Status                                                                                                                                                                                                                                                                                                                                    |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Training and evaluation in PyTorch on GLACIER's files, local or on the OSDF | works; the default config trains one epoch on the GB10's GPU in about 35 s (50 s for the whole run) ([Quick start](https://glacier-hic.github.io/glacier-ml-fno/start/quickstart/index.md))                                                                                                                                               |
+| The four model types, the two training regimes, the rollout                 | implemented, with tests ([Models](https://glacier-hic.github.io/glacier-ml-fno/models/index.md))                                                                                                                                                                                                                                          |
+| MLX on Apple Silicon                                                        | inference checked against PyTorch; training to be validated ([MLX and C++](https://glacier-hic.github.io/glacier-ml-fno/mlx/index.md))                                                                                                                                                                                                    |
+| The best trained model so far                                               | the plain `fno` with the vacuum velocity mask, test nRMSE 0.081 on Au+Au 0–10 %; hadrons within 1–3 % of MUSIC ([Choosing a model](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#auau-the-larger-check))                                                                                                                  |
+| A 3+1D model inside X-SCAPE                                                 | works, in glacier-contrib's PyFnoHydro3d: as the hydro of a GLACIER job (3D MC-Glauber, the string stage, the FNO, SurfaceFinder, iSS), about 1.6 s per event for the prediction; jets (MATTER + LBT) run in its medium, not yet compared with MUSIC's ([GLACIER: 3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/)) |
+| Jet energy deposition as a source in the surrogate                          | designed, not implemented                                                                                                                                                                                                                                                                                                                 |
+| A publication of the 3+1D work                                              | none yet                                                                                                                                                                                                                                                                                                                                  |
 
 ## Next steps
 
@@ -929,11 +930,11 @@ Three repositories share the work between a MUSIC evolution and a trained model 
 
 ## The three repositories
 
-| Repository                                                        | Package                                  | Role                                                                                                                                                                                    |
-| ----------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [glacier](https://github.com/glacier-hic/glacier)                 | `pyglacier`                              | produces the training data (MUSIC hydro on the GPU, hydro-only files and background/jet pair files) and owns their format: `pyglacier.evolution_layout` describes the files for readers |
-| **glacier-ml-fno**                                                | `glacierfno`, `neuralop`, `neuralop_mlx` | reads the files lazily, trains and evaluates the models                                                                                                                                 |
-| [glacier-contrib](https://github.com/glacier-hic/glacier-contrib) | `pyfnohydro`, FnoHydro                   | runs trained models inside X-SCAPE: `PyFNOHydro` from Python, `FnoHydro` in C++ through LibTorch                                                                                        |
+| Repository                                                        | Package                                  | Role                                                                                                                                                                                                                 |
+| ----------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [glacier](https://github.com/glacier-hic/glacier)                 | `pyglacier`                              | produces the training data (MUSIC hydro on the GPU, hydro-only files and background/jet pair files) and owns their format: `pyglacier.evolution_layout` describes the files for readers                              |
+| **glacier-ml-fno**                                                | `glacierfno`, `neuralop`, `neuralop_mlx` | reads the files lazily, trains and evaluates the models                                                                                                                                                              |
+| [glacier-contrib](https://github.com/glacier-hic/glacier-contrib) | `pyfnohydro3d`, `pyfnohydro`, FnoHydro   | runs trained models inside X-SCAPE: the 3+1D models of this repository with `PyFnoHydro3d` (it imports `glacierfno.inference`); the 2+1D models with `PyFNOHydro` from Python and `FnoHydro` in C++ through LibTorch |
 
 ## The data flow
 
@@ -952,17 +953,28 @@ flowchart LR
   T --> C[("checkpoint<br/>+ normalizer.npz")]
   C -->|"output_prefix:<br/>upload"| O
   subgraph X["glacier-contrib, in X-SCAPE"]
-    F["PyFNOHydro (Python)<br/>FnoHydro (C++, LibTorch)"]
+    F["PyFnoHydro3d<br/>(FnoPredictor)"]
   end
   C --> F
-  F --> J["Matter, LBT, iSS<br/>on the predicted medium"]
+  F --> J["SurfaceFinder, iSS<br/>(bulk hadrons)"]
+  F -- "medium" --> E["MATTER + LBT<br/>(jets)"]
 ```
 
-1. **GLACIER's productions write the evolutions.** `prod_hydro` writes one MUSIC evolution per event (`H5BulkWriter`); `prod_jet` writes background/jet pairs (`PairH5Writer`): `arr` with the jet's deposited energy, `arr_bg` without it, on the same initial condition. Both resample MUSIC's evolution onto a fixed output grid; the format is described on GLACIER's [Live PyTorch FNO hydro](https://glacier-hic.github.io/glacier/python/fno/) page, section *Training data from the productions*.
+1. **GLACIER's productions write the evolutions.** `prod_hydro` writes one MUSIC evolution per event (`H5BulkWriter`); `prod_jet` writes background/jet pairs (`PairH5Writer`): `arr` with the jet's deposited energy, `arr_bg` without it, on the same initial condition. Both resample MUSIC's evolution onto a fixed output grid; the format is described on GLACIER's [2+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno/#training-data-from-the-productions) page, section *Training data from the productions*.
+
 1. **The files go to the OSDF or stay on disk.** GLACIER shares productions in the public namespace `osdf:///fno4hic`, which reads without a login ([Data on the OSDF](https://glacier-hic.github.io/glacier/run/osdf/)). The test production this repository trains on by default is `osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro`.
+
 1. **glacier-ml-fno reads them** with `EvolutionArray`, downloaded once into a cache or streamed by byte range ([Data pipeline](https://glacier-hic.github.io/glacier-ml-fno/data/index.md)), and trains and evaluates a model ([Train and evaluate](https://glacier-hic.github.io/glacier-ml-fno/train/index.md)).
+
 1. **The run's outputs** (the checkpoints, `normalizer.npz`, the logs) stay in `model_dir` and `odir`, or are uploaded with `output_prefix` to the OSDF (through GLACIER's `js_osdf.py`) or to Google Cloud Storage ([Remote data](https://glacier-hic.github.io/glacier-ml-fno/data/remote/index.md)).
-1. **glacier-contrib runs a model in X-SCAPE.** `PyFNOHydro` takes a JIT-traced TorchScript file, a model class plus a checkpoint, or a live `torch.nn.Module`; the C++ `FnoHydro` takes a traced file. The grid (`nx`, `ny`, `ntau`, `x_min`, `y_min`, `dtau`, the number of features) must be the one the model was trained on; nothing checks this. `PyFNOHydro` stores a 2+1D, boost-invariant evolution today; a 3+1D model needs a module of its own. How to use them: GLACIER's [Live PyTorch FNO hydro](https://glacier-hic.github.io/glacier/python/fno/) and [Python and machine learning](https://glacier-hic.github.io/glacier/about/python-ml/).
+
+1. **glacier-contrib runs a model in X-SCAPE.** PyFnoHydro3d loads a run's best or last checkpoint through [`FnoPredictor`](https://glacier-hic.github.io/glacier-ml-fno/api/eval/index.md) (the normalization and the vz target undone, the training's crops and grid from `training_view`) and checks that the grid matches the training's. It runs a model three ways:
+
+   - **as the hydro of a GLACIER job** (`<Hydro><CustomModuleFnoHydro3d>`, `run_fno_live.py`): 3D MC-Glauber strings, deposited by the module's own MUSIC to τ = 0.5 fm/c, then the FNO; its evolution is the medium for iSS and for MATTER and LBT (jets, with the jet user XML; the medium does not respond to the jet). With the training production's seeds it draws the same events, and the FNO's input equals the training file's first frame bit for bit;
+   - **live from stored events** (`LiveFnoEvolution`): each event's first frame read from a MUSIC file and predicted on the GPU;
+   - **from prediction files** of [`predict.py`](https://glacier-hic.github.io/glacier-ml-fno/train/evaluation/#prediction-files).
+
+   All three go through the same SurfaceFinder and iSS, which is how the models are validated against MUSIC ([Hadronic validation](https://glacier-hic.github.io/glacier-ml-fno/train/evaluation/#hadronic-validation)). How to run it, with timing and GPU memory: GLACIER's [3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/). The 2+1D models of the FNO4d paper run in `PyFNOHydro` and the C++ `FnoHydro` ([2+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno/)). The overview on GLACIER's side: [Contribs](https://glacier-hic.github.io/glacier/contribs/) and [Python and machine learning](https://glacier-hic.github.io/glacier/about/python-ml/).
 
 ## The format contract: `pyglacier.evolution_layout`
 
@@ -999,7 +1011,7 @@ This repository was FNO4d. Its last state is the tag `fno4d-final`, which still 
 
 - [Get started](https://glacier-hic.github.io/glacier-ml-fno/start/index.md): install, and train on the test production.
 - [The reader](https://glacier-hic.github.io/glacier-ml-fno/data/reader/index.md): how `EvolutionArray` reads the files.
-- GLACIER's [Live PyTorch FNO hydro](https://glacier-hic.github.io/glacier/python/fno/): running a model in X-SCAPE.
+- GLACIER's [3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/): running a model in a GLACIER job.
 
 # Credits and citing
 
@@ -1131,15 +1143,15 @@ all `$k$` in one forward pass: the input is `$u(\tau_0)$` repeated `$T-1$` times
 
 ## The model family
 
-| `model_type`           | Class                  | What it adds                                                                                                                                                                        | Use it when                                                                         |
-| ---------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `fno`                  | `FNO` (neuraloperator) | the baseline: one spectral convolution over all four axes, dense weights                                                                                                            | a reference; `trajectory` training only                                             |
-| (Python only)          | `FNOTauEta`            | sinusoidal physical `$\tau$` and `$\eta_s$` channels at the input, and a learned bias from them after every layer                                                                   | the data are normalized with the `etau75` family; not a `workflow_torch` model type |
-| `causal_fno4d`         | `CausalFNO4D`          | `$\tau$` leaves the spectral domain: a 3D spectral convolution per `$\tau$` slice, then a dilated causal convolution along `$\tau$`                                                 | a causal trunk without coordinates                                                  |
-| `causal_fno4d_tau_eta` | `CausalFNO4DTauEta`    | the causal trunk with the τ/η embedding                                                                                                                                             | the best-measured model so far on the one-shot task                                 |
-| `loglo_tau_eta`        | `LogLoTauEta`          | per `$\tau$` slice: the global 3D spectral branch, a local branch on spatial patches with all their modes, and a high-frequency stream; Markovian in `$\tau$` unless `causal: true` | one-step training and rollout; short-wavelength structure such as a jet wake        |
+| `model_type`           | Class                  | What it adds                                                                                                                                                                        | Use it when                                                                                                                                                                                                                                        |
+| ---------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fno`                  | `FNO` (neuraloperator) | the baseline: one spectral convolution over all four axes, dense weights                                                                                                            | the one-shot surrogate on Au+Au: best measured with the vz target, one-sided H1 and the vacuum velocity mask ([Choosing a model](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#auau-the-larger-check)); `trajectory` training only |
+| (Python only)          | `FNOTauEta`            | sinusoidal physical `$\tau$` and `$\eta_s$` channels at the input, and a learned bias from them after every layer                                                                   | the data are normalized with the `etau75` family; not a `workflow_torch` model type                                                                                                                                                                |
+| `causal_fno4d`         | `CausalFNO4D`          | `$\tau$` leaves the spectral domain: a 3D spectral convolution per `$\tau$` slice, then a dilated causal convolution along `$\tau$`                                                 | a causal trunk without coordinates                                                                                                                                                                                                                 |
+| `causal_fno4d_tau_eta` | `CausalFNO4DTauEta`    | the causal trunk with the τ/η embedding                                                                                                                                             | the best on the earlier d+Au study; not yet run on Au+Au at size                                                                                                                                                                                   |
+| `loglo_tau_eta`        | `LogLoTauEta`          | per `$\tau$` slice: the global 3D spectral branch, a local branch on spatial patches with all their modes, and a high-frequency stream; Markovian in `$\tau$` unless `causal: true` | one-step training and rollout; short-wavelength structure such as a jet wake                                                                                                                                                                       |
 
-The `model_type` key is read by `workflow_torch/_model.py` (`build_model`), which builds the same model for `train.py`, `resume.py` and `evaluate.py`.
+The `model_type` key is read by `build_model` (`glacierfno.model_builder`, re-exported by `workflow_torch/_model.py`), which builds the same model for `train.py`, `resume.py` and `evaluate.py`.
 
 ```mermaid
 flowchart TB
@@ -1239,7 +1251,7 @@ It is a number (every axis), a list `[x, y, eta, tau]` or a dict; x and y need n
 
 ## What it costs in memory
 
-The spectral weights dominate. `workflow_torch/_model.py` builds the plain FNO with dense weights (no factorization), so every layer holds a complex tensor of shape `$(C, C, n_x, n_y, n_\eta, n_\tau/2+1)$`. With the default `hidden_channels: 16`:
+The spectral weights dominate. `glacierfno.model_builder` (re-exported by `workflow_torch/_model.py`) builds the plain FNO with dense weights (no factorization), so every layer holds a complex tensor of shape `$(C, C, n_x, n_y, n_\eta, n_\tau/2+1)$`. With the default `hidden_channels: 16`:
 
 `$16 \cdot 16 \cdot 32 \cdot 32 \cdot 16 \cdot 9 = 37\,748\,736 \ \text{complex weights per layer}, \qquad 4 \text{ layers} \to 1152\ \text{MiB in complex64}.$`
 
@@ -1676,7 +1688,7 @@ flowchart LR
 
 ## The model cannot tell you which mode it is in
 
-No layer of any model depends on the windowing mode: shapes, parameters and state-dict keys are identical. The mode reaches the model only through the values in `x` and the `$\tau$` labels of the embedding. For the τ/η models one number differs, the origin of the `$\tau$` grid: output-labelled in `trajectory` mode (`$\tau_0 + \Delta\tau$`, because slice `$i$` is asked for `$\tau_{i+1}$`), input-labelled in the autoregressive modes (`$\tau_0$`). `tau_grid_origin` in `workflow_torch/_model.py` chooses it, and it is stored with the checkpoint.
+No layer of any model depends on the windowing mode: shapes, parameters and state-dict keys are identical. The mode reaches the model only through the values in `x` and the `$\tau$` labels of the embedding. For the τ/η models one number differs, the origin of the `$\tau$` grid: output-labelled in `trajectory` mode (`$\tau_0 + \Delta\tau$`, because slice `$i$` is asked for `$\tau_{i+1}$`), input-labelled in the autoregressive modes (`$\tau_0$`). `tau_grid_origin` in `build_model` (`glacierfno.model_builder`) chooses it, and it is stored with the checkpoint.
 
 Feed a trajectory-trained model an autoregressive batch and nothing complains: the shapes fit and plausible numbers come out for a task it never learned.
 
@@ -1757,11 +1769,15 @@ The rollout feeds back `output[..., -1:]` and calls the model on a prefix of len
 
 - **Exposure-bias mitigation.** Training is teacher-forced in every mode; no pushforward, unrolled training or scheduled sampling. The gap to the rollout is measured, not reduced.
 - **A trained one-step operator for physics.** The recorded comparisons are all on the `trajectory` task ([Choosing a model](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/index.md)).
-- **A 3+1D model inside X-SCAPE.** GLACIER's `PyFNOHydro` runs a trajectory-style model in one call, but stores a 2+1D, boost-invariant evolution ([GLACIER: Live PyTorch FNO hydro](https://glacier-hic.github.io/glacier/python/fno/)).
+- **A one-step model inside X-SCAPE.** glacier-contrib's PyFnoHydro3d runs a trajectory-style model in one call ([GLACIER: 3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/)); a rollout model would need a rollout there.
 
 # Choosing a model
 
 The main question is how the model will be run: one forward pass from the initial condition, or a rollout step by step. That fixes the training mode and excludes some models. The second is what the model has to resolve: the bulk evolution, or also short-wavelength structure such as a jet wake. This page gives the decision as a flow and a table, then what has been measured so far, with its limits.
+
+The best setup measured on Au+Au
+
+On GLACIER's Au+Au 0–10 % production (160 training events, scored on 40 independent test events) the best setup is the plain `fno` with `vz_target: minus_tanh_eta`, one-sided H1 differences (`h1_periodic: false`) and the vacuum velocity mask (`vacuum_velocity_mask: {e_min: 0.05}`): the arm MV of the [larger check](#auau-the-larger-check). Its trained runs are on the OSDF ([Trained runs](https://glacier-hic.github.io/glacier-ml-fno/data/remote/#trained-runs-on-the-osdf)). `causal_fno4d_tau_eta`, best on the earlier d+Au study, has not yet been run at that size.
 
 ## The decision
 
@@ -1770,20 +1786,20 @@ flowchart TB
   Q1{"How will the model run?"}
   Q1 -->|"one forward pass from u(τ₀)<br/>(the main use)"| TR["windowing: trajectory<br/>(the default)"]
   Q1 -->|"step by step, rollout_from_ic<br/>(optional)"| AR{"Mix τ inside the model?"}
-  TR --> CTE["causal_fno4d_tau_eta<br/>(best measured)"]
-  TR -.->|"reference"| F["fno"]
+  TR --> F["fno + vz − tanh η, one-sided H1,<br/>vacuum velocity mask<br/>(best measured on Au+Au)"]
+  TR -.->|"to test at size"| CTE["causal_fno4d_tau_eta<br/>(best on d+Au)"]
   AR -->|"no: Markovian"| LLM["loglo_tau_eta, causal: false<br/>windowing: pair or window"]
   AR -->|"yes"| LLC["causal_fno4d_tau_eta or<br/>loglo_tau_eta, causal: true<br/>windowing: autoregressive"]
 ```
 
-| Goal                                                                            | `model_type`                                                   | Settings                                                                  | Run it with                        |
-| ------------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------- |
-| One-shot surrogate, the main use                                                | `causal_fno4d_tau_eta`                                         | `n_layers: 7` (receptive field 128 ≥ `$T-1$`), no `windowing:`            | `run_inference`, one call          |
-| A reference to compare with                                                     | `fno`                                                          | no `windowing:` (the only mode allowed)                                   | `run_inference`                    |
-| One-step operator, cheapest training                                            | `loglo_tau_eta`                                                | `causal: false`; `windowing: {mode: pair, per_sample_start: true}`        | `rollout_from_ic`                  |
-| One-step operator with `$\tau$` mixing                                          | `causal_fno4d_tau_eta`, or `loglo_tau_eta` with `causal: true` | `windowing: {mode: autoregressive}`                                       | `rollout_from_ic` (growing prefix) |
-| Short-wavelength structure, e.g. a wake (built for it, not yet tested on wakes) | `loglo_tau_eta` with both branches                             | `patch_size` dividing the grid; `use_checkpoint: true` if memory is short | as above for its training mode     |
-| Physical coordinates in your own loop                                           | `FNOTauEta` (Python)                                           | `tau_min`, `dtau`, `eta_min`, `deta` at construction                      | your own code                      |
+| Goal                                                                            | `model_type`                                                   | Settings                                                                                                                          | Run it with                                                                |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| One-shot surrogate, the main use                                                | `fno`                                                          | no `windowing:` (the only mode allowed); `vz_target: minus_tanh_eta`, `h1_periodic: false`, `vacuum_velocity_mask: {e_min: 0.05}` | `run_inference`, one call; `FnoPredictor` / `predict.py` in physical units |
+| One-shot, the causal alternative                                                | `causal_fno4d_tau_eta`                                         | `n_layers: 7` (receptive field 128 ≥ `$T-1$`), no `windowing:`; the same three settings                                           | `run_inference`, one call                                                  |
+| One-step operator, cheapest training                                            | `loglo_tau_eta`                                                | `causal: false`; `windowing: {mode: pair, per_sample_start: true}`                                                                | `rollout_from_ic`                                                          |
+| One-step operator with `$\tau$` mixing                                          | `causal_fno4d_tau_eta`, or `loglo_tau_eta` with `causal: true` | `windowing: {mode: autoregressive}`                                                                                               | `rollout_from_ic` (growing prefix)                                         |
+| Short-wavelength structure, e.g. a wake (built for it, not yet tested on wakes) | `loglo_tau_eta` with both branches                             | `patch_size` dividing the grid; `use_checkpoint: true` if memory is short                                                         | as above for its training mode                                             |
+| Physical coordinates in your own loop                                           | `FNOTauEta` (Python)                                           | `tau_min`, `dtau`, `eta_min`, `deta` at construction                                                                              | your own code                                                              |
 
 Combinations that are refused at config load, before any data is read:
 
@@ -1793,6 +1809,26 @@ Combinations that are refused at config load, before any data is read:
 For the embedding models the embedding must cover the grid: `workflow_torch` takes a missing `eta_max` from the η grid's outer edge (5.0 on GLACIER's Au+Au test production) and warns when the τ span reaches 2 `tau_max` ([τ/η embedding](https://glacier-hic.github.io/glacier-ml-fno/models/tau-eta/#the-construction)).
 
 ## What has been measured
+
+### Au+Au: the larger check
+
+Four arms of the plain `fno`, two seeds each, on GLACIER's Au+Au 0–10 % hydro production `AuAu_0_10_v1` (64 × 64 × 32 × 112): 160 training events, 40 validation events that pick the best checkpoint, and 40 test events from their own files that score it. 60 epochs, `etau75_3d`, hidden 16, `n_modes: [32, 32, 16, 16]`, the trajectory task. Mean ± half the spread over the two seeds, on the test events, with the mask of 0.3 GeV/fm³:
+
+| arm    | what it adds                                    | test nRMSE        | nRMSE e | nRMSE vx | nRMSE vz   | vr at mid-rapidity | s/epoch (GH200) | GPU GB |
+| ------ | ----------------------------------------------- | ----------------- | ------- | -------- | ---------- | ------------------ | --------------- | ------ |
+| B0     | the baseline: raw vz, periodic H1               | 0.222 ± 0.017     | 0.039   | 0.42     | 0.023      | −7.1 %             | 100             | 31.3   |
+| M      | vz − tanh(ηs), one-sided H1 on all axes         | 0.300 ± 0.017     | 0.041   | 0.59     | 0.012      | −10.2 %            | 107             | 31.3   |
+| MP     | M + `domain_padding: {eta: 0.125, tau: 0.0625}` | 0.185 ± 0.001     | 0.041   | 0.34     | 0.0095     | −6.7 %             | 111             | 40.9   |
+| **MV** | M + `vacuum_velocity_mask: {e_min: 0.05}`       | **0.081 ± 0.007** | 0.040   | **0.15** | **0.0017** | **−0.3 %**         | 107             | 31.9   |
+
+- **The vacuum velocity mask wins.** The velocities of near-empty cells at the grid's edges are unconstrained and often superluminal; left in the loss, they dominate the vx and vy errors and pull the flow down. Without them the radial-flow deficit of the other arms is gone, and the vz error is seven times smaller than in M.
+- **The energy density is the same in all arms** (nRMSE 0.039–0.041): the differences are in the velocities.
+- **vz − tanh(ηs)** cuts the vz error in half against B0; one-sided H1 costs nothing; domain padding helps M a little but costs 30 % more memory.
+- **Hadrons.** Through the same freeze-out and hadronization as MUSIC ([Hadronic validation](https://glacier-hic.github.io/glacier-ml-fno/train/evaluation/#hadronic-validation)), MV's hadrons are within 1–3 % of MUSIC's; its two seeds differ by about 3 % in every yield, an offset in the energy scale.
+
+The configs, the commands and every metric per run are in [`experiments/larger_check/`](https://github.com/glacier-hic/glacier-ml-fno/tree/main/experiments/larger_check); the 32-event 2×2 smoke test that chose the arms in [`experiments/smoke_2x2/`](https://github.com/glacier-hic/glacier-ml-fno/tree/main/experiments/smoke_2x2). In the smoke test, `causal_fno4d_tau_eta` with the same vz target and loss (C1h) scored about like the plain `fno` (P1h) at 1.8 times the time per epoch.
+
+### Earlier: d+Au, model types
 
 The comparisons recorded in the repository are in [`PLAN_LogLo_CNO_deviations.md`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/docs/notes/PLAN_LogLo_CNO_deviations.md) and summarized in [`README_Iter_LogLo.md`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/docs/README_Iter_LogLo.md) §10. They are one run per configuration on 50 events of the d+Au files `dAu_25ev_mb.h5` and `dAu_25ev_mb_2.h5` (40 for training, 10 held out), grid `4 × 64 × 64 × 32 × 38`, `hidden_channels: 16`, `n_modes: [32, 32, 16, 16]`, all on the `trajectory` task. Scored on the held-out events in physical units, with a mask of 0.3 GeV/fm³ that keeps about 1 % of the cells:
 
@@ -2626,33 +2662,44 @@ python evaluate.py --config config_eval.yaml
 1. **Checks them against the run's training events** (`eval_overlap`, from `data_manifest.json`; [Train, test and overlap](https://glacier-hic.github.io/glacier-ml-fno/train/overlap/index.md)) and by default drops any the model was trained on.
 1. **Loads `normalizer.npz`** from `model_dir`, and stops if it is missing.
 1. **Builds the model and loads the checkpoint**; for models with a τ/η embedding, checks the rebuilt grid against `embedding_grid.json`.
-1. **Runs inference** with `glacierfno.eval.run_inference`, through `FluidDataset` and the training collate, so the input is built exactly as in training. A `trajectory` model is scored with `trajectory` input; a model trained on windows is scored with `autoregressive` input (teacher forcing over the whole trajectory), since short windows cannot be assembled into a trajectory.
+1. **Runs inference** with `glacierfno.eval.iter_inference`, through `FluidDataset` and the training collate, so the input is built exactly as in training. The events are read lazily, `eval_batch_size` at a time. A `trajectory` model is scored with `trajectory` input; a model trained on windows is scored with `autoregressive` input (teacher forcing over the whole trajectory), since short windows cannot be assembled into a trajectory.
 1. **Inverts** prediction and truth to physical units (the initial condition is put back at τ index 0 first, so the per-τ factors line up), and drops the initial frame: both are `(N, 4, nx, ny, neta, T-1)`.
-1. **Scores** them with `ModelEval`, prints the summary and a per-field table, and writes the outputs.
+1. **Scores each batch** as it comes: the metrics (`StreamingModelEval`), the error summary, the field diagnostics and `predictions.h5` are reduced batch by batch, and the batch is dropped. Then it prints the summary and a per-field table and writes the outputs.
+
+Predicted speeds above light speed
+
+The network output is not bounded. Near the η edges the true vz is close to tanh(4.84) ≈ 0.9999, and in vacuum the velocities are unconstrained, so predicted |v| > 1 is common: 10% of the cells with true e > 0.3 for a baseline `fno` (raw vz) on the Au+Au test set, up to |v| = 1.10. `metrics_eval.json` reports it under `causality` (`superluminal_frac_active`, `_vacuum`, `_all`, `v_max_active`), counted on the raw output. `velocity_limit: 0.999` rescales those cells before scoring and storing. Anything that builds u^μ from the prediction (Cooper–Frye, hadronization) needs the limit: `glacierfno.eval.limit_speed(fields, 0.999)`.
+
+Memory does not grow with the number of events
+
+Peak memory is one batch, about 5 GB per event on the 64 × 64 × 32 × 112 grid, plus the model. With `metric_backend: numpy` the numbers are those of `ModelEval` with the `numpy` backend on all events at once (tested to 1e-10). `torch` reduces each batch on the GPU in float32, like `ModelEval`'s `torch` backend. Before December 2026, `evaluate.py` held every event's fields in float32 and float64 together with their FFTs. Scoring 40 such events then needed more than the GB10's 121 GB, with either metric backend.
 
 ## Config keys
 
 [`config_eval.yaml`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/workflow_torch/config_eval.yaml):
 
-| key                                       | default                           | meaning                                                                                                                                                                                                                                    |
-| ----------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `train_config`                            |                                   | the run's training config: architecture, windowing, slicing, normalization name, inputs                                                                                                                                                    |
-| `model_dir`                               | the training config's `model_dir` | checkpoint directory, with `normalizer.npz` and `data_manifest.json`                                                                                                                                                                       |
-| `checkpoint_type`                         | `best`                            | `best` (`best_model_state_dict.pt`), `last` (`last_model.pt`), `checkpoint_N` (`checkpoint_<N>/best_model_state_dict.pt`)                                                                                                                  |
-| `checkpoint_epoch`                        | `10`                              | N, for `checkpoint_N`                                                                                                                                                                                                                      |
-| `use_train_split`                         | `true`                            | score the validation rows of the training files                                                                                                                                                                                            |
-| `eval_input_files`, `eval_input_dir`      |                                   | score all events of these files instead (local, or `osdf://` / `gs://`)                                                                                                                                                                    |
-| `data_source`, `remote_mode`, `cache_dir` | the training run's                | where the files come from                                                                                                                                                                                                                  |
-| `nevents`                                 | `-1`                              | cap on the rows read                                                                                                                                                                                                                       |
-| `eval_overlap`                            | `exclude`                         | events that are a training event of the run: `exclude`, `report`, `error`, `off`                                                                                                                                                           |
-| `active_threshold`                        | `0.3`                             | GeV/fm³ mask for the relative metrics; `0` turns it off                                                                                                                                                                                    |
-| `eval_batch_size`                         | `8`                               | inference batch size                                                                                                                                                                                                                       |
-| `metric_backend`                          | `numpy`                           | `numpy` (float64) or `torch` (float32 on the GPU, faster FFTs)                                                                                                                                                                             |
-| `odir`                                    | `./out_eval`                      | output directory                                                                                                                                                                                                                           |
-| `save_figures`                            | `true`                            | write `dashboard.png`, `nrmse_heatmap.png`, `contours.png` and `error_map.png`                                                                                                                                                             |
-| `save_predictions`                        | `false`                           | `true` (the first 10 scored events), N (the first N) or `all`: write prediction and truth to `predictions.h5` for the plots and the viewers ([Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md)) |
-| `error_summary`                           | `true`                            | write `error_summary.{npz,json}`: error maps, per-event errors and the worst cells over all scored events                                                                                                                                  |
-| `rollout`                                 | off                               | rollout against teacher forcing, below                                                                                                                                                                                                     |
+| key                                       | default                           | meaning                                                                                                                                                                                                                                                       |
+| ----------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `train_config`                            |                                   | the run's training config: architecture, windowing, slicing, normalization name, inputs                                                                                                                                                                       |
+| `model_dir`                               | the training config's `model_dir` | checkpoint directory, with `normalizer.npz` and `data_manifest.json`                                                                                                                                                                                          |
+| `checkpoint_type`                         | `best`                            | `best` (`best_model_state_dict.pt`), `last` (`last_model.pt`), `checkpoint_N` (`checkpoint_<N>/best_model_state_dict.pt`)                                                                                                                                     |
+| `checkpoint_epoch`                        | `10`                              | N, for `checkpoint_N`                                                                                                                                                                                                                                         |
+| `use_train_split`                         | `true`                            | score the validation rows of the training files                                                                                                                                                                                                               |
+| `eval_input_files`, `eval_input_dir`      |                                   | score all events of these files instead (local, or `osdf://` / `gs://`)                                                                                                                                                                                       |
+| `data_source`, `remote_mode`, `cache_dir` | the training run's                | where the files come from                                                                                                                                                                                                                                     |
+| `nevents`                                 | `-1`                              | cap on the rows read                                                                                                                                                                                                                                          |
+| `eval_overlap`                            | `exclude`                         | events that are a training event of the run: `exclude`, `report`, `error`, `off`                                                                                                                                                                              |
+| `active_threshold`                        | `0.3`                             | GeV/fm³ mask for the relative metrics; `0` turns it off                                                                                                                                                                                                       |
+| `eval_batch_size`                         | `8`                               | events per batch, for the forward pass and the scoring; memory grows with it, not with the number of events                                                                                                                                                   |
+| `metric_backend`                          | `numpy`                           | `numpy` (float64 on the CPU, the reference) or `torch` (float32 on the GPU, several times faster, about 1e-5 from `numpy`); per batch either way                                                                                                              |
+| `vacuum_fill`                             | `null`                            | e_min: where the *predicted* e is below it, vx = vy = 0 and vz = tanh η_s (Bjorken) before scoring and storing; for models trained with `vacuum_velocity_mask` ([Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md)) |
+| `error_summary_v_cut`                     | `auto`                            | velocity errors of cells with true e below it count as 0 in the error summary; `auto` = the training's `vacuum_velocity_mask` e_min, if any                                                                                                                   |
+| `velocity_limit`                          | `null`                            | v_max: predicted                                                                                                                                                                                                                                              |
+| `odir`                                    | `./out_eval`                      | output directory                                                                                                                                                                                                                                              |
+| `save_figures`                            | `true`                            | write `dashboard.png`, `nrmse_heatmap.png`, `contours.png` and `error_map.png`                                                                                                                                                                                |
+| `save_predictions`                        | `false`                           | `true` (the first 10 scored events), N (the first N) or `all`: write prediction and truth to `predictions.h5` for the plots and the viewers ([Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md))                    |
+| `error_summary`                           | `true`                            | write `error_summary.{npz,json}`: error maps, per-event errors and the worst cells over all scored events                                                                                                                                                     |
+| `rollout`                                 | off                               | rollout against teacher forcing, below                                                                                                                                                                                                                        |
 
 `evaluate.py` does not apply the training config's `start_event`; with `start_event > 0`, its "validation split" is not the one training used, and the overlap check then excludes any training events in it.
 
@@ -2749,6 +2796,38 @@ It runs `growing_prefix_rollout` (from the initial condition, feeding back each 
 
 All flow quantities weight prediction and truth by the *true* `$e$`, so a difference is a velocity error and not a shift of the weights. The flow-weighted sums need `$u^\tau = \gamma(\cosh\eta_s - v_z\sinh\eta_s)$`. Near the `$\eta_s$` edges `$v_z \approx \tanh\eta_s \approx \pm 1$` and this is a near-cancellation, so a small `$v_z$` error there changes `$u^\tau$` a lot. That is why those two ratios are taken inside the window and the forward region is reported on its own; a predicted `$|v| \ge 1$` is scaled back to 0.999. The JSON holds the summary numbers (first three τ steps, means), the NPZ the full arrays, the PNG the profiles.
 
+## Prediction files
+
+`workflow_torch/predict.py` writes a run's predictions as hydro-evolution files, in the layout of the production files (`pyglacier`'s `FnoH5Writer`), so whatever reads the MUSIC file reads the prediction: glacier's readers, `build_source`, the freeze-out and hadronization of the hadronic validation.
+
+```bash
+cd workflow_torch
+python predict.py --run runs/larger_check/MV_s2 --checkpoint best \
+    --out-dir ~/Glacier/hadronic_validation/predictions \
+    ~/prod/hydro/AuAu_0_10_v1/test/AuAu_0_10_v1_test_0001.h5
+# -> AuAu_0_10_v1_test_0001_MV_s2_best.h5
+```
+
+Each event is predicted from its own τ0 frame by `glacierfno.inference.FnoPredictor` (the normalization and the vz target undone, physical units). Frame 0 is the source's, every other frame the network's, and `ntau_freezeout` counts all frames. Nothing is clipped unless `--v-max` (`limit_speed`) or `--vacuum-e-min` (`fill_vacuum`) is given. The root attributes keep the source file's production provenance and add `evolution_source = fno_prediction`, `source_file`, `source_rows`, `fno_info` (run, checkpoint, transforms, versions, JSON) and the training config; `diag/` holds per event the source row, the source's freeze-out frame and time, the predicted e maximum of the last frame and the largest |v| where e > 0.3 GeV/fm³. `--events 0:5` or `0,3,4` picks rows; an existing output file is refused.
+
+The predictions equal `evaluate.py`'s for the same events batched the same way (`--batch-size`, default 2). Another batch size moves single cells by up to about 1e-2 relative (GPU arithmetic). On the GB10 a 5-event file of the 64 × 64 × 32 × 112 grid takes about 20 s and 0.8 GB on disk (Blosc, lossless).
+
+## Hadronic validation
+
+The prediction files go through the same freeze-out and hadronization as MUSIC's own evolution of the same events, in glacier-contrib's PyFnoHydro3d (`example/hadronize_evolution.py`): evolution on the FNO grid → X-SCAPE's SurfaceFinder at T_sw = 150 MeV → iSS (oversampled, resonance decays) → a pyglacier hadron file, plus a noise-free smooth Cooper–Frye file with the spectra and flow vectors of direct π⁺, K⁺, p. Both evolutions get the same EoS, speed limit, lattice and iSS seed, so the hadrons differ only through the predicted (e, v). The freeze-out is ideal (the files hold no viscous stress) and there is no afterburner: a comparison of the evolutions, not with data.
+
+`glacierfno.hadronic` reads those files into per-event observables (charged dN/dη, identified spectra, dN/dy and ⟨pT⟩, v2 and v3 from the event plane, dN/d(φ − Ψ2), the smooth v_n and Ψ_n, the surface checks) and pairs the events of several sources; `notebooks/hadronic_comparison.ipynb` plots MUSIC against the models.
+
+```python
+from glacierfno.hadronic import load_source, paired
+music, fno = paired(load_source("hadrons_a5/MUSIC"), load_source("hadrons_a5/MV_s2"))
+(fno["sm_v2"] / music["sm_v2"]).mean()          # noise-free v2 ratio, event by event
+```
+
+**What it found** for the [larger check](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#auau-the-larger-check)'s runs: MV's hadrons are within 1–3 % of MUSIC's; its two seeds differ by about 3 % in every yield, an offset in the energy scale rather than in shapes. On the first test event, for example, MV_s2 gives dNch/dη = 586 at |η| < 0.5 against MUSIC's 574, 1–2 % apart at every |η| up to 4, and π+ ⟨pT⟩ 0.491 against 0.495 GeV.
+
+**Without prediction files.** PyFnoHydro3d also predicts live, with the same `FnoPredictor`: `LiveFnoEvolution` (or `hadronize_evolution.py FILE --fno-run RUN`) reads only each event's first frame from the MUSIC file and predicts on the GPU; at `predict.py`'s batch size (2) its evolution and hadrons equal the file route's bit for bit. `FnoHydro3d` goes one step further and runs the model as the hydro of a GLACIER job, from the 3D MC-Glauber strings on, as MUSIC would run in production: GLACIER's [3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/) page.
+
 ## In your own code
 
 The pieces of `evaluate.py` are importable. `ModelEval` takes any pair of arrays in physical units; here it scores the simplest baseline, the initial condition held fixed, on the two validation events:
@@ -2773,7 +2852,20 @@ nrmse = ev.nrmse()                   # (C, neta, T)
 fig = ev.plot_dashboard(channel=0, ieta=16, itau=24)
 ```
 
-For a trained model, `glacierfno.eval.run_inference(model, "torch", device, data, normalizer, batch_size=8, windowing={"mode": "trajectory"})` returns the predicted and true fields in physical units, as `evaluate.py` uses it. The API is on [Evaluation](https://glacier-hic.github.io/glacier-ml-fno/api/eval/index.md).
+For a trained model, `glacierfno.eval.run_inference(model, "torch", device, data, normalizer, batch_size=8, windowing={"mode": "trajectory"})` returns the predicted and true fields in physical units. For many events, `iter_inference` (same arguments) yields them batch by batch, and `StreamingModelEval` accumulates the metrics, as `evaluate.py` does:
+
+```python
+from glacierfno.eval import iter_inference
+from glacierfno.model_eval import StreamingModelEval
+
+ev = StreamingModelEval(event_shape, tau_coords=..., eta_coords=..., active_threshold=0.3)
+for pos, pred_b, true_b in iter_inference(model, "torch", device, source, normalizer,
+                                          batch_size=2, indices=rows):
+    ev.add(pred_b, true_b)
+print(ev.summary())                  # the same numbers as ModelEval on all events
+```
+
+The API is on [Evaluation](https://glacier-hic.github.io/glacier-ml-fno/api/eval/index.md).
 
 # Looking at predictions
 
@@ -2828,6 +2920,22 @@ Stored fields cover a few events; the error summary covers every scored event at
 | `worst` (JSON)                       | the 20 worst cells per channel: event, position, prediction, truth, distance to each edge |
 
 The viewers use it for the error maps, the worst cells and a table of the events ranked by their largest error, which also says whether an event's fields are stored. To look at an event that is not, evaluate again with `save_predictions: all`, or with `eval_input_files` and `nevents` narrowed to it. An evaluation directory without `predictions.h5` opens from its summary alone: then the error maps, tables and diagnostics show, and slices and contours do not.
+
+## Velocities of a model trained with a vacuum mask
+
+A model trained with `vacuum_velocity_mask: {e_min: 0.05}` never saw the velocities of cells with a true e below e_min. Its velocities there, in the vacuum around the fireball and in the grid corners, are unconstrained, and often superluminal. In the larger check, MV_s2's vx error was 0.005 above e = 0.05, but 0.11 below it. Such a run therefore opens with a **velocity cut** at its e_min, taken from the training config stored in `predictions.h5`:
+
+- **Slices and contours** show velocities only where the true e is at or above the cut. Below it the cells are blank, for the truth too, so like is compared with like.
+- **The η profiles** average velocities only over those cells.
+- **The error maps, worst cells and event table** count velocity errors below the cut as 0. The error summary of `evaluate.py` does the same (`error_summary_v_cut`, by default the training's e_min). An older summary made without the cut is not used for velocities; the stored fields are, and the title gives the number of events.
+- **Every figure with a cut velocity says so:** "velocities only where true e ≥ 0.05 GeV/fm³".
+- **ε is never cut.**
+
+The cut is far outside the matter. With the production's equation of state (MUSIC EOS 91, hotQCD and the SMASH hadron list), e = 0.05 GeV/fm³ is T ≈ 120 MeV. Freeze-out at T = 150 MeV is e = 0.243 GeV/fm³, about 5× higher, and the metrics' `active_threshold` of 0.3 GeV/fm³ is about 154 MeV.
+
+When runs are compared, the largest cut among them applies to all, so a baseline is shown on the same cells as the masked model. `EvalPredictions.open(path, v_cut=None)` opens without a cut. `v_cut=0.1` sets one, and so does `ep.v_cut = 0.1` after opening.
+
+For output that is defined everywhere, for example before building u^μ, `evaluate.py`'s `vacuum_fill: 0.05` sets the velocities to Bjorken flow (vx = vy = 0, vz = tanh η_s) where the *predicted* e is below 0.05. `glacierfno.eval.fill_vacuum` does the same for any prediction.
 
 ## The Jupyter notebook
 
@@ -3125,13 +3233,20 @@ Two LOGLO training runs on 2026-09-15 were stopped with "the system is running l
 
 One path reads the training data for every model, both backends (PyTorch and MLX) and every place the files can be: local disk, the OSDF or Google Cloud Storage. It finds or fetches the files, opens them as one lazy array, reads each batch with one HDF5 selection per sample into one buffer, and normalizes and windows the whole batch at once inside the DataLoader workers. This section describes the pieces; the implementation is [`python/glacierfno/data/`](https://github.com/glacier-hic/glacier-ml-fno/tree/main/python/glacierfno/data) and [`python/glacierfno/remote.py`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/python/glacierfno/remote.py).
 
+It runs in two halves. First the files become one lazy array, opened once per run:
+
 ```mermaid
 flowchart LR
   F[("HDF5 files<br/>local · osdf:// · gs://")] --> R["resolve_inputs<br/>download or stream"]
   R --> S["build_source<br/>EvolutionArray"]
   S -.->|"downsample:"| V["DownsampledArrayView"]
-  S --> D["FluidDataset<br/>slices, split"]
-  V --> D
+```
+
+Then the array is sliced and split, and every batch is read, normalized and windowed in the workers:
+
+```mermaid
+flowchart LR
+  A["EvolutionArray<br/>(or its downsampled view)"] --> D["FluidDataset<br/>slices, split"]
   D --> C["collate<br/>normalize · window · tensor"]
   C --> L["DataLoader<br/>workers · prefetch"]
   L --> T["train.py · evaluate.py"]
@@ -3420,6 +3535,33 @@ glacier-osdf upload checkpoints --prefix runs/run01                   # -> .../r
 ```
 
 `glacier-osdf` is a command in the [training image](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md) and in GLACIER's Mac wheel; elsewhere it is `tools/remote_transfer/js_osdf.py` of a glacier checkout. The image also has the Pelican CLI (`pelican object get/put`) as a last resort.
+
+## Trained runs on the OSDF
+
+The trained runs are public, next to the data they were trained on, one folder per training set and then per experiment. Reading them needs no login:
+
+```text
+osdf:///fno4hic/RHIC/
+  hydro/AuAu_0_10_v1/{train,test}/            the training and test production
+  models/AuAu_0_10_v1/larger_check/           the larger check: 4 arms x 2 seeds
+    README.md, summary.md, summary.json       what was run, and the results
+    B0_s1/ B0_s2/ M_s1/ M_s2/ MP_s1/ MP_s2/ MV_s1/ MV_s2/
+      checkpoints/                            config.yaml, normalizer.npz, best_model_state_dict.pt, last_model.pt, ...
+      out/, eval_test/, eval_val/             the training log and curves, the scores, predictions.h5 (10 test events)
+```
+
+`MV_s2` is the best run so far ([Choosing a model](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#auau-the-larger-check)). To run or evaluate a run you need three files of its `checkpoints/`, 1.2 GB in all. Skip `last_model.pt` (3.6 GB, the final weights with the optimizer state, for resuming):
+
+```bash
+RUN=MV_s2
+SRC=osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check/$RUN/checkpoints
+mkdir -p runs/larger_check/$RUN/checkpoints
+for f in config.yaml normalizer.npz best_model_state_dict.pt; do
+    pelican object get $SRC/$f runs/larger_check/$RUN/checkpoints/
+done
+```
+
+`runs/larger_check/MV_s2` is then a run folder for [`FnoPredictor.from_run`](https://glacier-hic.github.io/glacier-ml-fno/api/eval/index.md), `predict.py --run` and glacier-contrib's PyFnoHydro3d. Streaming the weights instead is possible but not worth it: they are read once. The experiment's commands and layout are in [`experiments/larger_check/README.md`](https://github.com/glacier-hic/glacier-ml-fno/tree/main/experiments/larger_check).
 
 ## Resuming from a remote checkpoint
 
@@ -5640,15 +5782,18 @@ eval_losses = loss_fn.as_eval_dict()
 
 Scoring a trained model: inference through the training data path, the metric battery of `ModelEval`, the growing-prefix rollout and its teacher-forced comparison, and the helpers the training scripts share (run log, checkpoints, the τ/η embedding grid, memory). The guides are [Evaluation and metrics](https://glacier-hic.github.io/glacier-ml-fno/train/evaluation/index.md), [Trajectory or autoregressive](https://glacier-hic.github.io/glacier-ml-fno/models/trajectory/index.md) and [Training: workflow_torch](https://glacier-hic.github.io/glacier-ml-fno/train/training/index.md).
 
-| module                      | what it holds                                                                                                                                                                                                                                           |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `glacierfno.eval`           | `run_inference` (the collate and normalizer of training, batched), `compute_grid_coords`, `load_torch_model`                                                                                                                                            |
-| `glacierfno.model_eval`     | `ModelEval`: pointwise, spectral and temporal metrics on numpy arrays, with no dependency on PyTorch or MLX (`backend="torch"` moves the FFTs to a GPU)                                                                                                 |
-| `glacierfno.rollout`        | `rollout_from_ic`, `growing_prefix_rollout`, `teacher_forced`, `rollout_gap`; PyTorch only for now                                                                                                                                                      |
-| `glacierfno.eval_store`     | `save_predictions`, `compute_error_summary`, `EvalPredictions` (a stored or in-memory evaluation, read by slices), `worst_cells`, `abs_error_map`, `event_table`                                                                                        |
-| `glacierfno.eval_plots`     | figures of one or several evaluations: `plot_planes`, `plot_contours`, `plot_eta_profile`, `plot_error_map`, `plot_diag`, `plot_vz_bias`, `summary_rows` ([Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md)) |
-| `glacierfno.training_utils` | `RunLog`, checkpoint saving and loading, `LastPositionLoss`, the embedding-grid file and its check                                                                                                                                                      |
-| `glacierfno.memory_utils`   | peak memory of the process and the GPU, model size                                                                                                                                                                                                      |
+| module                      | what it holds                                                                                                                                                                                                                                                          |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `glacierfno.eval`           | `run_inference` (the collate and normalizer of training, batched), `iter_inference` (the same, yielded batch by batch), `compute_grid_coords`, `load_torch_model`                                                                                                      |
+| `glacierfno.inference`      | `FnoPredictor`: a trained run as a predictor, the physical initial frame in and the physical evolution out (normalization and vz target undone inside); `load_normalizer`, `load_run_model`, `physical_prediction`, shared with `evaluate.py`                          |
+| `glacierfno.hadronic`       | per-event observables of the hadronic validation's hadron and smooth Cooper–Frye files (`file_observables`, `load_source`, `paired`)                                                                                                                                   |
+| `glacierfno.model_builder`  | `build_model`, the model selector of training, evaluation and `FnoPredictor` (re-exported by `workflow_torch/_model.py`)                                                                                                                                               |
+| `glacierfno.model_eval`     | `ModelEval`: pointwise, spectral and temporal metrics on numpy arrays, with no dependency on PyTorch or MLX (`backend="torch"` moves the FFTs to a GPU); `StreamingModelEval`: the same metrics accumulated batch by batch, memory independent of the number of events |
+| `glacierfno.rollout`        | `rollout_from_ic`, `growing_prefix_rollout`, `teacher_forced`, `rollout_gap`; PyTorch only for now                                                                                                                                                                     |
+| `glacierfno.eval_store`     | `save_predictions` and `PredictionsWriter` (batch by batch), `compute_error_summary` and `ErrorSummaryAccumulator`, `EvalPredictions` (a stored or in-memory evaluation, read by slices), `worst_cells`, `abs_error_map`, `event_table`                                |
+| `glacierfno.eval_plots`     | figures of one or several evaluations: `plot_planes`, `plot_contours`, `plot_eta_profile`, `plot_error_map`, `plot_diag`, `plot_vz_bias`, `summary_rows` ([Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md))                |
+| `glacierfno.training_utils` | `RunLog`, checkpoint saving and loading, `LastPositionLoss`, the embedding-grid file and its check                                                                                                                                                                     |
+| `glacierfno.memory_utils`   | peak memory of the process and the GPU, model size                                                                                                                                                                                                                     |
 
 ## Examples
 
@@ -5695,6 +5840,175 @@ pred = rollout_from_ic(model, ic, n_steps=37, normalizer=nz, device=device,
 
 To start from a state at τ index k, pass its physical `tau_min` and `tau_index0=k`; `perturb` changes each new slice in physical units before it is fed back. `rollout_gap` compares the rollout with `teacher_forced` on the same events; the difference is the exposure bias.
 
+### Predict from an initial frame
+
+`FnoPredictor` loads a run as `evaluate.py` does and needs no truth: give it the τ0 frame in physical units (e in GeV/fm³, the Cartesian lab velocities) and it returns the whole evolution in physical units, frame 0 the input. The normalization, the `minus_tanh_eta` vz target, the domain padding and the trajectory input stay inside; the inverse adds tanh ηs back to vz and clips vz to [−1, 1]. It works for every `model_type` and normalization, with the training's xy/η/τ slices (`predict_source` crops the events and checks the cropped grid), and reads the run's config from `checkpoints/config.yaml` or `train.yaml` next to `checkpoints/`. Only trajectory-trained models predict this way (a one-step model needs a rollout, `glacierfno.rollout`), and runs trained on `downsample:` data are refused for now.
+
+```python
+from glacierfno.data import build_source
+from glacierfno.inference import FnoPredictor
+
+p = FnoPredictor.from_run("runs/larger_check/MV_s2", checkpoint="best")
+src, grid = build_source(["AuAu_0_10_v1_test_0001.h5"])
+for rows, evo in p.predict_source(src, grid=grid, batch_size=2):
+    ...                                   # evo: (b, 4, 64, 64, 32, 112), physical units
+evo = p.predict(ic, grid=grid, n_tau=112)   # ic: (4, nx, ny, neta) or (B, 4, nx, ny, neta)
+p.info                                      # run, checkpoint, transforms applied, versions
+```
+
+The grid's τ and η axes are checked against the training's. `v_max=` (`limit_speed`) and `vacuum_e_min=` (`fill_vacuum`) are off unless given. A prediction equals `evaluate.py`'s for the same events batched the same way; another batch size moves single cells by up to about 1e-2 relative (GPU arithmetic), far below the model error.
+
+A source that reads the initial frame itself (glacier-contrib's PyFnoHydro3d, which runs the FNO live inside a GLACIER job) gets the training's crops, the cropped grid and the number of frames from `training_view`, then calls `predict`; with the same batching that gives `predict_source`'s numbers:
+
+```python
+slices, grid_c, n_tau = p.training_view(grid, src.shape)   # slices: xyslice, etaslice, tauslice
+t0 = range(*slices["tauslice"].indices(src.shape[-1]))[0]
+ic = ev[:, slices["xyslice"], slices["xyslice"], slices["etaslice"], t0]
+evo = p.predict(ic, grid=grid_c, n_tau=n_tau)
+```
+
+## glacierfno.inference
+
+### `glacierfno.inference`
+
+glacierfno.inference -- a trained run as a physical-in, physical-out predictor.
+
+```text
+from glacierfno.inference import FnoPredictor
+
+p = FnoPredictor.from_run("runs/larger_check/MV_s2", checkpoint="best")
+evo = p.predict(ic, grid=grid)      # ic (4, nx, ny, neta) at tau_0, physical units
+                                    # evo (1, 4, nx, ny, neta, n_tau), physical units
+```
+
+The input is the initial frame alone (no truth): energy density in GeV/fm^3 and the Cartesian lab velocities vx, vy, vz, as the production files store them. Everything the training did to the data stays inside -- the normalization (`etau75_3d` and the others), the `minus_tanh_eta` vz target, the domain padding of the network, the trajectory input (the initial frame repeated along tau) -- and the output is physical again: frame 0 is the input itself, frames 1.. are the prediction after `Normalizer.inverse` (which adds tanh(eta_s) back to vz and clips vz to [-1, 1]).
+
+The run is loaded as `workflow_torch/evaluate.py` loads it (`load_normalizer`, `load_run_model`, `glacierfno.model_builder.build_model`), and the forward pass and the physical reconstruction are those of `glacierfno.eval.iter_inference` (`physical_prediction`), so a prediction equals the evaluation's for the same events and batch size. `limit_speed` and `fill_vacuum` are off unless asked for; what was applied is in `FnoPredictor.info`.
+
+Only trajectory-trained models predict from the initial frame alone: a window- or pair-trained model is a one-step operator and needs a rollout.
+
+#### `FnoPredictor(train_cfg, model_dir, *, checkpoint='best', checkpoint_epoch=None, device=None, n_tau=None, v_max=None, vacuum_e_min=None, log=None)`
+
+A trained run: the physical initial frame in, the physical evolution out.
+
+Build it with `from_run`. The model itself is built at the first prediction, when the grid and the shape of the input are known (the tau/eta-embedding types need them), exactly as `evaluate.py` builds it.
+
+Parameters:
+
+- **`train_cfg`** –
+- **`model_dir`** –
+- **`checkpoint`** (``` str ``'best'`` (default), ``'last'`` or ``'checkpoint_N'``. ```, default: `'best'` ) –
+- **`checkpoint_epoch`** (``` int for ``'checkpoint_N'``. ```, default: `None` ) –
+- **`device`** –
+- **`n_tau`** – training's `T`); default the config's `ntau`, else given with each prediction (`predict_source` takes the source's).
+- **`v_max`** –
+- **`vacuum_e_min`** (`float | None where the predicted e < e_min: vx = vy = 0, vz = tanh(eta_s)`, default: `None` ) – (`fill_vacuum`).
+- **`log`** –
+
+##### `grid: dict`
+
+What the run records of its training grid: the normalizer's tau and eta axes.
+
+##### `info: dict`
+
+Where the prediction comes from and what was done to it.
+
+##### `from_run(run_dir, *, train_config=None, **kwargs)`
+
+A predictor for a training run: `run_dir` is the run directory (with `checkpoints/`) or its checkpoint directory. The architecture is read from the config saved with the checkpoints (`config.yaml`) unless `train_config` names another; only its model keys are used, so its data paths need not exist.
+
+##### `check_grid(grid: dict, rtol=1e-06)`
+
+Refuse an input grid whose tau or eta axis differs from the training's.
+
+##### `predict(ic, *, grid=None, n_tau=None, batch_size=8)`
+
+The physical evolution from the physical initial frame(s).
+
+`ic` is `(C, nx, ny, neta)` or `(B, C, nx, ny, neta)` (energy density, vx, vy, vz at tau_0); returns float32 `(B, C, nx, ny, neta, n_tau)` with frame 0 the input. `grid` (tau_min, dtau, eta_min, deta, ...) is checked against the training grid when given.
+
+##### `training_view(grid, shape)`
+
+How the training saw a source: `grid` its (uncropped) grid parameters and `shape` its event shape `(..., nx, ny, neta, ntau)`. Returns `(slices, grid, n_tau)`: the training's crops (`training_slices`), the grid after them (origins moved to the first cell kept) and the frames to predict, initial frame included (the cropped tau length). The initial frame is the source's frame `slices['tauslice']`'s first index, cropped in x, y and eta_s.
+
+What `predict_source` and `write_prediction` use, and what a live source (glacier-contrib's PyFnoHydro3d) uses to predict from a frame it reads itself.
+
+##### `predict_source(source, *, grid, indices=None, batch_size=8)`
+
+Predict events of an `ArraySource` (e.g. `glacierfno.data.build_source`) from their own initial frames, with the training's xy/eta/tau slices.
+
+Yields `(rows, evolution)` per batch: the source rows and the physical `(b, C, nx, ny, neta, T)` evolution on the cropped grid, `T` the source's tau length after the training's `tauslice`. `grid` is the source's (uncropped).
+
+#### `training_slices(train_cfg) -> dict`
+
+The training config's crops as `slice` objects: `{'xyslice', 'etaslice', 'tauslice'}` (`[start, stop]` or `[start, stop, step]` in the config; absent or `None`: the whole axis), as `FluidDataset` applies them.
+
+#### `load_normalizer(model_dir)`
+
+The run's `Normalizer`; refuses a missing file.
+
+Scoring or predicting with raw data on a model trained on normalised data is silently wrong, and train.py writes `normalizer.npz` for every run (`name: none` included), so a missing file means a wrong `model_dir`: there is no fallback.
+
+#### `load_run_model(train_cfg: dict, model_dir, *, sample_x_shape, grid_params, device, checkpoint='best', checkpoint_epoch=None, log=print)`
+
+Build the run's model as training did, check its tau/eta grid, load the weights.
+
+`sample_x_shape` is the model input `(1, C, nx, ny, neta, T - 1)` and `grid_params` the effective (post-downsample, post-slice) grid; both matter only to the tau/eta-embedding model types. Returns `(model, checkpoint_path)`, the model in eval mode on `device`.
+
+#### `checkpoint_path(model_dir, checkpoint='best', checkpoint_epoch=None) -> Path`
+
+The checkpoint file for `checkpoint` in `'best'`, `'last'`, `'checkpoint_N'`.
+
+#### `resolve_model_dir(run_dir) -> Path`
+
+The checkpoint directory of a run: `run_dir/checkpoints` when it holds the normalizer, else `run_dir` itself (a checkpoint directory given directly).
+
+#### `physical_prediction(normalizer, x0, out)`
+
+Physical frames 1.. from the network output.
+
+`x0` is the normalised initial frame `(b, C, ..., 1)` and `out` the network output `(b, C, ..., T - 1)`, both numpy. The initial frame is put back in front so the normalizer's per-tau factors line up (it indexes tau positionally), then stripped. `Normalizer.inverse` keeps the float32 dtype.
+
+## glacierfno.hadronic
+
+### `glacierfno.hadronic`
+
+glacierfno.hadronic -- the hadronic comparison of hydro evolutions: per-event observables from the hadron files and smooth Cooper-Frye files that glacier-contrib's PyFnoHydro3d writes (`hadronize_evolution.py`: an evolution file -> X-SCAPE's SurfaceFinder -> iSS), for MUSIC and for FNO predictions of the same events.
+
+```text
+from glacierfno.hadronic import load_source, paired
+music = load_source("hadrons_a5/MUSIC")            # every *_hadrons.h5 in the folder
+fno = load_source("hadrons_a5/MV_s2")
+a, b = paired(music, fno)                          # the same events, in the same order
+a["dnch_deta"].mean(0), b["dnch_deta"].mean(0)
+```
+
+Per event (one hadron-file unit, its iSS samples averaged), from the sampled hadrons at the standard decay level (pyglacier.hadrons_h5.read_units). The samples of an event are independent draws from the same surface: `*_err` is the error of the event's mean over its samples (its sampling noise). The events are the independent units of an ensemble average: its error is the spread over the events, never over all samples.
+
+dnch_deta (E, len(ETA_EDGES) - 1) charged dN/deta (and dnch_deta_err; likewise dndy_err, meanpt_err, spectra_err) dndy (E, 3) pi, K, p (both charges), |y| < 0.5 meanpt (E, 3) their [GeV] spectra (E, 3, len(PT_EDGES) - 1) their dN/(dy dpT) [GeV^-1], |y| < 0.5 v2, v3 (E,) v_n{2} across samples: charged, |eta| < 1, 0.2 < pT < 3 GeV, the first half of the event's iSS samples correlated with the second half (independent samples of the same surface: no non-flow); v\*\_err, psi2, psi3 (both halves) dndphi2 (E, NPHI) charged |eta| < 1 per unit of phi - Psi_2, each half of the samples against the other half's plane, normalized to its mean surface the per-event surface checks of the hadron file's units/ (energy_ratio, ...)
+
+and from the `*_smoothcf.npz` next to each hadron file (noise free: direct pi+, K+, p, Boltzmann, ideal; use ratios between evolutions):
+
+sm_spectra (E, 3, npt) dN/(dy pT dpT), |y| < 0.5; sm_pt the pT grid sm_v2, sm_v3, sm_v4 (E,), sm_psi2.. : pT-integrated (0.2-3 GeV) over the three species sm_vn_pt[n] (E, npt) v_n(pT) of the three species together
+
+Events are identified by (MUSIC test file, row): `key` (E,) strings, so a prediction's events pair with MUSIC's (`paired`).
+
+#### `file_observables(path, decay_to='standard')`
+
+Per-event observables of one hadron file (see the module docstring) -> dict of arrays.
+
+#### `load_source(folder, cache=True, decay_to='standard')`
+
+Every `*_hadrons.h5` in `folder` (with its smooth Cooper-Frye file) -> one dict of per-event arrays. `cache`: keep the result in `folder/observables_cache.npz` and reuse it while no hadron file is newer.
+
+#### `paired(*sources)`
+
+The events all `sources` share, in one order -> the sources restricted to them.
+
+#### `smooth_observables(path, pt_min=0.2, pt_max=3.0)`
+
+The smooth Cooper-Frye file of a hadron file -> sm\_\* arrays (module docstring).
+
 ## glacierfno.eval
 
 ### `glacierfno.eval`
@@ -5703,12 +6017,16 @@ Reusable evaluation/inference helpers shared by the eval notebooks and the `work
 
 This centralises the two pieces that were previously copy-pasted across `eval_model/eval.py`, `eval_model/eval_gcs_setup.py` and `eval_model_web/app.py`:
 
-- `run_inference` — batched inference through the shared data pipeline (`FluidDataset` + collate), bit-identical to the training first-tau-repeat windowing + normalizer.
+- `run_inference` — batched inference through the shared data pipeline (`iter_inference` yields it batch by batch) (`FluidDataset` + collate), bit-identical to the training first-tau-repeat windowing + normalizer.
 - `compute_grid_coords` — physical (x, y, η, τ_out) coordinate arrays from the test array shape + grid params.
 
 plus a small torch checkpoint loader (`load_torch_state_dict` / `load_torch_model`) that understands the several state-dict layouts the training scripts emit.
 
 The heavy metric machinery still lives in `model_eval` (`ModelEval`); this module only covers the data → pred/true → coordinates path that feeds it.
+
+#### `SpeedCheck(e_active: float = 0.3, e_vacuum: float = 0.05)`
+
+Counts of predicted |v| > 1, fed batch by batch: overall, in matter (true e above `e_active`) and in vacuum (true e below `e_vacuum`), and the largest |v| in matter. `result()` is the `causality` block of `metrics_eval.json`.
 
 #### `run_inference(model, backend: str, device, data_test, normalizer, batch_size: int = 8, windowing=None)`
 
@@ -5730,6 +6048,14 @@ Returns:
 
 - `(model_out_phys, y_true_phys) : tuple[np.ndarray, np.ndarray]` – Physical-unit prediction and ground truth, each (N, C, nx, ny, neta, full_T - 1) (initial condition stripped).
 
+#### `iter_inference(model, backend: str, device, data, normalizer, batch_size: int = 8, windowing=None, *, indices=None, xyslice=None, etaslice=None, tauslice=None)`
+
+Batched inference, one batch at a time: yields `(pos, pred_b, true_b)`.
+
+The same computation as `run_inference` (shared `FluidDataset` + collate, the training windowing and normalizer), without collecting the results: `pos` is the position of the batch's first event among the scored events, `pred_b` and `true_b` are `(b, C, nx, ny, neta, full_T - 1)` in physical units. Memory is one batch, whatever the number of events, so callers that reduce each batch (`evaluate.py`: metrics, error summary, diagnostics, `predictions.h5`) can score any number of events.
+
+`data` is any `ArraySource` (ndarray, `EvolutionArray`, ...); `indices` picks events (rows) and `xyslice`/`etaslice`/`tauslice` trim each event as training did, read lazily per batch (see `FluidDataset`). The other arguments as for `run_inference`.
+
 #### `compute_grid_coords(data_test, grid: dict) -> dict`
 
 Physical coordinate arrays for an eval array + grid params.
@@ -5749,6 +6075,18 @@ Load a torch checkpoint file into `model` in place and return it.
 Extract a plain `{name: tensor}` state dict from a loaded checkpoint.
 
 Handles the layouts the training scripts emit: * a full checkpoint dict with a `'model_state_dict'` key, * a bare state dict (all values are tensors), * a `module.`-prefixed (DataParallel) dict — the prefix is stripped.
+
+#### `limit_speed(fields, v_max: float = 0.999)`
+
+Scale the velocity of every cell with |v| > `v_max` down to `v_max`, keeping its direction, in place. `fields` is `(..., 4, nx, ny, neta, T)` with channels (e, vx, vy, vz), physical units; e is untouched. Returns `fields`.
+
+The network output is not bounded: near the eta edges the true vz is close to tanh(eta_max) ~ 0.9999, and in vacuum the velocities are unconstrained, so predicted |v| > 1 is common there. Anything that builds u^mu = gamma (1, v) (Cooper-Frye, the hadronization in X-SCAPE) needs |v| < 1.
+
+#### `fill_vacuum(fields, eta, e_min: float = 0.05)`
+
+Bjorken flow where the PREDICTED energy density is below `e_min`: vx = vy = 0, vz = tanh(eta_s), in place. `fields` is `(..., 4, nx, ny, neta, T)` with channels (e, vx, vy, vz); `eta` the eta_s of its eta axis. Returns `fields`.
+
+A model trained with `vacuum_velocity_mask` has unconstrained velocities there (the loss never saw them): they are as large as the true values, and often superluminal. The prediction's own e decides, as it would at inference; e is untouched.
 
 ## glacierfno.model_eval
 
@@ -5867,6 +6205,22 @@ cRMSE_e0 is reported separately for channel 0 (energy density only), which is th
 Parameters:
 
 - **`itau`** (`int`, default: `-1` ) – τ step index for the spectral error map (bottom-left panel). Negative indices wrap from the end. Default -1 (last step).
+
+### `glacierfno.model_eval.StreamingModelEval(event_shape, tau_coords=None, eta_coords=None, channel_names=None, eps: float = 1e-10, active_threshold: Optional[float] = None, backend: str = 'numpy', device: Optional[str] = None)`
+
+Bases: `ModelEval`
+
+`ModelEval`'s metrics without holding the events: fed batch by batch.
+
+`add(pred_b, true_b)` takes the next events `(b, C, nx, ny, neta, T)`; the metric methods (`nrmse`, `rmse`, `max_error`, `brmse`, `crmse`, `vrmse`, `frmse`, `melr`, `wlr`, `spectral_error_map`, `energy_spectrum`, `summary`) and the plots then give the same numbers as `ModelEval` with the `numpy` backend on all events at once. Each batch is reduced in float64 to sums over its events (per-event metrics), sums of squares (pooled RMS), a running max, the spectral power per band and shell, and the mean |F_pred - F_true|^2 map; the ratios and square roots are taken at the end. Memory is one batch plus `C * nx * (ny//2+1) * neta * T` float64 for the spectral error map, independent of the number of events.
+
+`backend='torch'` reduces each batch on the accelerator (CUDA, else MPS, else CPU) in float32 (FFTs, and the radial shells as one matrix product), then adds the batch sums to the same float64 accumulators: about 1e-5 from the `numpy` numbers, and faster. The batch is moved to the device and freed again, so device memory is also one batch.
+
+Parameters as for `ModelEval`, with `event_shape = (C, nx, ny, neta, T)` in place of the arrays; `active_mask` is not supported (use `active_threshold`).
+
+#### `add(pred, true)`
+
+Reduce the next events `(b, C, nx, ny, neta, T)` into the running sums.
 
 ## Rollout
 
@@ -6049,7 +6403,27 @@ attrs          format_version, channel_names (JSON), meta (JSON: model_dir, chec
 
 `EvalPredictions` reads these lazily (`h5py` datasets, sliced on demand), or wraps arrays already in memory (`from_arrays`), so the plots in `glacierfno.eval_plots` work on both. An evaluation without `predictions.h5` opens from its summary alone: error maps, worst cells, event table and diagnostics then work, slices and contours do not.
 
-#### `EvalPredictions(pred, true, x, y, eta, tau, *, channel_names=None, event_index=None, meta=None, label=None, diag=None, metrics=None, errors=None, train_config_yaml=None, _file=None)`
+#### `PredictionsWriter(path, event_shape, n_events, coords, *, event_index=None, channel_names=None, meta=None, train_config_yaml=None)`
+
+`predictions.h5` written batch by batch (see `save_predictions`).
+
+`event_shape` is `(C, nx, ny, neta, T)`; `n_events` how many events the file holds, filled in order by `write(pred_b, true_b)` (extra events are ignored, so a caller can feed every batch). `close()` (or the `with` block) checks that all were written. Same layout and attributes as `save_predictions`.
+
+##### `write(pred, true)`
+
+Append the next events (b, C, nx, ny, neta, T); beyond `n_events` ignored.
+
+#### `ErrorSummaryAccumulator(coords, *, channel_names=None, event_index=None, k=20, v_cut=None)`
+
+The error summary of `compute_error_summary`, fed batch by batch.
+
+`add(pred_b, true_b)` takes the next events `(b, C, nx, ny, neta, T)`; `result()` returns `(arrays, info)`. `event_index` gives the source row of every event that will be added (default 0, 1, ...). Memory: the maps and the k worst cells per event and channel, not the fields.
+
+##### `result()`
+
+`(arrays, info)` over all events added, what `save_error_summary` writes.
+
+#### `EvalPredictions(pred, true, x, y, eta, tau, *, channel_names=None, event_index=None, meta=None, label=None, diag=None, metrics=None, errors=None, train_config_yaml=None, v_cut=None, _file=None)`
 
 Predicted and true fields of one evaluation, from a file or from arrays.
 
@@ -6071,11 +6445,13 @@ Events the evaluation scored: from the error summary, else the stored ones.
 
 Wrap in-memory arrays; `coords` as `compute_grid_coords` returns them.
 
-##### `open(path, label=None)`
+##### `open(path, label=None, v_cut='auto')`
 
-Open an evaluation directory (`odir` of `evaluate.py`) or its `predictions.h5`.
+See `_open`. `v_cut`: the velocity cut (GeV/fm^3), `None` for none, or `'auto'` (default): the `vacuum_velocity_mask` e_min of the training config if the run was trained with one (its velocities below it are unconstrained), else none.
 
-Loads `predictions.h5` if there, the error summary, `metrics_eval.json` and `diag/field_diagnostics.*` when present. Without `predictions.h5` the evaluation opens from its error summary alone. `label` defaults to the run's directory name.
+##### `training_v_cut()`
+
+The `vacuum_velocity_mask` e_min of the run's training config, or None.
 
 ##### `channel(ch)`
 
@@ -6085,11 +6461,11 @@ Channel index from an index or a name (`'e'` is accepted for `'ε'`).
 
 Index of the cell centre on `axis` nearest to `value`.
 
-##### `plane(which, event, channel, plane=('x', 'y'), at=None)`
+##### `plane(which, event, channel, plane=('x', 'y'), at=None, v_cut=None)`
 
 A 2D slice `(n_a, n_b)` of `'pred'`, `'true'` or `'diff'` (pred - true).
 
-`plane` names the two free axes, in display order (horizontal, vertical); `at` gives the other two in physical units (nearest cell); missing ones default to 0 for x, y and eta and to the first predicted step for tau.
+`plane` names the two free axes, in display order (horizontal, vertical); `at` gives the other two in physical units (nearest cell); missing ones default to 0 for x, y and eta and to the first predicted step for tau. For a velocity, cells with true e below the cut (`v_cut`, default the set's own; 0 = none) are NaN.
 
 ##### `fixed_values(plane, at=None)`
 
@@ -6099,9 +6475,13 @@ The physical values the two fixed axes of `plane` are actually taken at.
 
 Where `axis` is cut when `at` leaves it out: the cell nearest 0 for x, y and eta, the first predicted step for tau.
 
-##### `field(which, event, channel)`
+##### `field(which, event, channel, v_cut=None)`
 
-The whole `(nx, ny, neta, T)` field of one event and channel.
+The whole `(nx, ny, neta, T)` field of one event and channel; for a velocity, NaN where the true e is below the cut (`v_cut`, default the set's own; 0 = none).
+
+##### `below_cut(event, channel, v_cut=None)`
+
+Boolean `(nx, ny, neta, T)`: the cells whose velocity is cut (None if no cut).
 
 #### `save_predictions(path, pred, true, coords, *, event_index=None, channel_names=None, meta=None, train_config_yaml=None, n_events=None)`
 
@@ -6122,11 +6502,11 @@ How many events `save_predictions: value` stores out of `n_scored`.
 
 `false`/`null` -> 0; `true` -> the first `DEFAULT_SAVE_EVENTS` (10); `'all'` -> all; a number N -> the first N. Anything else raises `ValueError`.
 
-#### `compute_error_summary(pred, true, coords, *, channel_names=None, event_index=None, k=20)`
+#### `compute_error_summary(pred, true, coords, *, channel_names=None, event_index=None, k=20, v_cut=None)`
 
 Reductions of |pred - true| over all events: maps, per-event numbers, worst cells.
 
-`pred` and `true` are `(N, C, nx, ny, neta, T)`, numpy arrays or anything that returns one event by `pred[e]` (an `h5py` dataset); one event is read at a time. `coords` as `compute_grid_coords` returns them. Returns `(arrays, info)`, what `save_error_summary` writes.
+`pred` and `true` are `(N, C, nx, ny, neta, T)`, numpy arrays or anything that returns one event by `pred[e]` (an `h5py` dataset); one event is read at a time. `coords` as `compute_grid_coords` returns them. Returns `(arrays, info)`, what `save_error_summary` writes. `ErrorSummaryAccumulator` does the same batch by batch.
 
 #### `save_error_summary(odir, arrays, info)`
 
@@ -6136,21 +6516,21 @@ Write `error_summary.npz` and `error_summary.json` into `odir`.
 
 The summary in `odir` as one dict (arrays and info), or None.
 
-#### `worst_cells(ep, channel=0, k=10, events=None, source='auto')`
+#### `worst_cells(ep, channel=0, k=10, events=None, source='auto', v_cut=None)`
 
 The `k` cells with the largest |pred - true|, over the events given (default all).
 
 Returns a list of dicts, largest first: event (position among the scored events), event_index (its source row), the cell indices (ix, iy, ieta, itau), their coordinates, pred, true and the error, and the distance in cells to the nearest edge of each axis (`edge_x` ... `edge_tau`; 0 = on the edge). From the error summary (all scored events) when present and `k` is within what it kept, else from the stored fields.
 
-#### `abs_error_map(ep, channel, keep=('eta', 'tau'), stat='max', events=None, source='auto', return_n=False)`
+#### `abs_error_map(ep, channel, keep=('eta', 'tau'), stat='max', events=None, source='auto', return_n=False, v_cut=None)`
 
 |pred - true| reduced over the events and the axes not in `keep`.
 
-`stat` is `'max'` or `'mean'`. Returns an array over `keep` (array axis order). `source='auto'` takes the error summary (all scored events) for keep = (eta, tau) or (x, y) when present and `events` is None, else the stored fields (one event read at a time). With `return_n`, also the number of events it covers.
+`stat` is `'max'` or `'mean'`. Returns an array over `keep` (array axis order). `source='auto'` takes the error summary (all scored events) for keep = (eta, tau) or (x, y) when present and `events` is None, else the stored fields (one event read at a time). With `return_n`, also the number of events it covers. With a velocity cut (`v_cut`, default the set's own), velocity errors of cells with true e below it count as 0; the summary is used only if it was made with that cut.
 
-#### `event_table(ep, channel=0)`
+#### `event_table(ep, channel=0, v_cut=None)`
 
-One row per scored event, largest error first: max and rms |pred - true| of the channel, the largest |true| value, and whether its fields are stored (viewable).
+One row per scored event, largest error first: max and rms |pred - true| of the channel, the largest |true| value, and whether its fields are stored (viewable). With a velocity cut that the error summary was not made with, only the stored events (from their fields).
 
 #### `same_events(sets)`
 
@@ -6194,11 +6574,11 @@ Transverse averages against η_s at a few τ: the truth (black) and each run.
 
 `channel`: one channel (index or name), `'vr'` or `'vT'`, a list of them, or `'all'` (ε, vx, vy, vz, v_r; one pair of rows each). ε is the plain mean over x and y; velocities are energy-weighted (`eta_profiles`). One column per τ (default: the first step, ~2 and ~5 fm/c later), averaged over the stored events (`events`: one event or a list). Under each profile, with `ratio`, prediction / truth for ε and prediction − truth for a velocity.
 
-#### `eta_profiles(ep, quantities=PROFILE_QUANTITIES, tau=None, events=None)`
+#### `eta_profiles(ep, quantities=PROFILE_QUANTITIES, tau=None, events=None, v_cut=None)`
 
 Transverse averages against eta_s at one tau: `{q: (truth, prediction)}` and eta.
 
-Quantities: `'ε'` (or `'e'`) the plain mean over x and y; `'vx'`, `'vy'`, `'vz'` the energy-weighted means sum(e v) / sum(e); `'vr'` the energy-weighted radial velocity about the slice's energy centroid; `'vT'` the energy-weighted |v_T|. The weights are the TRUE e for both truth and prediction, so a difference is a velocity error, not a shift of the weights. Averaged over the stored events (`events`: one event or a list); a slice without energy gives NaN.
+Quantities: `'ε'` (or `'e'`) the plain mean over x and y; `'vx'`, `'vy'`, `'vz'` the energy-weighted means sum(e v) / sum(e); `'vr'` the energy-weighted radial velocity about the slice's energy centroid; `'vT'` the energy-weighted |v_T|. The weights are the TRUE e for both truth and prediction, so a difference is a velocity error, not a shift of the weights. Averaged over the stored events (`events`: one event or a list); a slice without energy gives NaN. With a velocity cut (`v_cut`, default the set's own; 0 = none) the velocity averages use only cells with true e at or above it.
 
 #### `eta_profile(ep, channel=0, tau=None, events=None)`
 
@@ -6690,8 +7070,11 @@ Read by `evaluate.py`. The architecture and the data preparation come from the t
 | `overwrite_cache`                       |                      | `false`                                                                  | fetch again                                                                                                                                                                                                                                                                             |
 | `gcs_key_file`                          | *commented*          | the training run's (when its files are scored)                           | GCS key                                                                                                                                                                                                                                                                                 |
 | `active_threshold`                      | `0.3`                | `0.3`                                                                    | energy-density mask in GeV/fm³ for the relative metrics; `0` = off                                                                                                                                                                                                                      |
-| `eval_batch_size`                       | `8`                  | `8`                                                                      | inference batch size                                                                                                                                                                                                                                                                    |
-| `metric_backend`                        | `numpy`              | `numpy`                                                                  | `numpy` or `torch` (FFT metrics on the GPU)                                                                                                                                                                                                                                             |
+| `eval_batch_size`                       | `8`                  | `8`                                                                      | events per batch, for the forward pass and the scoring (memory grows with it)                                                                                                                                                                                                           |
+| `metric_backend`                        | `numpy`              | `numpy`                                                                  | `numpy` (float64, CPU) or `torch` (float32 on the GPU, faster); per batch either way                                                                                                                                                                                                    |
+| `vacuum_fill`                           | *commented* (`null`) | `null`                                                                   | where the predicted e is below it: Bjorken velocities, before scoring                                                                                                                                                                                                                   |
+| `error_summary_v_cut`                   | *commented* (`auto`) | `auto`                                                                   | velocity errors below this true e count as 0 in the error summary                                                                                                                                                                                                                       |
+| `velocity_limit`                        | *commented* (`null`) | `null`                                                                   | scale predicted                                                                                                                                                                                                                                                                         |
 | `odir`                                  | `./out_eval`         | `./out_eval`                                                             | `metrics_eval.json`, `dashboard.png`, `nrmse_heatmap.png`                                                                                                                                                                                                                               |
 | `save_figures`                          | `true`               | `true`                                                                   | write the figures: `dashboard.png`, `nrmse_heatmap.png`, `contours.png`, `error_map.png`                                                                                                                                                                                                |
 | `save_predictions`                      | *commented*          | `false`                                                                  | `true` (the first 10 events), N (the first N) or `all`: write `odir/predictions.h5`, prediction and truth in physical units, for `glacierfno.eval_plots` and the viewers in `notebooks/` ([Looking at predictions](https://glacier-hic.github.io/glacier-ml-fno/train/viewer/index.md)) |
@@ -6841,16 +7224,17 @@ glacier-ml-fno was **FNO4d**. On 2026-12-14 the repository moved to the glacier-
 
 ## Timeline
 
-| date         | where                                                 | what                                                                                                                                                                                                                                                                                                                      |
-| ------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-05-10   | Codeberg, `jhputschke/FNO4d`                          | first commit: the 4D fork of neuraloperator, the MLX port, training scripts                                                                                                                                                                                                                                               |
-| 2026-05 – 06 | Codeberg                                              | tags `0.1` to `0.7.6`: install scripts, training refactored into `loc_libs` with YAML configs and normalization, GCS data, evaluation metrics, the C++/MLX inference library (#12), τ/η embedding (#15, `0.7`), `CausalFNO4D` (#16), the embedding grid stored with the model (#17, `0.7.5`), downsampling (#18, `0.7.6`) |
-| 2026-06 – 07 | Codeberg                                              | DataLoader fork safety (#19), the unified data pipeline (#20)                                                                                                                                                                                                                                                             |
-| 2026-09      | Codeberg                                              | iterative rollout and the `LogLoTauEta` trunk, ported to MLX (#21); `fast_data`, a standalone 3+1D hydro generator, and its comparison with MUSIC (#22, #23, #24); the HDF5 pair files of js-contrib (#25), Blosc-zstd compression (#26), repeated-collision checks (#27)                                                 |
-| 2026-10 – 11 | Codeberg                                              | shared-background pair files, training on `arr`, `arr_bg` or both legs (#28); the `fast_data` liquefier in the Bjorken frame (#29, #30)                                                                                                                                                                                   |
-| 2026-11-07   | Codeberg and the private GitHub repository `FNO4dDev` | the last FNO4d commit, tagged `fno4d-final`                                                                                                                                                                                                                                                                               |
-| 2026-12-14   | GitHub, `glacier-hic/glacier-ml-fno`                  | the private repository transferred to glacier-hic; cleanup, the `glacierfno` package, the reader on `pyglacier.evolution_layout`; public                                                                                                                                                                                  |
-| 2026-12-15   |                                                       | training on the full grid by default; fixes found while writing this site (below); the first release, `glacier-v0.1.0` ([CHANGELOG](https://github.com/glacier-hic/glacier-ml-fno/blob/main/CHANGELOG.md))                                                                                                                |
+| date            | where                                                 | what                                                                                                                                                                                                                                                                                                                      |
+| --------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-05-10      | Codeberg, `jhputschke/FNO4d`                          | first commit: the 4D fork of neuraloperator, the MLX port, training scripts                                                                                                                                                                                                                                               |
+| 2026-05 – 06    | Codeberg                                              | tags `0.1` to `0.7.6`: install scripts, training refactored into `loc_libs` with YAML configs and normalization, GCS data, evaluation metrics, the C++/MLX inference library (#12), τ/η embedding (#15, `0.7`), `CausalFNO4D` (#16), the embedding grid stored with the model (#17, `0.7.5`), downsampling (#18, `0.7.6`) |
+| 2026-06 – 07    | Codeberg                                              | DataLoader fork safety (#19), the unified data pipeline (#20)                                                                                                                                                                                                                                                             |
+| 2026-09         | Codeberg                                              | iterative rollout and the `LogLoTauEta` trunk, ported to MLX (#21); `fast_data`, a standalone 3+1D hydro generator, and its comparison with MUSIC (#22, #23, #24); the HDF5 pair files of js-contrib (#25), Blosc-zstd compression (#26), repeated-collision checks (#27)                                                 |
+| 2026-10 – 11    | Codeberg                                              | shared-background pair files, training on `arr`, `arr_bg` or both legs (#28); the `fast_data` liquefier in the Bjorken frame (#29, #30)                                                                                                                                                                                   |
+| 2026-11-07      | Codeberg and the private GitHub repository `FNO4dDev` | the last FNO4d commit, tagged `fno4d-final`                                                                                                                                                                                                                                                                               |
+| 2026-12-14      | GitHub, `glacier-hic/glacier-ml-fno`                  | the private repository transferred to glacier-hic; cleanup, the `glacierfno` package, the reader on `pyglacier.evolution_layout`; public                                                                                                                                                                                  |
+| 2026-12-15      |                                                       | training on the full grid by default; fixes found while writing this site (below); the first release, `glacier-v0.1.0` ([CHANGELOG](https://github.com/glacier-hic/glacier-ml-fno/blob/main/CHANGELOG.md))                                                                                                                |
+| 2026-12-15 – 16 |                                                       | the training image (#8); the vz target, the one-sided H1 loss and other training options, field diagnostics and the evaluation viewers (#9); release `glacier-v0.2.0`                                                                                                                                                     |
 
 ## What changed in the move
 

@@ -2,13 +2,20 @@
 
 One path reads the training data for every model, both backends (PyTorch and MLX) and every place the files can be: local disk, the OSDF or Google Cloud Storage. It finds or fetches the files, opens them as one lazy array, reads each batch with one HDF5 selection per sample into one buffer, and normalizes and windows the whole batch at once inside the DataLoader workers. This section describes the pieces; the implementation is [`python/glacierfno/data/`](https://github.com/glacier-hic/glacier-ml-fno/tree/main/python/glacierfno/data) and [`python/glacierfno/remote.py`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/python/glacierfno/remote.py).
 
+It runs in two halves. First the files become one lazy array, opened once per run:
+
 ```mermaid
 flowchart LR
   F[("HDF5 files<br/>local · osdf:// · gs://")] --> R["resolve_inputs<br/>download or stream"]
   R --> S["build_source<br/>EvolutionArray"]
   S -.->|"downsample:"| V["DownsampledArrayView"]
-  S --> D["FluidDataset<br/>slices, split"]
-  V --> D
+```
+
+Then the array is sliced and split, and every batch is read, normalized and windowed in the workers:
+
+```mermaid
+flowchart LR
+  A["EvolutionArray<br/>(or its downsampled view)"] --> D["FluidDataset<br/>slices, split"]
   D --> C["collate<br/>normalize · window · tensor"]
   C --> L["DataLoader<br/>workers · prefetch"]
   L --> T["train.py · evaluate.py"]

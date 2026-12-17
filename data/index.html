@@ -22,7 +22,7 @@
       
       
       <link rel="icon" href="../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
     
     
       
@@ -30,10 +30,10 @@
       
     
     
-      <link rel="stylesheet" href="../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -2353,12 +2353,15 @@ and normalizes and windows the whole batch at once inside the DataLoader workers
 describes the pieces; the implementation is
 <a href="https://github.com/glacier-hic/glacier-ml-fno/tree/main/python/glacierfno/data"><code>python/glacierfno/data/</code></a>
 and <a href="https://github.com/glacier-hic/glacier-ml-fno/blob/main/python/glacierfno/remote.py"><code>python/glacierfno/remote.py</code></a>.</p>
+<p>It runs in two halves. First the files become one lazy array, opened once per run:</p>
 <pre class="mermaid"><code>flowchart LR
   F[("HDF5 files&lt;br/&gt;local · osdf:// · gs://")] --&gt; R["resolve_inputs&lt;br/&gt;download or stream"]
   R --&gt; S["build_source&lt;br/&gt;EvolutionArray"]
-  S -.-&gt;|"downsample:"| V["DownsampledArrayView"]
-  S --&gt; D["FluidDataset&lt;br/&gt;slices, split"]
-  V --&gt; D
+  S -.-&gt;|"downsample:"| V["DownsampledArrayView"]</code></pre>
+<p>Then the array is sliced and split, and every batch is read, normalized and windowed in the
+workers:</p>
+<pre class="mermaid"><code>flowchart LR
+  A["EvolutionArray&lt;br/&gt;(or its downsampled view)"] --&gt; D["FluidDataset&lt;br/&gt;slices, split"]
   D --&gt; C["collate&lt;br/&gt;normalize · window · tensor"]
   C --&gt; L["DataLoader&lt;br/&gt;workers · prefetch"]
   L --&gt; T["train.py · evaluate.py"]</code></pre>
@@ -2610,10 +2613,10 @@ file.</p>
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
         <script src="../assets/mathjax.js"></script>
       

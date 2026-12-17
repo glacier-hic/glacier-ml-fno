@@ -55,7 +55,7 @@ It is a number (every axis), a list `[x, y, eta, tau]` or a dict; x and y need n
 
 ## What it costs in memory
 
-The spectral weights dominate. `workflow_torch/_model.py` builds the plain FNO with dense weights (no factorization), so every layer holds a complex tensor of shape `$(C, C, n_x, n_y, n_\eta, n_\tau/2+1)$`. With the default `hidden_channels: 16`:
+The spectral weights dominate. `glacierfno.model_builder` (re-exported by `workflow_torch/_model.py`) builds the plain FNO with dense weights (no factorization), so every layer holds a complex tensor of shape `$(C, C, n_x, n_y, n_\eta, n_\tau/2+1)$`. With the default `hidden_channels: 16`:
 
 `$16 \cdot 16 \cdot 32 \cdot 32 \cdot 16 \cdot 9 = 37\,748\,736 \ \text{complex weights per layer}, \qquad 4 \text{ layers} \to 1152\ \text{MiB in complex64}.$`
 

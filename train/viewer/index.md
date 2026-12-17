@@ -52,6 +52,22 @@ Stored fields cover a few events; the error summary covers every scored event at
 
 The viewers use it for the error maps, the worst cells and a table of the events ranked by their largest error, which also says whether an event's fields are stored. To look at an event that is not, evaluate again with `save_predictions: all`, or with `eval_input_files` and `nevents` narrowed to it. An evaluation directory without `predictions.h5` opens from its summary alone: then the error maps, tables and diagnostics show, and slices and contours do not.
 
+## Velocities of a model trained with a vacuum mask
+
+A model trained with `vacuum_velocity_mask: {e_min: 0.05}` never saw the velocities of cells with a true e below e_min. Its velocities there, in the vacuum around the fireball and in the grid corners, are unconstrained, and often superluminal. In the larger check, MV_s2's vx error was 0.005 above e = 0.05, but 0.11 below it. Such a run therefore opens with a **velocity cut** at its e_min, taken from the training config stored in `predictions.h5`:
+
+- **Slices and contours** show velocities only where the true e is at or above the cut. Below it the cells are blank, for the truth too, so like is compared with like.
+- **The η profiles** average velocities only over those cells.
+- **The error maps, worst cells and event table** count velocity errors below the cut as 0. The error summary of `evaluate.py` does the same (`error_summary_v_cut`, by default the training's e_min). An older summary made without the cut is not used for velocities; the stored fields are, and the title gives the number of events.
+- **Every figure with a cut velocity says so:** "velocities only where true e ≥ 0.05 GeV/fm³".
+- **ε is never cut.**
+
+The cut is far outside the matter. With the production's equation of state (MUSIC EOS 91, hotQCD and the SMASH hadron list), e = 0.05 GeV/fm³ is T ≈ 120 MeV. Freeze-out at T = 150 MeV is e = 0.243 GeV/fm³, about 5× higher, and the metrics' `active_threshold` of 0.3 GeV/fm³ is about 154 MeV.
+
+When runs are compared, the largest cut among them applies to all, so a baseline is shown on the same cells as the masked model. `EvalPredictions.open(path, v_cut=None)` opens without a cut. `v_cut=0.1` sets one, and so does `ep.v_cut = 0.1` after opening.
+
+For output that is defined everywhere, for example before building u^μ, `evaluate.py`'s `vacuum_fill: 0.05` sets the velocities to Bjorken flow (vx = vy = 0, vz = tanh η_s) where the *predicted* e is below 0.05. `glacierfno.eval.fill_vacuum` does the same for any prediction.
+
 ## The Jupyter notebook
 
 ```bash

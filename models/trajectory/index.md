@@ -37,7 +37,7 @@ flowchart LR
 
 ## The model cannot tell you which mode it is in
 
-No layer of any model depends on the windowing mode: shapes, parameters and state-dict keys are identical. The mode reaches the model only through the values in `x` and the `$\tau$` labels of the embedding. For the τ/η models one number differs, the origin of the `$\tau$` grid: output-labelled in `trajectory` mode (`$\tau_0 + \Delta\tau$`, because slice `$i$` is asked for `$\tau_{i+1}$`), input-labelled in the autoregressive modes (`$\tau_0$`). `tau_grid_origin` in `workflow_torch/_model.py` chooses it, and it is stored with the checkpoint.
+No layer of any model depends on the windowing mode: shapes, parameters and state-dict keys are identical. The mode reaches the model only through the values in `x` and the `$\tau$` labels of the embedding. For the τ/η models one number differs, the origin of the `$\tau$` grid: output-labelled in `trajectory` mode (`$\tau_0 + \Delta\tau$`, because slice `$i$` is asked for `$\tau_{i+1}$`), input-labelled in the autoregressive modes (`$\tau_0$`). `tau_grid_origin` in `build_model` (`glacierfno.model_builder`) chooses it, and it is stored with the checkpoint.
 
 Feed a trajectory-trained model an autoregressive batch and nothing complains: the shapes fit and plausible numbers come out for a task it never learned.
 
@@ -118,4 +118,4 @@ The rollout feeds back `output[..., -1:]` and calls the model on a prefix of len
 
 - **Exposure-bias mitigation.** Training is teacher-forced in every mode; no pushforward, unrolled training or scheduled sampling. The gap to the rollout is measured, not reduced.
 - **A trained one-step operator for physics.** The recorded comparisons are all on the `trajectory` task ([Choosing a model](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/index.md)).
-- **A 3+1D model inside X-SCAPE.** GLACIER's `PyFNOHydro` runs a trajectory-style model in one call, but stores a 2+1D, boost-invariant evolution ([GLACIER: Live PyTorch FNO hydro](https://glacier-hic.github.io/glacier/python/fno/)).
+- **A one-step model inside X-SCAPE.** glacier-contrib's PyFnoHydro3d runs a trajectory-style model in one call ([GLACIER: 3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/)); a rollout model would need a rollout there.

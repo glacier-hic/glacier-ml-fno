@@ -22,7 +22,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
     
     
       
@@ -30,10 +30,10 @@
       
     
     
-      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -1587,6 +1587,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#prediction-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Prediction files
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#hadronic-validation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hadronic validation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#in-your-own-code" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2523,6 +2545,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#prediction-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Prediction files
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#hadronic-validation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hadronic validation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#in-your-own-code" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2591,17 +2635,39 @@ validate a model with final hadron spectra and <span class="arithmatex">\(v_n\)<
 <li><strong>Loads <code>normalizer.npz</code></strong> from <code>model_dir</code>, and stops if it is missing.</li>
 <li><strong>Builds the model and loads the checkpoint</strong>; for models with a τ/η embedding, checks the
    rebuilt grid against <code>embedding_grid.json</code>.</li>
-<li><strong>Runs inference</strong> with <code>glacierfno.eval.run_inference</code>, through <code>FluidDataset</code> and the
-   training collate, so the input is built exactly as in training. A <code>trajectory</code> model is
+<li><strong>Runs inference</strong> with <code>glacierfno.eval.iter_inference</code>, through <code>FluidDataset</code> and the
+   training collate, so the input is built exactly as in training. The events are read
+   lazily, <code>eval_batch_size</code> at a time. A <code>trajectory</code> model is
    scored with <code>trajectory</code> input; a model trained on windows is scored with
    <code>autoregressive</code> input (teacher forcing over the whole trajectory), since short windows
    cannot be assembled into a trajectory.</li>
 <li><strong>Inverts</strong> prediction and truth to physical units (the initial condition is put back at τ
    index 0 first, so the per-τ factors line up), and drops the initial frame: both are
    <code>(N, 4, nx, ny, neta, T-1)</code>.</li>
-<li><strong>Scores</strong> them with <code>ModelEval</code>, prints the summary and a per-field table, and writes the
-   outputs.</li>
+<li><strong>Scores each batch</strong> as it comes: the metrics (<code>StreamingModelEval</code>), the error summary,
+   the field diagnostics and <code>predictions.h5</code> are reduced batch by batch, and the batch is
+   dropped. Then it prints the summary and a per-field table and writes the outputs.</li>
 </ol>
+<div class="admonition warning">
+<p class="admonition-title">Predicted speeds above light speed</p>
+<p>The network output is not bounded. Near the η edges the true vz is close to
+tanh(4.84) ≈ 0.9999, and in vacuum the velocities are unconstrained, so predicted |v| &gt; 1
+is common: 10% of the cells with true e &gt; 0.3 for a baseline <code>fno</code> (raw vz) on the
+Au+Au test set, up to |v| = 1.10. <code>metrics_eval.json</code> reports it under <code>causality</code>
+(<code>superluminal_frac_active</code>, <code>_vacuum</code>, <code>_all</code>, <code>v_max_active</code>), counted on the raw
+output. <code>velocity_limit: 0.999</code> rescales those cells before scoring and storing.
+Anything that builds u^μ from the prediction (Cooper–Frye, hadronization) needs the limit:
+<code>glacierfno.eval.limit_speed(fields, 0.999)</code>.</p>
+</div>
+<div class="admonition note">
+<p class="admonition-title">Memory does not grow with the number of events</p>
+<p>Peak memory is one batch, about 5 GB per event on the 64 × 64 × 32 × 112 grid, plus
+the model. With <code>metric_backend: numpy</code> the numbers are those of <code>ModelEval</code> with the
+<code>numpy</code> backend on all events at once (tested to 1e-10). <code>torch</code> reduces each batch on
+the GPU in float32, like <code>ModelEval</code>'s <code>torch</code> backend. Before December 2026, <code>evaluate.py</code> held every event's
+fields in float32 and float64 together with their FFTs. Scoring 40 such events then
+needed more than the GB10's 121 GB, with either metric backend.</p>
+</div>
 <h2 id="config-keys">Config keys<a class="headerlink" href="#config-keys" title="Permanent link">¶</a></h2>
 <p><a href="https://github.com/glacier-hic/glacier-ml-fno/blob/main/workflow_torch/config_eval.yaml"><code>config_eval.yaml</code></a>:</p>
 <table>
@@ -2666,12 +2732,27 @@ validate a model with final hadron spectra and <span class="arithmatex">\(v_n\)<
 <tr>
 <td><code>eval_batch_size</code></td>
 <td><code>8</code></td>
-<td>inference batch size</td>
+<td>events per batch, for the forward pass and the scoring; memory grows with it, not with the number of events</td>
 </tr>
 <tr>
 <td><code>metric_backend</code></td>
 <td><code>numpy</code></td>
-<td><code>numpy</code> (float64) or <code>torch</code> (float32 on the GPU, faster FFTs)</td>
+<td><code>numpy</code> (float64 on the CPU, the reference) or <code>torch</code> (float32 on the GPU, several times faster, about 1e-5 from <code>numpy</code>); per batch either way</td>
+</tr>
+<tr>
+<td><code>vacuum_fill</code></td>
+<td><code>null</code></td>
+<td>e_min: where the <em>predicted</em> e is below it, vx = vy = 0 and vz = tanh η_s (Bjorken) before scoring and storing; for models trained with <code>vacuum_velocity_mask</code> (<a href="../viewer/">Looking at predictions</a>)</td>
+</tr>
+<tr>
+<td><code>error_summary_v_cut</code></td>
+<td><code>auto</code></td>
+<td>velocity errors of cells with true e below it count as 0 in the error summary; <code>auto</code> = the training's <code>vacuum_velocity_mask</code> e_min, if any</td>
+</tr>
+<tr>
+<td><code>velocity_limit</code></td>
+<td><code>null</code></td>
+<td>v_max: predicted |v| &gt; v_max is scaled down to v_max (direction kept) before scoring and storing; <code>null</code> scores the raw output. The fraction of predicted |v| &gt; 1 is reported either way</td>
 </tr>
 <tr>
 <td><code>odir</code></td>
@@ -2948,31 +3029,95 @@ error there changes <span class="arithmatex">\(u^\tau\)</span> a lot. That is wh
 the forward region is reported on its own; a predicted <span class="arithmatex">\(|v| \ge 1\)</span> is scaled back to 0.999. The
 JSON holds the summary numbers (first three τ steps, means), the NPZ the full arrays, the PNG
 the profiles.</p>
+<h2 id="prediction-files">Prediction files<a class="headerlink" href="#prediction-files" title="Permanent link">¶</a></h2>
+<p><code>workflow_torch/predict.py</code> writes a run's predictions as hydro-evolution files, in the layout
+of the production files (<code>pyglacier</code>'s <code>FnoH5Writer</code>), so whatever reads the MUSIC file reads
+the prediction: glacier's readers, <code>build_source</code>, the freeze-out and hadronization of the
+hadronic validation.</p>
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nb">cd</span><span class="w"> </span>workflow_torch
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>python<span class="w"> </span>predict.py<span class="w"> </span>--run<span class="w"> </span>runs/larger_check/MV_s2<span class="w"> </span>--checkpoint<span class="w"> </span>best<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">    </span>--out-dir<span class="w"> </span>~/Glacier/hadronic_validation/predictions<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">    </span>~/prod/hydro/AuAu_0_10_v1/test/AuAu_0_10_v1_test_0001.h5
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="c1"># -&gt; AuAu_0_10_v1_test_0001_MV_s2_best.h5</span>
+</code></pre></div>
+<p>Each event is predicted from its own τ<sub>0</sub> frame by <code>glacierfno.inference.FnoPredictor</code>
+(the normalization and the vz target undone, physical units). Frame 0 is the source's, every
+other frame the network's, and <code>ntau_freezeout</code> counts all frames. Nothing is clipped unless
+<code>--v-max</code> (<code>limit_speed</code>) or <code>--vacuum-e-min</code> (<code>fill_vacuum</code>) is given. The root attributes
+keep the source file's production provenance and add <code>evolution_source = fno_prediction</code>,
+<code>source_file</code>, <code>source_rows</code>, <code>fno_info</code> (run, checkpoint, transforms, versions, JSON) and the
+training config; <code>diag/</code> holds per event the source row, the source's freeze-out frame and
+time, the predicted e maximum of the last frame and the largest |v| where e &gt; 0.3 GeV/fm³.
+<code>--events 0:5</code> or <code>0,3,4</code> picks rows; an existing output file is refused.</p>
+<p>The predictions equal <code>evaluate.py</code>'s for the same events batched the same way (<code>--batch-size</code>,
+default 2). Another batch size moves single cells by up to about 1e-2 relative (GPU arithmetic).
+On the GB10 a 5-event file of the 64 × 64 × 32 × 112 grid takes about 20 s and 0.8 GB on disk
+(Blosc, lossless).</p>
+<h2 id="hadronic-validation">Hadronic validation<a class="headerlink" href="#hadronic-validation" title="Permanent link">¶</a></h2>
+<p>The prediction files go through the same freeze-out and hadronization as MUSIC's own evolution
+of the same events, in glacier-contrib's PyFnoHydro3d (<code>example/hadronize_evolution.py</code>):
+evolution on the FNO grid → X-SCAPE's SurfaceFinder at T_sw = 150 MeV → iSS (oversampled,
+resonance decays) → a pyglacier hadron file, plus a noise-free smooth Cooper–Frye file with the
+spectra and flow vectors of direct π⁺, K⁺, p. Both evolutions get the same EoS, speed limit,
+lattice and iSS seed, so the hadrons differ only through the predicted (e, v). The freeze-out is
+ideal (the files hold no viscous stress) and there is no afterburner: a comparison of the
+evolutions, not with data.</p>
+<p><code>glacierfno.hadronic</code> reads those files into per-event observables (charged dN/dη, identified
+spectra, dN/dy and ⟨pT⟩, v2 and v3 from the event plane, dN/d(φ − Ψ2), the smooth v_n and Ψ_n,
+the surface checks) and pairs the events of several sources; <code>notebooks/hadronic_comparison.ipynb</code>
+plots MUSIC against the models.</p>
+<div class="language-python highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.hadronic</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_source</span><span class="p">,</span> <span class="n">paired</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="n">music</span><span class="p">,</span> <span class="n">fno</span> <span class="o">=</span> <span class="n">paired</span><span class="p">(</span><span class="n">load_source</span><span class="p">(</span><span class="s2">"hadrons_a5/MUSIC"</span><span class="p">),</span> <span class="n">load_source</span><span class="p">(</span><span class="s2">"hadrons_a5/MV_s2"</span><span class="p">))</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="p">(</span><span class="n">fno</span><span class="p">[</span><span class="s2">"sm_v2"</span><span class="p">]</span> <span class="o">/</span> <span class="n">music</span><span class="p">[</span><span class="s2">"sm_v2"</span><span class="p">])</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span>          <span class="c1"># noise-free v2 ratio, event by event</span>
+</code></pre></div>
+<p><strong>What it found</strong> for the <a href="../../models/choosing/#auau-the-larger-check">larger check</a>'s
+runs: MV's hadrons are within 1–3 % of MUSIC's; its two seeds differ by about 3 % in every
+yield, an offset in the energy scale rather than in shapes. On the first test event, for
+example, MV_s2 gives dN<sub>ch</sub>/dη = 586 at |η| &lt; 0.5 against MUSIC's 574, 1–2 % apart at
+every |η| up to 4, and π<sup>+</sup> ⟨p<sub>T</sub>⟩ 0.491 against 0.495 GeV.</p>
+<p><strong>Without prediction files.</strong> PyFnoHydro3d also predicts live, with the same <code>FnoPredictor</code>:
+<code>LiveFnoEvolution</code> (or <code>hadronize_evolution.py FILE --fno-run RUN</code>) reads only each event's
+first frame from the MUSIC file and predicts on the GPU; at <code>predict.py</code>'s batch size (2) its
+evolution and hadrons equal the file route's bit for bit. <code>FnoHydro3d</code> goes one step further and
+runs the model as the hydro of a GLACIER job, from the 3D MC-Glauber strings on, as MUSIC
+would run in production: GLACIER's
+<a href="https://glacier-hic.github.io/glacier/contribs/fno3d/">3+1D FNO hydro</a> page.</p>
 <h2 id="in-your-own-code">In your own code<a class="headerlink" href="#in-your-own-code" title="Permanent link">¶</a></h2>
 <p>The pieces of <code>evaluate.py</code> are importable. <code>ModelEval</code> takes any pair of arrays in physical
 units; here it scores the simplest baseline, the initial condition held fixed, on the two
 validation events:</p>
-<div class="language-python highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_source</span>
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.eval</span><span class="w"> </span><span class="kn">import</span> <span class="n">compute_grid_coords</span>
-<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.model_eval</span><span class="w"> </span><span class="kn">import</span> <span class="n">ModelEval</span>
-<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>
-<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="n">source</span><span class="p">,</span> <span class="n">grid</span> <span class="o">=</span> <span class="n">build_source</span><span class="p">(</span><span class="n">paths</span><span class="p">)</span>
-<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="n">events</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">source</span><span class="p">[</span><span class="mi">8</span><span class="p">:</span><span class="mi">10</span><span class="p">])</span>                            <span class="c1"># (2, 4, 64, 64, 32, 112)</span>
-<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="n">true</span> <span class="o">=</span> <span class="n">events</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">:]</span>                                       <span class="c1"># the T-1 output frames</span>
-<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="n">pred</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">repeat</span><span class="p">(</span><span class="n">events</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="p">:</span><span class="mi">1</span><span class="p">],</span> <span class="n">true</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>   <span class="c1"># u_0 at every tau</span>
-<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>
-<a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="n">coords</span> <span class="o">=</span> <span class="n">compute_grid_coords</span><span class="p">(</span><span class="n">events</span><span class="p">,</span> <span class="n">grid</span><span class="p">)</span>
-<a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="n">ev</span> <span class="o">=</span> <span class="n">ModelEval</span><span class="p">(</span><span class="n">pred</span><span class="o">=</span><span class="n">pred</span><span class="p">,</span> <span class="n">true</span><span class="o">=</span><span class="n">true</span><span class="p">,</span>
-<a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a>               <span class="n">tau_coords</span><span class="o">=</span><span class="n">coords</span><span class="p">[</span><span class="s2">"tau_out_coords"</span><span class="p">],</span> <span class="n">eta_coords</span><span class="o">=</span><span class="n">coords</span><span class="p">[</span><span class="s2">"eta_coords"</span><span class="p">],</span>
-<a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a>               <span class="n">active_threshold</span><span class="o">=</span><span class="mf">0.3</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="s2">"torch"</span><span class="p">)</span>
-<a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a><span class="nb">print</span><span class="p">(</span><span class="n">ev</span><span class="o">.</span><span class="n">summary</span><span class="p">())</span>                  <span class="c1"># the scalars of metrics_eval.json</span>
-<a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a><span class="n">nrmse</span> <span class="o">=</span> <span class="n">ev</span><span class="o">.</span><span class="n">nrmse</span><span class="p">()</span>                   <span class="c1"># (C, neta, T)</span>
-<a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a><span class="n">fig</span> <span class="o">=</span> <span class="n">ev</span><span class="o">.</span><span class="n">plot_dashboard</span><span class="p">(</span><span class="n">channel</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">ieta</span><span class="o">=</span><span class="mi">16</span><span class="p">,</span> <span class="n">itau</span><span class="o">=</span><span class="mi">24</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_source</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.eval</span><span class="w"> </span><span class="kn">import</span> <span class="n">compute_grid_coords</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.model_eval</span><span class="w"> </span><span class="kn">import</span> <span class="n">ModelEval</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="n">source</span><span class="p">,</span> <span class="n">grid</span> <span class="o">=</span> <span class="n">build_source</span><span class="p">(</span><span class="n">paths</span><span class="p">)</span>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">events</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">source</span><span class="p">[</span><span class="mi">8</span><span class="p">:</span><span class="mi">10</span><span class="p">])</span>                            <span class="c1"># (2, 4, 64, 64, 32, 112)</span>
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="n">true</span> <span class="o">=</span> <span class="n">events</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">:]</span>                                       <span class="c1"># the T-1 output frames</span>
+<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="n">pred</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">repeat</span><span class="p">(</span><span class="n">events</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="p">:</span><span class="mi">1</span><span class="p">],</span> <span class="n">true</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>   <span class="c1"># u_0 at every tau</span>
+<a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>
+<a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a><span class="n">coords</span> <span class="o">=</span> <span class="n">compute_grid_coords</span><span class="p">(</span><span class="n">events</span><span class="p">,</span> <span class="n">grid</span><span class="p">)</span>
+<a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a><span class="n">ev</span> <span class="o">=</span> <span class="n">ModelEval</span><span class="p">(</span><span class="n">pred</span><span class="o">=</span><span class="n">pred</span><span class="p">,</span> <span class="n">true</span><span class="o">=</span><span class="n">true</span><span class="p">,</span>
+<a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a>               <span class="n">tau_coords</span><span class="o">=</span><span class="n">coords</span><span class="p">[</span><span class="s2">"tau_out_coords"</span><span class="p">],</span> <span class="n">eta_coords</span><span class="o">=</span><span class="n">coords</span><span class="p">[</span><span class="s2">"eta_coords"</span><span class="p">],</span>
+<a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a>               <span class="n">active_threshold</span><span class="o">=</span><span class="mf">0.3</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="s2">"torch"</span><span class="p">)</span>
+<a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a><span class="nb">print</span><span class="p">(</span><span class="n">ev</span><span class="o">.</span><span class="n">summary</span><span class="p">())</span>                  <span class="c1"># the scalars of metrics_eval.json</span>
+<a id="__codelineno-5-16" name="__codelineno-5-16" href="#__codelineno-5-16"></a><span class="n">nrmse</span> <span class="o">=</span> <span class="n">ev</span><span class="o">.</span><span class="n">nrmse</span><span class="p">()</span>                   <span class="c1"># (C, neta, T)</span>
+<a id="__codelineno-5-17" name="__codelineno-5-17" href="#__codelineno-5-17"></a><span class="n">fig</span> <span class="o">=</span> <span class="n">ev</span><span class="o">.</span><span class="n">plot_dashboard</span><span class="p">(</span><span class="n">channel</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">ieta</span><span class="o">=</span><span class="mi">16</span><span class="p">,</span> <span class="n">itau</span><span class="o">=</span><span class="mi">24</span><span class="p">)</span>
 </code></pre></div>
 <p>For a trained model, <code>glacierfno.eval.run_inference(model, "torch", device, data, normalizer,
 batch_size=8, windowing={"mode": "trajectory"})</code> returns the predicted and true fields in
-physical units, as <code>evaluate.py</code> uses it. The API is on <a href="../../api/eval/">Evaluation</a>.</p>
+physical units. For many events, <code>iter_inference</code> (same arguments) yields them batch by
+batch, and <code>StreamingModelEval</code> accumulates the metrics, as <code>evaluate.py</code> does:</p>
+<div class="language-python highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.eval</span><span class="w"> </span><span class="kn">import</span> <span class="n">iter_inference</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.model_eval</span><span class="w"> </span><span class="kn">import</span> <span class="n">StreamingModelEval</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="n">ev</span> <span class="o">=</span> <span class="n">StreamingModelEval</span><span class="p">(</span><span class="n">event_shape</span><span class="p">,</span> <span class="n">tau_coords</span><span class="o">=...</span><span class="p">,</span> <span class="n">eta_coords</span><span class="o">=...</span><span class="p">,</span> <span class="n">active_threshold</span><span class="o">=</span><span class="mf">0.3</span><span class="p">)</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="k">for</span> <span class="n">pos</span><span class="p">,</span> <span class="n">pred_b</span><span class="p">,</span> <span class="n">true_b</span> <span class="ow">in</span> <span class="n">iter_inference</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="s2">"torch"</span><span class="p">,</span> <span class="n">device</span><span class="p">,</span> <span class="n">source</span><span class="p">,</span> <span class="n">normalizer</span><span class="p">,</span>
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>                                          <span class="n">batch_size</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">indices</span><span class="o">=</span><span class="n">rows</span><span class="p">):</span>
+<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>    <span class="n">ev</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">pred_b</span><span class="p">,</span> <span class="n">true_b</span><span class="p">)</span>
+<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="nb">print</span><span class="p">(</span><span class="n">ev</span><span class="o">.</span><span class="n">summary</span><span class="p">())</span>                  <span class="c1"># the same numbers as ModelEval on all events</span>
+</code></pre></div>
+<p>The API is on <a href="../../api/eval/">Evaluation</a>.</p>
 
 
 
@@ -3098,10 +3243,10 @@ physical units, as <code>evaluate.py</code> uses it. The API is on <a href="../.
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
         <script src="../../assets/mathjax.js"></script>
       
