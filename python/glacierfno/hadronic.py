@@ -11,9 +11,13 @@ and for FNO predictions of the same events.
     a["dnch_deta"].mean(0), b["dnch_deta"].mean(0)
 
 Per event (one hadron-file unit, its iSS samples averaged), from the sampled hadrons at the
-standard decay level (pyglacier.hadrons_h5.read_units):
+standard decay level (pyglacier.hadrons_h5.read_units).  The samples of an event are
+independent draws from the same surface: ``*_err`` is the error of the event's mean over its
+samples (its sampling noise).  The events are the independent units of an ensemble average:
+its error is the spread over the events, never over all samples.
 
-  dnch_deta    (E, len(ETA_EDGES) - 1)   charged dN/deta
+  dnch_deta    (E, len(ETA_EDGES) - 1)   charged dN/deta (and dnch_deta_err; likewise
+                                         dndy_err, meanpt_err, spectra_err)
   dndy         (E, 3)                    pi, K, p (both charges), |y| < 0.5
   meanpt       (E, 3)                    their <pT> [GeV]
   spectra      (E, 3, len(PT_EDGES) - 1) their dN/(dy dpT) [GeV^-1], |y| < 0.5
@@ -48,6 +52,8 @@ __all__ = ["ETA_EDGES", "PT_EDGES", "NPHI", "SPECIES", "file_observables", "load
 ETA_EDGES = np.linspace(-5.0, 5.0, 41)
 PT_EDGES = np.linspace(0.0, 3.0, 31)
 NPHI = 24
+#: bump when the observables change: older caches are recomputed
+CACHE_VERSION = 2
 #: name -> |pid| (both charges)
 SPECIES = {"pi": 211, "K": 321, "p": 2212}
 
@@ -82,6 +88,12 @@ def _cross_sample_vn(phi, eta, pt, ch, samp, ns, n):
     return v, err, float(np.angle(qa + qb) / n), qa, qb
 
 
+def _sem_over_samples(x):
+    """Error of the mean over the samples (axis 0) of one event."""
+    x = np.asarray(x, dtype=float)
+    return x.std(axis=0, ddof=1) / np.sqrt(len(x))
+
+
 def file_observables(path, decay_to="standard"):
     """Per-event observables of one hadron file (see the module docstring) -> dict of arrays."""
     import h5py
@@ -100,7 +112,8 @@ def file_observables(path, decay_to="standard"):
     with np.errstate(divide="ignore", invalid="ignore"):
         y = 0.5 * np.log((E_ + pz) / (E_ - pz))
     ch = np.isin(pid, CHARGED_ABS)
-    out = {k: [] for k in ("dnch_deta", "dndy", "meanpt", "spectra", "v2", "v2_err", "psi2",
+    out = {k: [] for k in ("dnch_deta", "dnch_deta_err", "dndy", "dndy_err", "meanpt",
+                           "meanpt_err", "spectra", "spectra_err", "v2", "v2_err", "psi2",
                            "v3", "v3_err", "psi3", "dndphi2", "n_samples")}
     deta, dpt = np.diff(ETA_EDGES), np.diff(PT_EDGES)
     for u in range(n):
@@ -110,17 +123,32 @@ def file_observables(path, decay_to="standard"):
         samp = np.repeat(np.arange(ns), np.diff(so[uo[u]:uo[u + 1] + 1]))
         e_, pt_, phi_, y_, ch_, pid_ = eta[sl], pt[sl], phi[sl], y[sl], ch[sl], pid[sl]
         out["n_samples"].append(ns)
-        out["dnch_deta"].append(np.histogram(e_[ch_], ETA_EDGES)[0] / ns / deta)
+        # per sample, then mean and error of the mean over the event's samples: the samples
+        # are independent draws from the same surface (the sampling error of this event)
+        sedges = np.arange(ns + 1) - 0.5
+        h = np.histogram2d(samp[ch_], e_[ch_], (sedges, ETA_EDGES))[0] / deta
+        out["dnch_deta"].append(h.mean(0))
+        out["dnch_deta_err"].append(_sem_over_samples(h))
         mid = np.abs(y_) < 0.5
-        dn, mp, sp = [], [], []
+        dn, dne, mp, mpe, sp, spe = [], [], [], [], [], []
         for code in SPECIES.values():
             m = mid & (pid_ == code)
-            dn.append(m.sum() / ns)
+            cnt = np.bincount(samp[m], minlength=ns).astype(float)
+            dn.append(cnt.mean())
+            dne.append(_sem_over_samples(cnt))
             mp.append(pt_[m].mean() if m.any() else np.nan)
-            sp.append(np.histogram(pt_[m], PT_EDGES)[0] / ns / dpt)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                mps = np.bincount(samp[m], weights=pt_[m], minlength=ns) / cnt
+            mpe.append(_sem_over_samples(mps[cnt > 0]) if (cnt > 0).sum() > 1 else np.nan)
+            hs = np.histogram2d(samp[m], pt_[m], (sedges, PT_EDGES))[0] / dpt
+            sp.append(hs.mean(0))
+            spe.append(_sem_over_samples(hs))
         out["dndy"].append(dn)
+        out["dndy_err"].append(dne)
         out["meanpt"].append(mp)
+        out["meanpt_err"].append(mpe)
         out["spectra"].append(sp)
+        out["spectra_err"].append(spe)
         for k in (2, 3):
             v, err, psi, qa, qb = _cross_sample_vn(phi_, e_, pt_, ch_, samp, ns, k)
             out[f"v{k}"].append(v)
@@ -196,9 +224,12 @@ def load_source(folder, cache=True, decay_to="standard"):
     newest = max(f.stat().st_mtime for f in files)
     if cache and cpath.exists() and cpath.stat().st_mtime > newest:
         with open(cpath, "rb") as fh:
-            return pickle.load(fh)
+            res = pickle.load(fh)
+        if res.get("cache_version") == CACHE_VERSION and res.get("decay_to") == decay_to:
+            return res
     res = _concat([file_observables(f, decay_to) for f in files])
     res["label"] = folder.name
+    res["cache_version"], res["decay_to"] = CACHE_VERSION, decay_to
     if cache:
         with open(cpath, "wb") as fh:
             pickle.dump(res, fh)

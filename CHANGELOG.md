@@ -57,8 +57,10 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
   per-event observables of the hadron and smooth Cooper–Frye files that glacier-contrib's
   PyFnoHydro3d writes from MUSIC's and the predictions' evolutions of the same events (charged
   dN/dη, identified spectra, dN/dy, ⟨pT⟩, v2 and v3 from the event plane and noise free, Ψ_n,
-  dN/d(φ − Ψ2), the surface checks), cached per folder and paired by event; the notebook compares
-  MUSIC with the baseline and the best model of the larger check. Tests in `tests/test_hadronic.py`.
+  dN/d(φ − Ψ2), the surface checks), each event's sampling errors from its iSS samples, cached
+  per folder (recomputed when the observables change) and paired by event; the notebook compares
+  MUSIC with the baseline and the best model of the larger check, with the events as the
+  independent units of every average and paired errors for the ratios. Tests in `tests/test_hadronic.py`.
 - **`workflow_torch/predict.py`: prediction files.** For each production file, the run
   predicts every event (or `--events`) from its own τ<sub>0</sub> frame and writes one file in the
   same layout (`glacierfno.inference.write_prediction`, with `pyglacier`'s `FnoH5Writer`):

@@ -60,6 +60,12 @@ def test_file_observables(tmp_path):
     d = o["dndphi2"][0]                                             # 1 + 2 v2 cos 2(phi - Psi2)
     assert d[[11, 12]].mean() > d[[5, 6, 17, 18]].mean() + 0.2      # 0 above +-pi/2
     assert o["dndphi2"].shape == (2, 24) and o["dndphi2"].mean() == pytest.approx(1.0)
+    # sampling errors, Poisson: ~125 pions per 0.25 bin per sample, so the error of the 4-sample
+    # mean of dN/deta is about sqrt(125) / sqrt(4) / 0.25
+    err = o["dnch_deta_err"][:, centre]
+    assert err.shape == o["dnch_deta"][:, centre].shape
+    assert np.median(err) == pytest.approx(np.sqrt(125) / 2 / 0.25, rel=0.5)
+    assert np.all(o["meanpt_err"][:, 0] > 0) and o["spectra_err"].shape == o["spectra"].shape
     np.testing.assert_allclose(o["sm_v2"], [0.10, 0.05])
     np.testing.assert_allclose(o["sm_psi2"], [0.3, -0.5])
     np.testing.assert_allclose(o["surface"]["energy_ratio"], [1.0, 1.01])
@@ -78,6 +84,15 @@ def test_load_source_cache_and_paired(tmp_path):
     a, b = load_source(da), load_source(db)
     assert (da / "observables_cache.pkl").exists()
     assert load_source(da)["key"].tolist() == a["key"].tolist()   # from the cache
+    import pickle
+    with open(da / "observables_cache.pkl", "rb") as fh:          # an old cache is recomputed
+        old = pickle.load(fh)
+    old["cache_version"] = -1
+    with open(da / "observables_cache.pkl", "wb") as fh:
+        pickle.dump(old, fh)
+    import os
+    os.utime(da / "observables_cache.pkl")
+    assert load_source(da)["cache_version"] != -1
     pa, pb = paired(a, b)
     assert pa["key"].tolist() == pb["key"].tolist() == ["A.h5:0", "A.h5:1"]
     assert pa["dnch_deta"].shape == (2, len(ETA_EDGES) - 1)
