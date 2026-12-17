@@ -171,6 +171,6 @@ matching, a learned wake head) does not exist yet
   unrolled training or scheduled sampling. The gap to the rollout is measured, not reduced.
 - **A trained one-step operator for physics.** The recorded comparisons are all on the
   `trajectory` task ([Choosing a model](choosing.md)).
-- **A 3+1D model inside X-SCAPE.** GLACIER's `PyFNOHydro` runs a trajectory-style model in one
-  call, but stores a 2+1D, boost-invariant evolution
-  ([GLACIER: Live PyTorch FNO hydro](https://glacier-hic.github.io/glacier/python/fno/)).
+- **A one-step model inside X-SCAPE.** glacier-contrib's PyFnoHydro3d runs a trajectory-style
+  model in one call ([GLACIER: 3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/));
+  a rollout model would need a rollout there.

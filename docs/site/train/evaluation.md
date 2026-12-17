@@ -274,6 +274,20 @@ music, fno = paired(load_source("hadrons_a5/MUSIC"), load_source("hadrons_a5/MV_
 (fno["sm_v2"] / music["sm_v2"]).mean()          # noise-free v2 ratio, event by event
 ```
 
+**What it found** for the [larger check](../models/choosing.md#auau-the-larger-check)'s
+runs: MV's hadrons are within 1–3 % of MUSIC's; its two seeds differ by about 3 % in every
+yield, an offset in the energy scale rather than in shapes. On the first test event, for
+example, MV_s2 gives dN<sub>ch</sub>/dη = 586 at |η| < 0.5 against MUSIC's 574, 1–2 % apart at
+every |η| up to 4, and π<sup>+</sup> ⟨p<sub>T</sub>⟩ 0.491 against 0.495 GeV.
+
+**Without prediction files.** PyFnoHydro3d also predicts live, with the same `FnoPredictor`:
+`LiveFnoEvolution` (or `hadronize_evolution.py FILE --fno-run RUN`) reads only each event's
+first frame from the MUSIC file and predicts on the GPU; at `predict.py`'s batch size (2) its
+evolution and hadrons equal the file route's bit for bit. `FnoHydro3d` goes one step further and
+runs the model as the hydro of a GLACIER job, from the 3D MC-Glauber strings on, as MUSIC
+would run in production: GLACIER's
+[3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/) page.
+
 ## In your own code
 
 The pieces of `evaluate.py` are importable. `ModelEval` takes any pair of arrays in physical
