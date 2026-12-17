@@ -16,8 +16,9 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
   (`eval_batch_size`), and each batch is dropped once reduced. Peak memory is now one batch, about
   5 GB per event on the 64 × 64 × 32 × 112 grid, whatever the number of events. Before, every
   event's fields were held in float32 and float64 at once, with their FFTs, and 40 test events ran
-  out of memory on the GB10 (121 GB) with either metric backend. The numbers are unchanged: those
-  of `ModelEval` with the `numpy` backend. `metric_backend` is now ignored.
+  out of memory on the GB10 (121 GB) with either metric backend. The numbers are unchanged:
+  with `metric_backend: numpy`, those of `ModelEval`'s `numpy` backend, and with `torch`,
+  float32 on the GPU as before, now reduced per batch.
 - New batch-by-batch counterparts, each giving its whole-array function's numbers:
   - `glacierfno.eval.iter_inference`, for `run_inference`, which now uses it;
   - `glacierfno.model_eval.StreamingModelEval`, for `ModelEval`;
@@ -27,6 +28,13 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
     wraps it.
 
   Tests in `tests/test_streaming_eval.py`.
+
+### Fixed
+
+- **vRMSE with `metric_backend: torch`** (and `ModelEval(backend="torch")`): the variance of
+  each (x, y) slice is now computed in two passes, mean((t − μ)²). In float32, mean(t²) − μ²
+  cancels to noise where a slice barely varies (velocities at the first τ steps), and vRMSE
+  came out 80% above the numpy value on 10 Au+Au test events. It now agrees to 2e-6.
 
 ### New
 

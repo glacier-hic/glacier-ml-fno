@@ -165,3 +165,45 @@ def test_iter_inference_matches_run_inference():
     assert [g[0] for g in got] == [0, 3]
     np.testing.assert_array_equal(np.concatenate([g[1] for g in got]), ref_p)
     np.testing.assert_array_equal(np.concatenate([g[2] for g in got]), ref_t)
+
+
+@pytest.mark.parametrize('thr', [None, 0.5])
+def test_streaming_torch_backend_matches_numpy(thr):
+    pytest.importorskip('torch')
+    p, t = _fields(6)
+    ref = StreamingModelEval(t.shape[1:], active_threshold=thr)
+    tor = StreamingModelEval(t.shape[1:], active_threshold=thr, backend='torch', device='cpu')
+    for pb, tb in _batches(p, t, 2):
+        ref.add(pb, tb)
+        tor.add(pb, tb)
+    for m in ('nrmse', 'rmse', 'max_error', 'brmse', 'crmse', 'vrmse', 'melr', 'wlr'):
+        np.testing.assert_allclose(getattr(tor, m)(), getattr(ref, m)(), rtol=2e-4,
+                                   atol=1e-5, err_msg=m)
+    fr, ft = ref.frmse(), tor.frmse()
+    for band in fr:
+        np.testing.assert_allclose(ft[band], fr[band], rtol=2e-4, atol=1e-6)
+    for a, b in zip(tor.energy_spectrum(1, 2, 3), ref.energy_spectrum(1, 2, 3)):
+        np.testing.assert_allclose(a, b, rtol=2e-4, atol=1e-8)
+    sr, st = ref.summary(), tor.summary()
+    for k in sr:
+        assert st[k] == pytest.approx(sr[k], rel=2e-4, abs=1e-6), k
+    with pytest.raises(ValueError, match="backend must be"):
+        StreamingModelEval(t.shape[1:], backend='mlx')
+
+
+def test_torch_vrmse_survives_nearly_constant_slices():
+    """vRMSE divides by the variance of each (x, y) slice; in float32, mean(t^2) - mu^2
+    cancels to noise where a slice barely varies (velocities at the first tau steps), and
+    vRMSE came out 80% off on real events.  Both torch paths use two passes."""
+    pytest.importorskip('torch')
+    rng = np.random.default_rng(7)
+    t = rng.normal(size=(3, C, NX, NY, NE, NT)).astype(np.float32)
+    t[:, 0] = np.abs(t[:, 0]) * 2
+    t[:, 1, ..., :2] = 0.7 + 1e-4 * rng.normal(size=t[:, 1, ..., :2].shape)
+    p = (t + rng.normal(0, 1e-3, t.shape)).astype(np.float32)
+    ref = ModelEval(p, t, active_threshold=0.5).vrmse()
+    whole = ModelEval(p, t, active_threshold=0.5, backend='torch', device='cpu').vrmse()
+    st = StreamingModelEval(t.shape[1:], active_threshold=0.5, backend='torch', device='cpu')
+    st.add(p, t)
+    np.testing.assert_allclose(whole, ref, rtol=1e-4)
+    np.testing.assert_allclose(st.vrmse(), ref, rtol=1e-4)

@@ -49,8 +49,9 @@ python evaluate.py --config config_eval.yaml
 
 !!! note "Memory does not grow with the number of events"
     Peak memory is one batch, about 5 GB per event on the 64 × 64 × 32 × 112 grid, plus
-    the model. The numbers are those of `ModelEval` with the `numpy` backend on all events
-    at once (tested to 1e-10). Before December 2026, `evaluate.py` held every event's
+    the model. With `metric_backend: numpy` the numbers are those of `ModelEval` with the
+    `numpy` backend on all events at once (tested to 1e-10). `torch` reduces each batch on
+    the GPU in float32, like `ModelEval`'s `torch` backend. Before December 2026, `evaluate.py` held every event's
     fields in float32 and float64 together with their FFTs. Scoring 40 such events then
     needed more than the GB10's 121 GB, with either metric backend.
 
@@ -71,7 +72,7 @@ python evaluate.py --config config_eval.yaml
 | `eval_overlap` | `exclude` | events that are a training event of the run: `exclude`, `report`, `error`, `off` |
 | `active_threshold` | `0.3` | GeV/fm³ mask for the relative metrics; `0` turns it off |
 | `eval_batch_size` | `8` | events per batch, for the forward pass and the scoring; memory grows with it, not with the number of events |
-| `metric_backend` | `numpy` | ignored: the metrics are accumulated per batch in float64 (the `numpy` numbers) |
+| `metric_backend` | `numpy` | `numpy` (float64 on the CPU, the reference) or `torch` (float32 on the GPU, several times faster, about 1e-5 from `numpy`); per batch either way |
 | `odir` | `./out_eval` | output directory |
 | `save_figures` | `true` | write `dashboard.png`, `nrmse_heatmap.png`, `contours.png` and `error_map.png` |
 | `save_predictions` | `false` | `true` (the first 10 scored events), N (the first N) or `all`: write prediction and truth to `predictions.h5` for the plots and the viewers ([Looking at predictions](viewer.md)) |

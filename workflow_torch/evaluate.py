@@ -42,8 +42,8 @@
 #                      relative metric divide by structural zero (nRMSE ~ 700).
 #   eval_batch_size  : events per batch, for the forward pass and the scoring: memory
 #                      grows with it (about 5 GB per event on the 64x64x32x112 grid)
-#   metric_backend   : ignored: the metrics are accumulated per batch in float64,
-#                      the numbers of the former numpy backend
+#   metric_backend   : numpy (float64 on the CPU, the reference) | torch (float32 on
+#                      the GPU, several times faster, ~1e-5 from numpy); per batch either way
 #   odir             : output dir for metrics_eval.json + figures
 #   save_figures     : true → write dashboard, nRMSE heat map, contour and error-map PNGs
 #   save_predictions : false | true | N | all → write odir/predictions.h5 (prediction and
@@ -359,16 +359,18 @@ channel_names = ['ε', 'vx', 'vy', 'vz']
 # one pass over the events, batch by batch: every output is reduced per batch
 # (metrics, error summary, field diagnostics, predictions.h5), so peak memory is a
 # batch, not the scored set.  The numbers equal those of the whole-array functions
-# (ModelEval numpy backend, compute_error_summary, field_diagnostics, save_predictions).
+# (ModelEval, compute_error_summary, field_diagnostics, save_predictions).
 # ---------------------------------------------------------------------------
 from glacierfno.model_eval import StreamingModelEval
 from glacierfno.eval_store import ErrorSummaryAccumulator
 from glacierfno.field_diagnostics import FieldDiagnosticsAccumulator
-if metric_backend != 'numpy':
-    print(f"metric_backend: {metric_backend!r} not used: the metrics are accumulated batch "
-          f"by batch in float64 (the numpy reference)")
+# numpy: float64 on the CPU (the reference); torch: float32 on the GPU, faster, ~1e-5 apart
 evaluator = StreamingModelEval(out_shape, tau_coords=tau_out_coords, eta_coords=eta_coords,
-                               channel_names=channel_names, active_threshold=active_threshold)
+                               channel_names=channel_names, active_threshold=active_threshold,
+                               backend=metric_backend,
+                               device=str(device) if metric_backend == 'torch' else None)
+print(f'metric_backend:  {metric_backend}' + (f' ({device})' if metric_backend == 'torch' else
+                                              ' (float64)'))
 # the error summary is also what error_map.png is drawn from
 err_acc = (ErrorSummaryAccumulator(coords, channel_names=channel_names, event_index=event_rows,
                                    k=20) if (do_error_summary or save_figures) else None)

@@ -229,7 +229,7 @@ stops.
 | `gcs_key_file` | *commented* | the training run's (when its files are scored) | GCS key |
 | `active_threshold` | `0.3` | `0.3` | energy-density mask in GeV/fm³ for the relative metrics; `0` = off |
 | `eval_batch_size` | `8` | `8` | events per batch, for the forward pass and the scoring (memory grows with it) |
-| `metric_backend` | `numpy` | `numpy` | ignored: metrics are accumulated per batch in float64 |
+| `metric_backend` | `numpy` | `numpy` | `numpy` (float64, CPU) or `torch` (float32 on the GPU, faster); per batch either way |
 | `odir` | `./out_eval` | `./out_eval` | `metrics_eval.json`, `dashboard.png`, `nrmse_heatmap.png` |
 | `save_figures` | `true` | `true` | write the figures: `dashboard.png`, `nrmse_heatmap.png`, `contours.png`, `error_map.png` |
 | `save_predictions` | *commented* | `false` | `true` (the first 10 events), N (the first N) or `all`: write `odir/predictions.h5`, prediction and truth in physical units, for `glacierfno.eval_plots` and the viewers in `notebooks/` ([Looking at predictions](../train/viewer.md)) |

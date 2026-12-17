@@ -441,8 +441,9 @@ class ModelEval:
             n_act = th.clamp(mf.sum(dim=(2, 3)), min=1)
             mse   = ((self._pred_t - self._true_t) ** 2 * mf).sum(dim=(2, 3)) / n_act
             mu    = (self._true_t * mf).sum(dim=(2, 3)) / n_act
-            mu2   = (self._true_t ** 2 * mf).sum(dim=(2, 3)) / n_act
-            var   = mu2 - mu ** 2
+            # two passes: mean(t^2) - mu^2 cancels to noise in float32 where a slice
+            # barely varies, and vRMSE divides by it
+            var   = ((self._true_t - mu[:, :, None, None]) ** 2 * mf).sum(dim=(2, 3)) / n_act
         else:
             mse = (self._pred_t - self._true_t).pow(2).mean(dim=(2, 3))
             var = self._true_t.var(dim=(2, 3))
@@ -1023,16 +1024,25 @@ class StreamingModelEval(ModelEval):
     ``C * nx * (ny//2+1) * neta * T`` float64 for the spectral error map, independent of
     the number of events.
 
+    ``backend='torch'`` reduces each batch on the accelerator (CUDA, else MPS, else CPU) in
+    float32 (FFTs, and the radial shells as one matrix product), then adds the batch
+    sums to the same float64 accumulators: about 1e-5 from the ``numpy`` numbers, and
+    faster.  The batch is moved to the device and freed again, so device memory is also
+    one batch.
+
     Parameters as for ``ModelEval``, with ``event_shape = (C, nx, ny, neta, T)`` in place
     of the arrays; ``active_mask`` is not supported (use ``active_threshold``).
     """
 
     def __init__(self, event_shape, tau_coords=None, eta_coords=None, channel_names=None,
-                 eps: float = 1e-10, active_threshold: Optional[float] = None):
+                 eps: float = 1e-10, active_threshold: Optional[float] = None,
+                 backend: str = 'numpy', device: Optional[str] = None):
         self.C, self.nx, self.ny, self.neta, self.T = (int(v) for v in event_shape)
         self.N = 0
         self.eps = eps
-        self.backend = 'numpy'
+        if backend not in ('numpy', 'torch'):
+            raise ValueError(f"backend must be 'numpy' or 'torch', got {backend!r}")
+        self.backend = backend
         self._device = None
         self.active_threshold = active_threshold
         self.tau_coords = (np.asarray(tau_coords, dtype=float) if tau_coords is not None
@@ -1059,20 +1069,56 @@ class StreamingModelEval(ModelEval):
             self._s[f'fden_{name}'] = z(C, ne, T)
         self._n_active = 0
         self._n_cells = 0
+        # the shells of ModelEval._radial_energies: pixel j is in shell ik if
+        # k_ik - 0.5 <= |k_j| < k_ik + 0.5 (pixels in none are left out)
+        self._shell_masks = [(self._kmap >= k - 0.5) & (self._kmap < k + 0.5)
+                             for k in self._k_shells]
+        if backend == 'torch':
+            if not _TORCH_AVAILABLE:
+                raise ImportError("backend='torch' requires PyTorch")
+            th = _torch
+            if device is None:
+                device = ('cuda' if th.cuda.is_available()
+                          else 'mps' if th.backends.mps.is_available() else 'cpu')
+            self._device = th.device(device)
+            proj = np.zeros((self.nx * (self.ny // 2 + 1), ns), dtype=np.float32)
+            for ik, m in enumerate(self._shell_masks):
+                proj[m.ravel(), ik] = 1.0
+            self._proj_t = th.tensor(proj, device=self._device)
+            self._kmap_t = th.tensor(self._kmap, device=self._device, dtype=th.float32)
+            self._bmask_t = th.tensor(self._bmask, device=self._device)
+            self._kshell_t = th.tensor(self._k_shells, device=self._device, dtype=th.float32)
 
     # ------------------------------------------------------------------ #
     def add(self, pred, true):
         """Reduce the next events ``(b, C, nx, ny, neta, T)`` into the running sums."""
-        pred = np.asarray(pred, dtype=np.float64)
-        true = np.asarray(true, dtype=np.float64)
-        if pred.shape != true.shape or tuple(pred.shape[1:]) != (
+        if tuple(pred.shape) != tuple(true.shape) or tuple(pred.shape[1:]) != (
                 self.C, self.nx, self.ny, self.neta, self.T):
-            raise ValueError(f'pred {pred.shape} and true {true.shape}: expected (b, '
-                             f'{self.C}, {self.nx}, {self.ny}, {self.neta}, {self.T})')
+            raise ValueError(f'pred {tuple(pred.shape)} and true {tuple(true.shape)}: expected '
+                             f'(b, {self.C}, {self.nx}, {self.ny}, {self.neta}, {self.T})')
         b = pred.shape[0]
         if b == 0:
             return
-        s, eps = self._s, self.eps
+        part = (self._partials_torch(pred, true) if self.backend == 'torch'
+                else self._partials_numpy(pred, true))
+        s = self._s
+        for k, v in part.items():
+            if k == 'maxerr':
+                s[k] = np.maximum(s[k], v)
+            elif k == 'n_active':
+                self._n_active += int(v)
+            else:
+                s[k] += v
+        self._n_cells += int(b * self.nx * self.ny * self.neta * self.T)
+        self.N += b
+
+    def _partials_numpy(self, pred, true):
+        """The batch's contributions to the accumulators, float64 numpy."""
+        pred = np.asarray(pred, dtype=np.float64)
+        true = np.asarray(true, dtype=np.float64)
+        b = pred.shape[0]
+        eps = self.eps
+        out = {}
         diff = pred - true
         d2 = diff ** 2
 
@@ -1080,17 +1126,15 @@ class StreamingModelEval(ModelEval):
         if self.active_threshold is not None:
             m = np.broadcast_to(true[:, :1] > self.active_threshold, true.shape)
             mf = m.astype(np.float64)
-            self._n_active += int(m[:, 0].sum())
+            out['n_active'] = int(m[:, 0].sum())
         else:
-            m, mf = None, None
-            self._n_active += int(np.prod(true[:, 0].shape))
-        self._n_cells += int(np.prod(true[:, 0].shape))
+            mf = None
+            out['n_active'] = int(np.prod(true[:, 0].shape))
 
         # pointwise
-        s['sse'] += d2.sum(axis=(0, 2, 3))
-        s['maxerr'] = np.maximum(s['maxerr'], np.abs(diff).max(axis=(0, 2, 3)))
-        dflat = d2.reshape(b, self.C, -1, self.neta, self.T)
-        s['bsse'] += dflat[:, :, self._bmask].sum(axis=(0, 2))
+        out['sse'] = d2.sum(axis=(0, 2, 3))
+        out['maxerr'] = np.abs(diff).max(axis=(0, 2, 3))
+        out['bsse'] = d2.reshape(b, self.C, -1, self.neta, self.T)[:, :, self._bmask].sum(axis=(0, 2))
         if mf is not None:
             n_act = np.maximum(mf.sum(axis=(2, 3)), 1)
             diff_sq = (d2 * mf).sum(axis=(2, 3)) / n_act
@@ -1107,11 +1151,11 @@ class StreamingModelEval(ModelEval):
             int_p = pred.sum(axis=(2, 3, 4))
             int_t = true.sum(axis=(2, 3, 4))
             int_abs_t = np.abs(true).sum(axis=(2, 3, 4))
-        s['nrmse'] += np.sqrt(diff_sq / np.maximum(true_sq, eps)).sum(axis=0)
-        s['vrmse'] += np.sqrt(diff_sq / np.maximum(var, eps)).sum(axis=0)
+        out['nrmse'] = np.sqrt(diff_sq / np.maximum(true_sq, eps)).sum(axis=0)
+        out['vrmse'] = np.sqrt(diff_sq / np.maximum(var, eps)).sum(axis=0)
         denom = np.maximum(np.abs(int_t), 0.01 * int_abs_t) + eps
-        s['crmse'] += (np.abs(int_p - int_t) / denom).sum(axis=0)
-        del diff, d2, dflat
+        out['crmse'] = (np.abs(int_p - int_t) / denom).sum(axis=0)
+        del diff, d2
 
         # spectral: FFT of the masked fields, as ModelEval._ffts
         if mf is not None:
@@ -1120,15 +1164,13 @@ class StreamingModelEval(ModelEval):
         else:
             Fp = np.fft.rfft2(pred, axes=(2, 3))
             Ft = np.fft.rfft2(true, axes=(2, 3))
-        del pred, true, mf, m
-        dF = Fp - Ft
-        dF2 = np.abs(dF) ** 2
-        del dF
-        s['dF2'] += dF2.sum(axis=0)
+        del pred, true, mf
+        dF2 = np.abs(Fp - Ft) ** 2
+        out['dF2'] = dF2.sum(axis=0)
         for name, (klo, khi) in self._bands.items():
             band = (self._kmap >= klo) & (self._kmap < khi)
-            s[f'fnum_{name}'] += dF2[:, :, band].sum(axis=(0, 2))
-            s[f'fden_{name}'] += (np.abs(Ft[:, :, band]) ** 2).sum(axis=(0, 2))
+            out[f'fnum_{name}'] = dF2[:, :, band].sum(axis=(0, 2))
+            out[f'fden_{name}'] = (np.abs(Ft[:, :, band]) ** 2).sum(axis=(0, 2))
         del dF2
 
         # radial energies, per event (ModelEval._radial_energies)
@@ -1144,26 +1186,120 @@ class StreamingModelEval(ModelEval):
         ns = len(self._k_shells)
         E_p = np.zeros((b, self.C, self.neta, self.T, ns))
         E_t = np.zeros((b, self.C, self.neta, self.T, ns))
-        for ik, k in enumerate(self._k_shells):
-            mask_k = (self._kmap >= k - 0.5) & (self._kmap < k + 0.5)
+        for ik, mask_k in enumerate(self._shell_masks):
             if not mask_k.any():
                 continue
             E_p[..., ik] = Pp[:, :, mask_k].sum(axis=2)
             E_t[..., ik] = Pt[:, :, mask_k].sum(axis=2)
         del Pp, Pt
-        s['E_p'] += E_p.sum(axis=0)
-        s['E_t'] += E_t.sum(axis=0)
+        out['E_p'] = E_p.sum(axis=0)
+        out['E_t'] = E_t.sum(axis=0)
         K = self._k_shells
         valid = (E_t > eps) & (E_p > eps) & (K > 0)
         ratio = np.where(valid, E_p / np.maximum(E_t, eps), 1.0)
         log_r = np.where(valid, np.log(ratio), 0.0)
         w = np.where(valid, K, 0.0)
-        s['melr'] += ((w * log_r).sum(axis=-1) / np.maximum(w.sum(axis=-1), eps)).sum(axis=0)
+        out['melr'] = ((w * log_r).sum(axis=-1) / np.maximum(w.sum(axis=-1), eps)).sum(axis=0)
         p_norm = E_p / np.maximum(E_p.sum(axis=-1, keepdims=True), eps)
         q_norm = E_t / np.maximum(E_t.sum(axis=-1, keepdims=True), eps)
-        s['wlr'] += np.abs(np.cumsum(p_norm, axis=-1)
-                           - np.cumsum(q_norm, axis=-1)).sum(axis=-1).sum(axis=0)
-        self.N += b
+        out['wlr'] = np.abs(np.cumsum(p_norm, axis=-1)
+                            - np.cumsum(q_norm, axis=-1)).sum(axis=-1).sum(axis=0)
+        return out
+
+    def _partials_torch(self, pred, true):
+        """The batch's contributions, reduced in float32 on the device (as
+        ModelEval's torch backend), returned as float64 numpy."""
+        th = _torch
+        dev, eps = self._device, self.eps
+        f64 = lambda t: t.double().cpu().numpy()                 # noqa: E731
+        with th.no_grad():
+            p = th.as_tensor(np.asarray(pred, dtype=np.float32), device=dev)
+            t = th.as_tensor(np.asarray(true, dtype=np.float32), device=dev)
+            b = p.shape[0]
+            out = {}
+            diff = p - t
+            d2 = diff * diff
+            if self.active_threshold is not None:
+                m = t[:, :1] > self.active_threshold                # (b, 1, ...)
+                out['n_active'] = int(m.sum().item())
+                mf = m.to(th.float32).expand_as(t)
+            else:
+                mf = None
+                out['n_active'] = int(t[:, 0].numel())
+            out['sse'] = f64(d2.sum(dim=(0, 2, 3)))
+            out['maxerr'] = f64(diff.abs().amax(dim=(0, 2, 3)))
+            out['bsse'] = f64(d2.reshape(b, self.C, -1, self.neta, self.T)[:, :, self._bmask_t]
+                              .sum(dim=(0, 2)))
+            if mf is not None:
+                n_act = th.clamp(mf.sum(dim=(2, 3)), min=1)
+                diff_sq = (d2 * mf).sum(dim=(2, 3)) / n_act
+                true_sq = (t * t * mf).sum(dim=(2, 3)) / n_act
+                mu = (t * mf).sum(dim=(2, 3)) / n_act
+                # two passes, sum m (t - mu)^2: mean(t^2) - mu^2 cancels to noise in
+                # float32 where a slice barely varies (velocities at the first tau steps),
+                # and vRMSE divides by it
+                var = ((t - mu[:, :, None, None]) ** 2 * mf).sum(dim=(2, 3)) / n_act
+                int_p = (p * mf).sum(dim=(2, 3, 4))
+                int_t = (t * mf).sum(dim=(2, 3, 4))
+                int_abs_t = (t.abs() * mf).sum(dim=(2, 3, 4))
+            else:
+                diff_sq = d2.mean(dim=(2, 3))
+                true_sq = (t * t).mean(dim=(2, 3))
+                var = t.var(dim=(2, 3), unbiased=False)
+                int_p = p.sum(dim=(2, 3, 4))
+                int_t = t.sum(dim=(2, 3, 4))
+                int_abs_t = t.abs().sum(dim=(2, 3, 4))
+            out['nrmse'] = f64((diff_sq / th.clamp(true_sq, min=eps)).sqrt().sum(dim=0))
+            out['vrmse'] = f64((diff_sq / th.clamp(var, min=eps)).sqrt().sum(dim=0))
+            denom = th.maximum(int_t.abs(), 0.01 * int_abs_t) + eps
+            out['crmse'] = f64(((int_p - int_t).abs() / denom).sum(dim=0))
+            del diff, d2
+
+            if mf is not None:
+                Fp = th.fft.rfft2(p * mf, dim=(2, 3))
+                Ft = th.fft.rfft2(t * mf, dim=(2, 3))
+            else:
+                Fp = th.fft.rfft2(p, dim=(2, 3))
+                Ft = th.fft.rfft2(t, dim=(2, 3))
+            del p, t, mf
+            dF2 = (Fp - Ft).abs() ** 2                           # (b, C, nx, nyh, neta, T)
+            out['dF2'] = f64(dF2.sum(dim=0))
+            for name, (klo, khi) in self._bands.items():
+                band = (self._kmap_t >= klo) & (self._kmap_t < khi)
+                out[f'fnum_{name}'] = f64(dF2[:, :, band].sum(dim=(0, 2)))
+                out[f'fden_{name}'] = f64((Ft[:, :, band].abs() ** 2).sum(dim=(0, 2)))
+            del dF2
+
+            Pp = 0.5 * Fp.abs() ** 2
+            Pt = 0.5 * Ft.abs() ** 2
+            del Fp, Ft
+            if self.ny % 2 == 0:
+                Pp[:, :, :, 1:-1] *= 2
+                Pt[:, :, :, 1:-1] *= 2
+            else:
+                Pp[:, :, :, 1:] *= 2
+                Pt[:, :, :, 1:] *= 2
+            npix, ns = self._proj_t.shape
+            rows = b * self.C * self.neta * self.T
+            E_p = (Pp.reshape(b, self.C, npix, self.neta, self.T).permute(0, 1, 3, 4, 2)
+                   .reshape(rows, npix) @ self._proj_t).reshape(b, self.C, self.neta, self.T, ns)
+            E_t = (Pt.reshape(b, self.C, npix, self.neta, self.T).permute(0, 1, 3, 4, 2)
+                   .reshape(rows, npix) @ self._proj_t).reshape(b, self.C, self.neta, self.T, ns)
+            del Pp, Pt
+            out['E_p'] = f64(E_p.sum(dim=0))
+            out['E_t'] = f64(E_t.sum(dim=0))
+            K = self._kshell_t
+            valid = (E_t > eps) & (E_p > eps) & (K > 0)
+            ratio = th.where(valid, E_p / th.clamp(E_t, min=eps), th.ones_like(E_p))
+            log_r = th.where(valid, ratio.log(), th.zeros_like(E_p))
+            w = th.where(valid, K, th.zeros_like(K))
+            out['melr'] = f64(((w * log_r).sum(dim=-1)
+                               / th.clamp(w.sum(dim=-1), min=eps)).sum(dim=0))
+            p_norm = E_p / th.clamp(E_p.sum(dim=-1, keepdim=True), min=eps)
+            q_norm = E_t / th.clamp(E_t.sum(dim=-1, keepdim=True), min=eps)
+            out['wlr'] = f64((p_norm.cumsum(dim=-1) - q_norm.cumsum(dim=-1)).abs()
+                             .sum(dim=-1).sum(dim=0))
+        return out
 
     # ------------------------------------------------------------------ #
     def _need(self):

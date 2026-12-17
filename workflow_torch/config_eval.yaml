@@ -33,7 +33,8 @@ active_threshold: 0.3           # ε mask (GeV/fm³) for normalized metrics; 0 =
 eval_batch_size: 8              # events per batch, for the forward pass and the scoring; the
                                 #   events are scored batch by batch, so memory grows with this,
                                 #   not with the number of events (~5 GB per event at 64x64x32x112)
-metric_backend: numpy           # ignored: metrics are accumulated per batch in float64 (numpy)
+metric_backend: numpy           # numpy (float64, CPU: the reference) | torch (float32 on the GPU,
+                                #   several times faster, ~1e-5 from numpy); per batch either way
 
 # --- output ----------------------------------------------------------------
 odir: ./out_eval                # metrics_eval.json + dashboard.png + nrmse_heatmap.png
