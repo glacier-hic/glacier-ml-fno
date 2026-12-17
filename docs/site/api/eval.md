@@ -10,6 +10,7 @@ and [Training: workflow_torch](../train/training.md).
 |---|---|
 | `glacierfno.eval` | `run_inference` (the collate and normalizer of training, batched), `iter_inference` (the same, yielded batch by batch), `compute_grid_coords`, `load_torch_model` |
 | `glacierfno.inference` | `FnoPredictor`: a trained run as a predictor, the physical initial frame in and the physical evolution out (normalization and vz target undone inside); `load_normalizer`, `load_run_model`, `physical_prediction`, shared with `evaluate.py` |
+| `glacierfno.hadronic` | per-event observables of the hadronic validation's hadron and smooth Cooper–Frye files (`file_observables`, `load_source`, `paired`) |
 | `glacierfno.model_builder` | `build_model`, the model selector of training, evaluation and `FnoPredictor` (re-exported by `workflow_torch/_model.py`) |
 | `glacierfno.model_eval` | `ModelEval`: pointwise, spectral and temporal metrics on numpy arrays, with no dependency on PyTorch or MLX (`backend="torch"` moves the FFTs to a GPU); `StreamingModelEval`: the same metrics accumulated batch by batch, memory independent of the number of events |
 | `glacierfno.rollout` | `rollout_from_ic`, `growing_prefix_rollout`, `teacher_forced`, `rollout_gap`; PyTorch only for now |
@@ -105,6 +106,12 @@ the same events batched the same way; another batch size moves single cells by u
 ::: glacierfno.inference
     options:
       members: [FnoPredictor, load_normalizer, load_run_model, checkpoint_path, resolve_model_dir, physical_prediction]
+
+## glacierfno.hadronic
+
+::: glacierfno.hadronic
+    options:
+      members: [file_observables, load_source, paired, smooth_observables]
 
 ## glacierfno.eval
 
