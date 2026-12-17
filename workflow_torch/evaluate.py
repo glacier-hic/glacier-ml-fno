@@ -8,15 +8,20 @@
 #
 # Reuses the training config for the model architecture + data slicing, loads a
 # checkpoint, runs batched inference through the SHARED pipeline
-# (glacierfno.eval.run_inference → FluidDataset + collate, bit-identical to the
-# train-time windowing/normalizer), and scores it with model_eval.ModelEval.
+# (glacierfno.eval.iter_inference → FluidDataset + collate, bit-identical to the
+# train-time windowing/normalizer), and scores it batch by batch: each batch is
+# reduced into the metrics (model_eval.StreamingModelEval), the error summary, the
+# field diagnostics and predictions.h5, then dropped.  Peak memory is one batch, so
+# any number of events can be scored (the whole-array ModelEval held every event
+# in float32 and float64 at once and ran out of memory on the GB10 at 40 events).
 #
 # Reused building blocks:
-#   glacierfno/eval.py   run_inference, compute_grid_coords, load_torch_model
+#   glacierfno/eval.py   iter_inference, compute_grid_coords, load_torch_model
 #   glacierfno/data      build_source (HDF5)
 #   glacierfno/remote.py resolve_inputs (local, OSDF or GCS)
 #   _model.py          build_model (same selector as train.py/resume.py)
-#   model_eval.py      ModelEval (metric suite + dashboard)
+#   model_eval.py      StreamingModelEval (ModelEval's metric suite + dashboard,
+#                      accumulated per batch; same numbers as its numpy backend)
 #
 # Eval config keys (see config_eval.yaml):
 #   train_config     : path to the run's training config.yaml (architecture,
@@ -35,8 +40,10 @@
 #   active_threshold : ε mask (GeV/fm³) for normalized metrics; default 0.3,
 #                      0 = off.  Without it the freeze-out padding makes every
 #                      relative metric divide by structural zero (nRMSE ~ 700).
-#   eval_batch_size  : inference batch size
-#   metric_backend   : numpy | torch
+#   eval_batch_size  : events per batch, for the forward pass and the scoring: memory
+#                      grows with it (about 5 GB per event on the 64x64x32x112 grid)
+#   metric_backend   : numpy (float64 on the CPU, the reference) | torch (float32 on
+#                      the GPU, several times faster, ~1e-5 from numpy); per batch either way
 #   odir             : output dir for metrics_eval.json + figures
 #   save_figures     : true → write dashboard, nRMSE heat map, contour and error-map PNGs
 #   save_predictions : false | true | N | all → write odir/predictions.h5 (prediction and
@@ -45,6 +52,17 @@
 #   error_summary    : true → odir/error_summary.{npz,json}: |pred - true| maps over
 #                      (eta, tau) and (x, y), per-event errors and the worst cells, over
 #                      ALL scored events (a few MB); the viewers use it
+#   vacuum_fill      : null (default) | e_min: where the PREDICTED e < e_min, vx = vy = 0
+#                      and vz = tanh(eta_s) (Bjorken) before scoring and storing; for
+#                      models trained with vacuum_velocity_mask, whose velocities there
+#                      are unconstrained
+#   error_summary_v_cut : auto (default) | e_min | null: velocity errors of cells with
+#                      true e below it count as 0 in the error summary; auto = the
+#                      training config's vacuum_velocity_mask e_min, if set
+#   velocity_limit   : null (default) | v_max: predicted |v| > v_max scaled down to v_max
+#                      (direction kept) before scoring and storing.  The fraction of
+#                      predicted |v| > 1 (in matter, in vacuum, all) is always reported
+#                      (metrics_eval.json "causality")
 #   eval_overlap     : exclude | report | error | off (default exclude): events that
 #                      are the same collision as a training event of this run (by
 #                      model_dir/data_manifest.json, written by train.py) are left out
@@ -96,8 +114,8 @@ from glacierfno.norm_utils import Normalizer
 from glacierfno.downsample import parse_downsample_cfg, effective_grid_params, DownsampledArrayView
 from glacierfno.data import build_source, train_split
 from glacierfno.data.fingerprint import check_eval_overlap
-from glacierfno.eval import run_inference, compute_grid_coords, load_torch_model
-from glacierfno.model_eval import ModelEval
+from glacierfno.eval import (iter_inference, compute_grid_coords, load_torch_model,
+                             limit_speed, SpeedCheck, fill_vacuum)
 from glacierfno.training_utils import verify_embedding_grid, load_embedding_grid
 from glacierfno.data import validate_windowing
 from glacierfno.rollout import growing_prefix_rollout, teacher_forced, rollout_gap
@@ -176,6 +194,29 @@ do_diag          = bool(diag_cfg.get('enabled', False)) if isinstance(diag_cfg, 
 if not isinstance(diag_cfg, dict):
     diag_cfg = {}
 eval_overlap     = eval_cfg.get('eval_overlap', 'exclude')
+# |v| <= velocity_limit: rescale predicted superluminal velocities (direction kept) before
+# scoring and storing; null = off (the raw network output is scored).  The counts of
+# |v| > 1 are reported either way (metrics_eval.json, "causality").
+velocity_limit   = eval_cfg.get('velocity_limit')
+# vacuum_fill: e_min -> where the PREDICTED e < e_min, velocities set to Bjorken flow
+# (vx = vy = 0, vz = tanh eta_s) before scoring and storing; null = off
+vacuum_fill      = eval_cfg.get('vacuum_fill')
+if vacuum_fill is not None:
+    vacuum_fill = float(vacuum_fill)
+# error_summary_v_cut: velocity errors of cells with true e below it count as 0 in the
+# error summary (maps, worst cells, per-event errors).  'auto' (default): the training
+# config's vacuum_velocity_mask e_min if set (velocities below it were never trained),
+# else none; a number; or null
+_esc = eval_cfg.get('error_summary_v_cut', 'auto')
+if velocity_limit is not None:
+    velocity_limit = float(velocity_limit)
+    if not 0 < velocity_limit <= 1:
+        raise ValueError(f'velocity_limit must be in (0, 1]; got {velocity_limit}')
+if _esc == 'auto':
+    from glacierfno.vacuum_mask import parse_vacuum_mask
+    error_summary_v_cut = parse_vacuum_mask(train_cfg.get('vacuum_velocity_mask'))
+else:
+    error_summary_v_cut = None if _esc in (None, False, 0) else float(_esc)
 # rollout scoring (PLAN_iterative_rollout.md §8 D / §9) — off by default because
 # it costs ~T^2/2 per-slice passes on top of the one-pass evaluation.
 rollout_cfg      = eval_cfg.get('rollout', {}) or {}
@@ -253,13 +294,19 @@ keep_rows, overlap_info = check_eval_overlap(
 # the source row of each scored event, for predictions.h5
 event_rows = np.arange(lo, hi) if keep_rows is None else np.arange(lo, hi)[keep_rows]
 
-# Materialise the requested events (lazy slice -> dense ndarray) and apply the
-# same xy/eta/tau trims training used, so the model sees an identical grid.
-data_test = source[lo:hi][:, :, xyslice, xyslice, etaslice, tauslice]
-if keep_rows is not None:
-    data_test = data_test[keep_rows]
-data_test = np.ascontiguousarray(data_test)
-print(f'data_test shape: {data_test.shape}')
+# The scored events, read lazily batch by batch with the same xy/eta/tau trims
+# training used (FluidDataset, as in training), so the model sees an identical grid
+# and memory does not grow with the number of events.
+from types import SimpleNamespace
+from glacierfno.data import FluidDataset
+event_ds = FluidDataset(source, indices=event_rows, xyslice=xyslice, etaslice=etaslice,
+                        tauslice=tauslice)
+n_scored = len(event_ds)
+if n_scored == 0:
+    raise ValueError('no events to score (all excluded by eval_overlap?)')
+ev_shape = tuple(event_ds.shape_out)                    # (C, nx, ny, neta, full_T)
+data_shape = SimpleNamespace(shape=(n_scored,) + ev_shape)
+print(f'scored events:   {n_scored}, each {ev_shape}')
 
 # ---------------------------------------------------------------------------
 # normalizer (loaded — must match the trained model)
@@ -288,7 +335,7 @@ device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
 print(f'device:          {device}')
 
 # (B, C, nx, ny, neta, T-1) — the model input window after the first-tau repeat.
-sample_x_shape = (1,) + tuple(data_test.shape[1:-1]) + (data_test.shape[-1] - 1,)
+sample_x_shape = (1,) + ev_shape[:-1] + (ev_shape[-1] - 1,)
 model = build_model(
     model_type, n_modes=n_modes, hidden_channels=hidden_channels, device=device,
     sample_x_shape=sample_x_shape, grid_params=grid_params,
@@ -337,44 +384,116 @@ if eval_windowing_mode != windowing_mode:
               'shorter than the trajectory, so its temporal conv now sees real '
               'history where training gave it left padding.  Treat the one-pass '
               'numbers with care and prefer the rollout curve.')
-print(f'Running batched inference (windowing: {eval_windowing_mode}) ...')
-model_out_phys, y_true_phys = run_inference(
-    model, 'torch', device, data_test, normalizer, batch_size=eval_batch_size,
-    windowing={'mode': eval_windowing_mode})
-print(f'pred:  {model_out_phys.shape}\ntrue:  {y_true_phys.shape}')
-
-coords = compute_grid_coords(data_test, grid_params)
+coords = compute_grid_coords(data_shape, grid_params)
 eta_coords     = coords['eta_coords']
 tau_out_coords = coords['tau_out_coords']
+out_shape = ev_shape[:-1] + (ev_shape[-1] - 1,)          # (C, nx, ny, neta, T) per event
+channel_names = ['ε', 'vx', 'vy', 'vz']
 
-_n_save = save_predictions_count(save_predictions, model_out_phys.shape[0])
+# ---------------------------------------------------------------------------
+# one pass over the events, batch by batch: every output is reduced per batch
+# (metrics, error summary, field diagnostics, predictions.h5), so peak memory is a
+# batch, not the scored set.  The numbers equal those of the whole-array functions
+# (ModelEval, compute_error_summary, field_diagnostics, save_predictions).
+# ---------------------------------------------------------------------------
+from glacierfno.model_eval import StreamingModelEval
+from glacierfno.eval_store import ErrorSummaryAccumulator
+from glacierfno.field_diagnostics import FieldDiagnosticsAccumulator
+# numpy: float64 on the CPU (the reference); torch: float32 on the GPU, faster, ~1e-5 apart
+evaluator = StreamingModelEval(out_shape, tau_coords=tau_out_coords, eta_coords=eta_coords,
+                               channel_names=channel_names, active_threshold=active_threshold,
+                               backend=metric_backend,
+                               device=str(device) if metric_backend == 'torch' else None)
+print(f'metric_backend:  {metric_backend}' + (f' ({device})' if metric_backend == 'torch' else
+                                              ' (float64)'))
+# the error summary is also what error_map.png is drawn from
+err_acc = (ErrorSummaryAccumulator(coords, channel_names=channel_names, event_index=event_rows,
+                                   k=20, v_cut=error_summary_v_cut)
+           if (do_error_summary or save_figures) else None)
+if error_summary_v_cut:
+    print(f'error summary:   velocity errors counted only where true e >= '
+          f'{error_summary_v_cut:g}')
+diag_acc = (FieldDiagnosticsAccumulator(
+    eta_coords, tau_out_coords,
+    weight_threshold=float(diag_cfg.get('weight_threshold', active_threshold or 0.3)),
+    e_fo=float(diag_cfg.get('e_fo', 0.18)),
+    eta_window=float(diag_cfg.get('eta_window', 3.0)),
+    x=coords['x_coords'], y=coords['y_coords'],
+    midrap_eta=float(diag_cfg.get('midrap_eta', 1.0)),
+    edge_eta=float(diag_cfg.get('edge_eta', 4.0))) if do_diag else None)
+_n_save = save_predictions_count(save_predictions, n_scored)
+writer = None
 if _n_save:
-    from glacierfno.eval_store import (save_predictions as _save_predictions, PREDICTIONS_FILE,
+    from glacierfno.eval_store import (PredictionsWriter, PREDICTIONS_FILE,
                                        predictions_size_gib)
-    print(f'saving predictions: {_n_save} of {model_out_phys.shape[0]} scored events, '
-          f'~{predictions_size_gib(model_out_phys.shape[1:], _n_save):.1f} GiB uncompressed '
+    print(f'saving predictions: {_n_save} of {n_scored} scored events, '
+          f'~{predictions_size_gib(out_shape, _n_save):.1f} GiB uncompressed '
           f'(LZF saves ~25%)')
-    _t_save = perf_counter()
-    _pred_path = _save_predictions(
-        odir / PREDICTIONS_FILE, model_out_phys, y_true_phys, coords,
-        event_index=event_rows, channel_names=['ε', 'vx', 'vy', 'vz'],
-        n_events=_n_save,
+    writer = PredictionsWriter(
+        odir / PREDICTIONS_FILE, out_shape, _n_save, coords, event_index=event_rows,
+        channel_names=channel_names,
         meta={'model_dir': str(model_dir), 'checkpoint': str(ckpt_path),
               'checkpoint_type': checkpoint_type, 'train_config': str(_train_cfg_path),
               'eval_config': str(args.config), 'model_type': model_type,
               'input_files': [str(p) for p in source_paths],
-              'split': 'val' if (use_train_split and not using_eval_files) else 'all'},
+              'split': 'val' if (use_train_split and not using_eval_files) else 'all',
+              'vacuum_fill': vacuum_fill, 'velocity_limit': velocity_limit},
         train_config_yaml=yaml.safe_dump(train_cfg, sort_keys=False))
+first_event = None                                       # event 0 for contours.png
+speed_check = SpeedCheck(e_active=active_threshold or 0.3)
+if vacuum_fill is not None:
+    print(f'vacuum_fill:     where the predicted e < {vacuum_fill:g}: vx = vy = 0, '
+          f'vz = tanh(eta_s)')
+if velocity_limit is not None:
+    print(f'velocity_limit:  predicted |v| > {velocity_limit} scaled down to it (direction kept)')
+
+print(f'Running batched inference (windowing: {eval_windowing_mode}), '
+      f'{n_scored} events in batches of {eval_batch_size}, scoring each batch ...')
+_t_inf = perf_counter()
+_t_red = 0.0
+_next_report = 0.1
+for _pos, _pred_b, _true_b in iter_inference(
+        model, 'torch', device, source, normalizer, batch_size=eval_batch_size,
+        windowing={'mode': eval_windowing_mode}, indices=event_rows,
+        xyslice=xyslice, etaslice=etaslice, tauslice=tauslice):
+    _t0 = perf_counter()
+    speed_check.add(_pred_b, _true_b)                    # the raw output, before any limit
+    if vacuum_fill is not None:
+        fill_vacuum(_pred_b, eta_coords, vacuum_fill)
+    if velocity_limit is not None:
+        limit_speed(_pred_b, velocity_limit)
+    if writer is not None and not writer.full:
+        writer.write(_pred_b, _true_b)
+    if err_acc is not None:
+        err_acc.add(_pred_b, _true_b)
+    if diag_acc is not None:
+        diag_acc.add(_pred_b, _true_b)
+    evaluator.add(_pred_b, _true_b)
+    if save_figures and first_event is None:
+        first_event = (np.array(_pred_b[:1]), np.array(_true_b[:1]))
+    _t_red += perf_counter() - _t0
+    _done = _pos + _pred_b.shape[0]
+    if _done / n_scored >= _next_report or _done == n_scored:
+        print(f'  {_done}/{n_scored} events  ({perf_counter() - _t_inf:.0f}s, '
+              f'of which scoring {_t_red:.0f}s)', flush=True)
+        while _next_report <= _done / n_scored:
+            _next_report += 0.1
+    del _pred_b, _true_b
+if evaluator.N != n_scored:
+    raise RuntimeError(f'scored {evaluator.N} events, expected {n_scored}')
+print(f'pred/true: {n_scored} events of {out_shape}')
+
+if writer is not None:
+    _pred_path = writer.close()
     print(f'predictions → {_pred_path}  ({_n_save} events, '
-          f'{_pred_path.stat().st_size / 2**30:.2f} GiB, {perf_counter() - _t_save:.1f}s)')
-if do_error_summary:
-    from glacierfno.eval_store import compute_error_summary, save_error_summary
-    _t_err = perf_counter()
-    _err_path = save_error_summary(odir, *compute_error_summary(
-        model_out_phys, y_true_phys, coords, channel_names=['ε', 'vx', 'vy', 'vz'],
-        event_index=event_rows, k=20))
-    print(f'error summary → {_err_path} (+ .json)  ({model_out_phys.shape[0]} events, '
-          f'{perf_counter() - _t_err:.1f}s)')
+          f'{_pred_path.stat().st_size / 2**30:.2f} GiB)')
+err_arrays = err_info = None
+if err_acc is not None:
+    from glacierfno.eval_store import save_error_summary
+    err_arrays, err_info = err_acc.result()
+    if do_error_summary:
+        _err_path = save_error_summary(odir, err_arrays, err_info)
+        print(f'error summary → {_err_path} (+ .json)  ({n_scored} events)')
 
 # ---------------------------------------------------------------------------
 # rollout vs teacher forcing (PLAN_iterative_rollout.md §8 D, gate §9)
@@ -391,8 +510,8 @@ if do_rollout:
             f"mixes tau non-causally, so feeding it a growing prefix does not "
             f"correspond to any training-time computation.  Tau-safe types: "
             f"{TAU_SAFE_MODEL_TYPES}.")
-    n_ev = min(rollout_events, data_test.shape[0])
-    ev = np.ascontiguousarray(data_test[:n_ev])
+    n_ev = min(rollout_events, n_scored)
+    ev = np.ascontiguousarray(np.stack([np.asarray(event_ds[i]) for i in range(n_ev)]))
     n_st = None if rollout_steps is None else int(rollout_steps)
     print(f'\nRollout: {n_ev} event(s), growing prefix '
           f'({"full trajectory" if n_st is None else f"{n_st} steps"}) ...')
@@ -427,20 +546,10 @@ if do_rollout:
     rollout_summary['tau'] = _tau_roll.tolist()
     del ev, pred_roll, pred_tf, truth
 
-# data_test is unused past this point; free the raw array (~several GB) before
-# the metric/figure phase, which allocates sizable spectral temporaries.
-del data_test
-
 # ---------------------------------------------------------------------------
 # metrics (model_eval.ModelEval)
 # ---------------------------------------------------------------------------
-evaluator = ModelEval(
-    pred=model_out_phys, true=y_true_phys,
-    tau_coords=tau_out_coords, eta_coords=eta_coords,
-    channel_names=['ε', 'vx', 'vy', 'vz'],
-    active_threshold=active_threshold,
-    backend=metric_backend,
-)
+# (evaluator: StreamingModelEval, filled in the pass above)
 summary = evaluator.summary()
 
 print(f'\n=== Metric summary (mean over C, η, τ) — '
@@ -468,6 +577,13 @@ for name, arr in per_field.items():
 metrics_path = odir / 'metrics_eval.json'
 _out = dict(summary)
 _out['data_overlap'] = overlap_info
+_out['causality'] = dict(speed_check.result(), velocity_limit=velocity_limit,
+                         vacuum_fill=vacuum_fill)
+_c = _out['causality']
+print(f"\n|v| > 1 predicted (before any limit): {_c['superluminal_frac_active']:.2%} of the cells "
+      f"with true e > {_c['e_active']:g}, {_c['superluminal_frac_vacuum']:.2%} with e < "
+      f"{_c['e_vacuum']:g}, {_c['superluminal_frac_all']:.2%} of all; largest |v| in matter "
+      f"{_c['v_max_active']:.4f}")
 _out['per_field'] = {m: {n: float(v) for n, v in zip(evaluator.channel_names, arr)}
                      for m, arr in per_field.items()}
 if rollout_summary is not None:
@@ -479,15 +595,8 @@ with open(metrics_path, 'w') as f:
 print(f'\nsummary → {metrics_path}')
 
 if do_diag:
-    from glacierfno.field_diagnostics import field_diagnostics, save_field_diagnostics
-    _arr, _dsum = field_diagnostics(
-        model_out_phys, y_true_phys, eta_coords, tau_out_coords,
-        weight_threshold=float(diag_cfg.get('weight_threshold', active_threshold or 0.3)),
-        e_fo=float(diag_cfg.get('e_fo', 0.18)),
-        eta_window=float(diag_cfg.get('eta_window', 3.0)),
-        x=coords['x_coords'], y=coords['y_coords'],
-        midrap_eta=float(diag_cfg.get('midrap_eta', 1.0)),
-        edge_eta=float(diag_cfg.get('edge_eta', 4.0)))
+    from glacierfno.field_diagnostics import save_field_diagnostics
+    _arr, _dsum = diag_acc.result()
     save_field_diagnostics(_arr, _dsum, odir / 'diag', title=str(model_dir),
                            figures=save_figures)
     print('\n=== Field diagnostics (prediction vs truth) ===')
@@ -532,9 +641,13 @@ if save_figures:
     # contours of e at eta ~ 0 for the first event, and where the worst e errors sit
     from glacierfno.eval_store import EvalPredictions
     from glacierfno import eval_plots
-    _ep = EvalPredictions.from_arrays(model_out_phys, y_true_phys, coords,
-                                      channel_names=['ε', 'vx', 'vy', 'vz'],
-                                      event_index=event_rows, label=model_dir.parent.name
+    # the first event's fields for the contours; the error map from the error summary
+    # over all scored events
+    _errors = dict(err_arrays, **err_info)
+    _ep = EvalPredictions.from_arrays(first_event[0], first_event[1], coords,
+                                      channel_names=channel_names,
+                                      event_index=event_rows[:1], errors=_errors,
+                                      label=model_dir.parent.name
                                       if model_dir.name == 'checkpoints' else model_dir.name)
     for _name, _fig in (
             ('contours.png', eval_plots.plot_contours(_ep, event=0, channel=0,

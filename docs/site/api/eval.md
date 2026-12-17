@@ -8,10 +8,10 @@ and [Training: workflow_torch](../train/training.md).
 
 | module | what it holds |
 |---|---|
-| `glacierfno.eval` | `run_inference` (the collate and normalizer of training, batched), `compute_grid_coords`, `load_torch_model` |
-| `glacierfno.model_eval` | `ModelEval`: pointwise, spectral and temporal metrics on numpy arrays, with no dependency on PyTorch or MLX (`backend="torch"` moves the FFTs to a GPU) |
+| `glacierfno.eval` | `run_inference` (the collate and normalizer of training, batched), `iter_inference` (the same, yielded batch by batch), `compute_grid_coords`, `load_torch_model` |
+| `glacierfno.model_eval` | `ModelEval`: pointwise, spectral and temporal metrics on numpy arrays, with no dependency on PyTorch or MLX (`backend="torch"` moves the FFTs to a GPU); `StreamingModelEval`: the same metrics accumulated batch by batch, memory independent of the number of events |
 | `glacierfno.rollout` | `rollout_from_ic`, `growing_prefix_rollout`, `teacher_forced`, `rollout_gap`; PyTorch only for now |
-| `glacierfno.eval_store` | `save_predictions`, `compute_error_summary`, `EvalPredictions` (a stored or in-memory evaluation, read by slices), `worst_cells`, `abs_error_map`, `event_table` |
+| `glacierfno.eval_store` | `save_predictions` and `PredictionsWriter` (batch by batch), `compute_error_summary` and `ErrorSummaryAccumulator`, `EvalPredictions` (a stored or in-memory evaluation, read by slices), `worst_cells`, `abs_error_map`, `event_table` |
 | `glacierfno.eval_plots` | figures of one or several evaluations: `plot_planes`, `plot_contours`, `plot_eta_profile`, `plot_error_map`, `plot_diag`, `plot_vz_bias`, `summary_rows` ([Looking at predictions](../train/viewer.md)) |
 | `glacierfno.training_utils` | `RunLog`, checkpoint saving and loading, `LastPositionLoss`, the embedding-grid file and its check |
 | `glacierfno.memory_utils` | peak memory of the process and the GPU, model size |
@@ -73,7 +73,7 @@ rollout with `teacher_forced` on the same events; the difference is the exposure
 
 ::: glacierfno.eval
     options:
-      members: [run_inference, compute_grid_coords, load_torch_model, load_torch_state_dict]
+      members: [run_inference, iter_inference, compute_grid_coords, load_torch_model, load_torch_state_dict, limit_speed, fill_vacuum, SpeedCheck]
 
 ## glacierfno.model_eval
 
@@ -84,6 +84,8 @@ description of its metrics is in
 and [`docs/README_eval_metric.md`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/docs/README_eval_metric.md).
 
 ::: glacierfno.model_eval.ModelEval
+
+::: glacierfno.model_eval.StreamingModelEval
 
 ## Rollout
 
@@ -109,7 +111,7 @@ with EvalPredictions.open("runs/A/eval") as a:
 
 ::: glacierfno.eval_store
     options:
-      members: [save_predictions, save_predictions_count, compute_error_summary, save_error_summary, load_error_summary, EvalPredictions, worst_cells, abs_error_map, event_table, same_events]
+      members: [save_predictions, PredictionsWriter, save_predictions_count, compute_error_summary, ErrorSummaryAccumulator, save_error_summary, load_error_summary, EvalPredictions, worst_cells, abs_error_map, event_table, same_events]
 
 ::: glacierfno.eval_plots
     options:

@@ -6,6 +6,7 @@ This centralises the two pieces that were previously copy-pasted across
 ``eval_model_web/app.py``:
 
 * :func:`run_inference`     — batched inference through the shared data pipeline
+                              (:func:`iter_inference` yields it batch by batch)
                               (``FluidDataset`` + collate), bit-identical to the
                               training first-tau-repeat windowing + normalizer.
 * :func:`compute_grid_coords` — physical (x, y, η, τ_out) coordinate arrays from
@@ -29,6 +30,87 @@ import numpy as np
 # ---------------------------------------------------------------------------
 # batched inference (DATA_PIPELINE_PLAN.md §7–§8 collate reuse)
 # ---------------------------------------------------------------------------
+def iter_inference(model, backend: str, device, data, normalizer, batch_size: int = 8,
+                   windowing=None, *, indices=None, xyslice=None, etaslice=None,
+                   tauslice=None):
+    """Batched inference, one batch at a time: yields ``(pos, pred_b, true_b)``.
+
+    The same computation as :func:`run_inference` (shared ``FluidDataset`` + collate,
+    the training windowing and normalizer), without collecting the results: ``pos`` is
+    the position of the batch's first event among the scored events, ``pred_b`` and
+    ``true_b`` are ``(b, C, nx, ny, neta, full_T - 1)`` in physical units.  Memory is
+    one batch, whatever the number of events, so callers that reduce each batch
+    (``evaluate.py``: metrics, error summary, diagnostics, ``predictions.h5``) can score
+    any number of events.
+
+    ``data`` is any ``ArraySource`` (ndarray, ``EvolutionArray``, ...); ``indices`` picks
+    events (rows) and ``xyslice``/``etaslice``/``tauslice`` trim each event as training
+    did, read lazily per batch (see ``FluidDataset``).  The other arguments as for
+    :func:`run_inference`.
+    """
+    from .data import FluidDataset, make_collate
+    from torch.utils.data import DataLoader
+
+    mode = (windowing or {}).get('mode', 'trajectory')
+    if mode not in ('trajectory', 'autoregressive'):
+        raise ValueError(
+            f"run_inference supports windowing modes 'trajectory' and "
+            f"'autoregressive'; got {mode!r}.  A windowed mode emits one short "
+            f"window per batch and cannot be assembled into a trajectory — score "
+            f"a window-trained model with 'autoregressive' (it is still a "
+            f"one-step operator) plus a rollout.")
+    ds = FluidDataset(data, indices=indices, xyslice=xyslice, etaslice=etaslice,
+                      tauslice=tauslice)
+    # Window length so the collate emits all post-IC steps: under `trajectory`
+    # it builds x = repeat(IC, T-1), under `autoregressive` x = steps 0..T-2;
+    # y = steps 1..T-1 either way.  Each event has full_T tau slices, so
+    # T = full_T gives full_T-1 output steps (IC excluded).
+    T = ds.shape_out[-1]
+    loader = DataLoader(ds, batch_size=batch_size, shuffle=False, num_workers=0,
+                        collate_fn=make_collate(normalizer, T, backend,
+                                                windowing={'mode': mode}))
+
+    if backend == 'torch':
+        import torch
+    else:
+        import mlx.core as mx
+
+    pos = 0
+    try:
+        for b in loader:
+            x, y = b['x'], b['y']                      # normalised: x=IC-repeat, y=truth
+            if backend == 'torch':
+                with torch.no_grad():
+                    out = model(x.to(device)).cpu().numpy()
+                x = x.numpy(); y = y.numpy()
+            else:
+                o = model(mx.array(x)); mx.eval(o)
+                out = np.array(o)                      # x, y already numpy
+
+            # x0 = first slice of the input = the normalised initial condition under
+            # BOTH modes (trajectory repeats it; autoregressive starts at it); concat
+            # it back so normalizer.inverse sees the IC at tau-index 0 (its per-tau
+            # params line up), then strip the IC.
+            x0 = x[..., :1]
+            if normalizer is not None:
+                # inverse preserves the input dtype (float32 here) — see
+                # Normalizer._match_dtype — so pred/true stay float32, not float64.
+                pred_b = normalizer.inverse(np.concatenate([x0, out], axis=-1),
+                                            inplace=True)[..., 1:]
+                true_b = normalizer.inverse(np.concatenate([x0, y], axis=-1),
+                                            inplace=True)[..., 1:]
+            else:
+                pred_b, true_b = out, y
+            yield pos, pred_b, true_b
+            pos += pred_b.shape[0]
+    finally:
+        # MLX's caching allocator keeps the freed batched-forward activation slabs in
+        # a reuse pool, which otherwise pins process RSS at the forward high-water
+        # mark long after inference ends.  Return that pool to the OS.
+        if backend != 'torch':
+            mx.clear_cache()
+
+
 def run_inference(model, backend: str, device, data_test, normalizer,
                   batch_size: int = 8, windowing=None):
     """Batched inference via the SHARED data pipeline (FluidDataset + collate).
@@ -78,87 +160,26 @@ def run_inference(model, backend: str, device, data_test, normalizer,
         Physical-unit prediction and ground truth, each
         ``(N, C, nx, ny, neta, full_T - 1)`` (initial condition stripped).
     """
-    from .data import FluidDataset, make_collate
-    from torch.utils.data import DataLoader
-
-    # Window length so the collate emits all post-IC steps: under `trajectory`
-    # it builds x = repeat(IC, T-1), under `autoregressive` x = steps 0..T-2;
-    # y = steps 1..T-1 either way.  data_test has full_T tau slices, so
-    # T = full_T gives full_T-1 output steps (IC excluded).
-    mode = (windowing or {}).get('mode', 'trajectory')
-    if mode not in ('trajectory', 'autoregressive'):
-        raise ValueError(
-            f"run_inference supports windowing modes 'trajectory' and "
-            f"'autoregressive'; got {mode!r}.  A windowed mode emits one short "
-            f"window per batch and cannot be assembled into a trajectory — score "
-            f"a window-trained model with 'autoregressive' (it is still a "
-            f"one-step operator) plus a rollout.")
-    T      = data_test.shape[-1]
-    ds     = FluidDataset(data_test)
-    loader = DataLoader(ds, batch_size=batch_size, shuffle=False, num_workers=0,
-                        collate_fn=make_collate(normalizer, T, backend,
-                                                windowing={'mode': mode}))
-
-    if backend == 'torch':
-        import torch
-    else:
-        import mlx.core as mx
-
-    # Pre-allocate the two output arrays and write each batch slice in place.
-    # The old `list.append` + `np.concatenate` held every per-batch array AND
-    # the concatenated copy at once (a transient ~2x of the result) — that
-    # doubling set the process/allocator high-water mark.  Writing in place
-    # keeps the peak to the two outputs plus a single batch.  shuffle=False, so
-    # sequential slices preserve event order exactly as the concatenate did.
-    N = len(ds)
+    N = len(data_test)
     model_out_phys = None
     y_true_phys    = None
-    pos = 0
-    for b in loader:
-        x, y = b['x'], b['y']                          # normalised: x=IC-repeat, y=truth
-        if backend == 'torch':
-            with torch.no_grad():
-                out = model(x.to(device)).cpu().numpy()
-            x = x.numpy(); y = y.numpy()
-        else:
-            o = model(mx.array(x)); mx.eval(o)
-            out = np.array(o)                          # x, y already numpy
-
-        # x0 = first slice of the input = the normalised initial condition under
-        # BOTH modes (trajectory repeats it; autoregressive starts at it); concat
-        # it back so normalizer.inverse sees the IC at tau-index 0 (its per-tau
-        # params line up), then strip the IC.
-        x0 = x[..., :1]
-        if normalizer is not None:
-            # inverse preserves the input dtype (float32 here) — see
-            # Normalizer._match_dtype — so pred/true stay float32, not float64.
-            pred_b = normalizer.inverse(np.concatenate([x0, out], axis=-1), inplace=True)[..., 1:]
-            true_b = normalizer.inverse(np.concatenate([x0, y],   axis=-1), inplace=True)[..., 1:]
-        else:
-            pred_b, true_b = out, y
-
+    # Pre-allocate the two output arrays and write each batch slice in place: the
+    # peak is the two outputs plus one batch (not a list of batches + a concatenated
+    # copy).  For scoring many events without holding them all, use iter_inference.
+    for pos, pred_b, true_b in iter_inference(model, backend, device, data_test, normalizer,
+                                              batch_size=batch_size, windowing=windowing):
         if model_out_phys is None:                     # first batch fixes shape + dtype
             full_shape     = (N,) + pred_b.shape[1:]   # (N, C, nx, ny, neta, T-1)
             model_out_phys = np.empty(full_shape, dtype=pred_b.dtype)
             y_true_phys    = np.empty(full_shape, dtype=true_b.dtype)
-
         bs = pred_b.shape[0]
-        model_out_phys[pos:pos + bs] = pred_b          # copies the batch in, frees the temp
+        model_out_phys[pos:pos + bs] = pred_b
         y_true_phys[pos:pos + bs]    = true_b
-        pos += bs
 
     if model_out_phys is None:                         # empty loader (N == 0)
-        empty_shape    = (0,) + tuple(data_test.shape[1:-1]) + (T - 1,)
+        empty_shape    = (0,) + tuple(data_test.shape[1:-1]) + (data_test.shape[-1] - 1,)
         model_out_phys = np.empty(empty_shape, dtype=np.float32)
         y_true_phys    = np.empty(empty_shape, dtype=np.float32)
-
-    # Results are now materialised in numpy.  MLX's caching allocator keeps the
-    # freed batched-forward activation slabs in a reuse pool, which otherwise
-    # pins process RSS at the forward high-water mark long after inference ends.
-    # Return that pool to the OS so steady-state memory is just the numpy arrays.
-    if backend != 'torch':
-        mx.clear_cache()
-
     return model_out_phys, y_true_phys
 
 
@@ -231,3 +252,80 @@ def load_torch_model(model, ckpt_path, device, *, eval_mode: bool = True):
     if eval_mode:
         model.eval()
     return model
+
+
+# ---------------------------------------------------------------------------
+# causality: |v| < 1
+# ---------------------------------------------------------------------------
+def limit_speed(fields, v_max: float = 0.999):
+    """Scale the velocity of every cell with |v| > ``v_max`` down to ``v_max``, keeping its
+    direction, in place.  ``fields`` is ``(..., 4, nx, ny, neta, T)`` with channels
+    (e, vx, vy, vz), physical units; e is untouched.  Returns ``fields``.
+
+    The network output is not bounded: near the eta edges the true vz is close to
+    tanh(eta_max) ~ 0.9999, and in vacuum the velocities are unconstrained, so predicted
+    |v| > 1 is common there.  Anything that builds u^mu = gamma (1, v) (Cooper-Frye, the
+    hadronization in X-SCAPE) needs |v| < 1.
+    """
+    v = fields[..., 1:4, :, :, :, :]
+    speed = np.sqrt((v.astype(np.float64) ** 2).sum(axis=-5, keepdims=True))
+    over = speed > v_max
+    if over.any():
+        scale = np.where(over, v_max / np.where(over, speed, 1.0), 1.0)
+        v *= scale.astype(v.dtype)
+    return fields
+
+
+class SpeedCheck:
+    """Counts of predicted |v| > 1, fed batch by batch: overall, in matter (true e above
+    ``e_active``) and in vacuum (true e below ``e_vacuum``), and the largest |v| in
+    matter.  ``result()`` is the ``causality`` block of ``metrics_eval.json``."""
+
+    def __init__(self, e_active: float = 0.3, e_vacuum: float = 0.05):
+        self.e_active, self.e_vacuum = float(e_active), float(e_vacuum)
+        self.n = {'all': 0, 'active': 0, 'vacuum': 0}
+        self.over = {'all': 0, 'active': 0, 'vacuum': 0}
+        self.v_max_active = 0.0
+
+    def add(self, pred, true):
+        v = np.sqrt((pred[:, 1:4].astype(np.float64) ** 2).sum(axis=1))   # (b, nx, ny, neta, T)
+        e = true[:, 0]
+        over = v > 1.0
+        for k, sel in (('all', None), ('active', e > self.e_active), ('vacuum', e < self.e_vacuum)):
+            if sel is None:
+                self.n[k] += over.size
+                self.over[k] += int(over.sum())
+            else:
+                self.n[k] += int(sel.sum())
+                self.over[k] += int((over & sel).sum())
+        act = e > self.e_active
+        if act.any():
+            self.v_max_active = max(self.v_max_active, float(v[act].max()))
+
+    def result(self):
+        frac = {k: (self.over[k] / self.n[k] if self.n[k] else float('nan')) for k in self.n}
+        return {'superluminal_frac_all': frac['all'],
+                'superluminal_frac_active': frac['active'],
+                'superluminal_frac_vacuum': frac['vacuum'],
+                'v_max_active': self.v_max_active,
+                'e_active': self.e_active, 'e_vacuum': self.e_vacuum}
+
+
+def fill_vacuum(fields, eta, e_min: float = 0.05):
+    """Bjorken flow where the PREDICTED energy density is below ``e_min``: vx = vy = 0,
+    vz = tanh(eta_s), in place.  ``fields`` is ``(..., 4, nx, ny, neta, T)`` with channels
+    (e, vx, vy, vz); ``eta`` the eta_s of its eta axis.  Returns ``fields``.
+
+    A model trained with ``vacuum_velocity_mask`` has unconstrained velocities there (the
+    loss never saw them): they are as large as the true values, and often superluminal.
+    The prediction's own e decides, as it would at inference; e is untouched.
+    """
+    e = fields[..., 0, :, :, :, :]
+    vac = e < e_min                                              # (..., nx, ny, neta, T)
+    if vac.any():
+        tanh_eta = np.tanh(np.asarray(eta, dtype=np.float64))[:, None].astype(fields.dtype)
+        fields[..., 1, :, :, :, :][vac] = 0
+        fields[..., 2, :, :, :, :][vac] = 0
+        vz = fields[..., 3, :, :, :, :]
+        vz[vac] = np.broadcast_to(tanh_eta, vz.shape)[vac]
+    return fields

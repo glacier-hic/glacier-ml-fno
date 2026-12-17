@@ -1,0 +1,19 @@
+# evaluate.py template: the 40 validation events (files 33-40 of train/), the ones that
+# picked the best checkpoint.  run_all.sh writes it per run to <run>/eval_val.yaml.
+train_config: RUNDIR/train.yaml
+model_dir:    RUNDIR/checkpoints
+checkpoint_type: best
+use_train_split: true
+nevents: -1
+eval_overlap: exclude
+active_threshold: 0.3
+eval_batch_size: 2
+metric_backend: numpy
+odir: RUNDIR/eval_val
+save_figures: true
+field_diagnostics:
+  enabled: true
+  weight_threshold: 0.3
+  e_fo: 0.18
+  eta_window: 3.0
+save_predictions: false        # the test set keeps fields for the viewer

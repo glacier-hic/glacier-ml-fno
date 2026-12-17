@@ -34,16 +34,36 @@ python evaluate.py --config config_eval.yaml
 4. **Loads `normalizer.npz`** from `model_dir`, and stops if it is missing.
 5. **Builds the model and loads the checkpoint**; for models with a τ/η embedding, checks the
    rebuilt grid against `embedding_grid.json`.
-6. **Runs inference** with `glacierfno.eval.run_inference`, through `FluidDataset` and the
-   training collate, so the input is built exactly as in training. A `trajectory` model is
+6. **Runs inference** with `glacierfno.eval.iter_inference`, through `FluidDataset` and the
+   training collate, so the input is built exactly as in training. The events are read
+   lazily, `eval_batch_size` at a time. A `trajectory` model is
    scored with `trajectory` input; a model trained on windows is scored with
    `autoregressive` input (teacher forcing over the whole trajectory), since short windows
    cannot be assembled into a trajectory.
 7. **Inverts** prediction and truth to physical units (the initial condition is put back at τ
    index 0 first, so the per-τ factors line up), and drops the initial frame: both are
    `(N, 4, nx, ny, neta, T-1)`.
-8. **Scores** them with `ModelEval`, prints the summary and a per-field table, and writes the
-   outputs.
+8. **Scores each batch** as it comes: the metrics (`StreamingModelEval`), the error summary,
+   the field diagnostics and `predictions.h5` are reduced batch by batch, and the batch is
+   dropped. Then it prints the summary and a per-field table and writes the outputs.
+
+!!! warning "Predicted speeds above light speed"
+    The network output is not bounded. Near the η edges the true vz is close to
+    tanh(4.84) ≈ 0.9999, and in vacuum the velocities are unconstrained, so predicted |v| > 1
+    is common: 10% of the cells with true e > 0.3 for a baseline `fno` (raw vz) on the
+    Au+Au test set, up to |v| = 1.10. `metrics_eval.json` reports it under `causality`
+    (`superluminal_frac_active`, `_vacuum`, `_all`, `v_max_active`), counted on the raw
+    output. `velocity_limit: 0.999` rescales those cells before scoring and storing.
+    Anything that builds u^μ from the prediction (Cooper–Frye, hadronization) needs the limit:
+    `glacierfno.eval.limit_speed(fields, 0.999)`.
+
+!!! note "Memory does not grow with the number of events"
+    Peak memory is one batch, about 5 GB per event on the 64 × 64 × 32 × 112 grid, plus
+    the model. With `metric_backend: numpy` the numbers are those of `ModelEval` with the
+    `numpy` backend on all events at once (tested to 1e-10). `torch` reduces each batch on
+    the GPU in float32, like `ModelEval`'s `torch` backend. Before December 2026, `evaluate.py` held every event's
+    fields in float32 and float64 together with their FFTs. Scoring 40 such events then
+    needed more than the GB10's 121 GB, with either metric backend.
 
 ## Config keys
 
@@ -61,8 +81,11 @@ python evaluate.py --config config_eval.yaml
 | `nevents` | `-1` | cap on the rows read |
 | `eval_overlap` | `exclude` | events that are a training event of the run: `exclude`, `report`, `error`, `off` |
 | `active_threshold` | `0.3` | GeV/fm³ mask for the relative metrics; `0` turns it off |
-| `eval_batch_size` | `8` | inference batch size |
-| `metric_backend` | `numpy` | `numpy` (float64) or `torch` (float32 on the GPU, faster FFTs) |
+| `eval_batch_size` | `8` | events per batch, for the forward pass and the scoring; memory grows with it, not with the number of events |
+| `metric_backend` | `numpy` | `numpy` (float64 on the CPU, the reference) or `torch` (float32 on the GPU, several times faster, about 1e-5 from `numpy`); per batch either way |
+| `vacuum_fill` | `null` | e_min: where the *predicted* e is below it, vx = vy = 0 and vz = tanh η_s (Bjorken) before scoring and storing; for models trained with `vacuum_velocity_mask` ([Looking at predictions](viewer.md)) |
+| `error_summary_v_cut` | `auto` | velocity errors of cells with true e below it count as 0 in the error summary; `auto` = the training's `vacuum_velocity_mask` e_min, if any |
+| `velocity_limit` | `null` | v_max: predicted \|v\| > v_max is scaled down to v_max (direction kept) before scoring and storing; `null` scores the raw output. The fraction of predicted \|v\| > 1 is reported either way |
 | `odir` | `./out_eval` | output directory |
 | `save_figures` | `true` | write `dashboard.png`, `nrmse_heatmap.png`, `contours.png` and `error_map.png` |
 | `save_predictions` | `false` | `true` (the first 10 scored events), N (the first N) or `all`: write prediction and truth to `predictions.h5` for the plots and the viewers ([Looking at predictions](viewer.md)) |
@@ -227,4 +250,18 @@ fig = ev.plot_dashboard(channel=0, ieta=16, itau=24)
 
 For a trained model, `glacierfno.eval.run_inference(model, "torch", device, data, normalizer,
 batch_size=8, windowing={"mode": "trajectory"})` returns the predicted and true fields in
-physical units, as `evaluate.py` uses it. The API is on [Evaluation](../api/eval.md).
+physical units. For many events, `iter_inference` (same arguments) yields them batch by
+batch, and `StreamingModelEval` accumulates the metrics, as `evaluate.py` does:
+
+```python
+from glacierfno.eval import iter_inference
+from glacierfno.model_eval import StreamingModelEval
+
+ev = StreamingModelEval(event_shape, tau_coords=..., eta_coords=..., active_threshold=0.3)
+for pos, pred_b, true_b in iter_inference(model, "torch", device, source, normalizer,
+                                          batch_size=2, indices=rows):
+    ev.add(pred_b, true_b)
+print(ev.summary())                  # the same numbers as ModelEval on all events
+```
+
+The API is on [Evaluation](../api/eval.md).

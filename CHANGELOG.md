@@ -8,6 +8,55 @@ FNO4d (`0.1` to `0.7.6`, `v0.6.1`) and `fno4d-final`, its last state, stay for i
 The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Rev. C 113,
 014904 (2026), arXiv:2507.23598.
 
+## Unreleased
+
+### Changed
+
+- **`evaluate.py` scores event by event.** The events are read lazily and scored batch by batch
+  (`eval_batch_size`), and each batch is dropped once reduced. Peak memory is now one batch, about
+  5 GB per event on the 64 × 64 × 32 × 112 grid, whatever the number of events. Before, every
+  event's fields were held in float32 and float64 at once, with their FFTs, and 40 test events ran
+  out of memory on the GB10 (121 GB) with either metric backend. The numbers are unchanged:
+  with `metric_backend: numpy`, those of `ModelEval`'s `numpy` backend, and with `torch`,
+  float32 on the GPU as before, now reduced per batch.
+- New batch-by-batch counterparts, each giving its whole-array function's numbers:
+  - `glacierfno.eval.iter_inference`, for `run_inference`, which now uses it;
+  - `glacierfno.model_eval.StreamingModelEval`, for `ModelEval`;
+  - `glacierfno.eval_store.ErrorSummaryAccumulator` and `PredictionsWriter`, for
+    `compute_error_summary` and `save_predictions`, which now wrap them;
+  - `glacierfno.field_diagnostics.FieldDiagnosticsAccumulator`, for `field_diagnostics`, which now
+    wraps it.
+
+  Tests in `tests/test_streaming_eval.py`.
+
+### Fixed
+
+- **vRMSE with `metric_backend: torch`** (and `ModelEval(backend="torch")`): the variance of
+  each (x, y) slice is now computed in two passes, mean((t − μ)²). In float32, mean(t²) − μ²
+  cancels to noise where a slice barely varies (velocities at the first τ steps), and vRMSE
+  came out 80% above the numpy value on 10 Au+Au test events. It now agrees to 2e-6.
+
+### New
+
+- **Velocity cut in the viewers** (`EvalPredictions.v_cut`): a run trained with
+  `vacuum_velocity_mask` opens with a cut at its e_min, read from the training config in
+  `predictions.h5`. Its velocities below the cut were never trained (MV_s2's vx error 0.11
+  there against 0.005 above). Slices and contours blank them, η profiles leave them out,
+  error maps and tables count them as 0, and every such figure says "velocities only where
+  true e ≥ e_min". A comparison uses the largest cut of its runs for all. `evaluate.py`:
+  `error_summary_v_cut` (default `auto`, the training's e_min) and `vacuum_fill` (Bjorken
+  velocities where the predicted e is below it; `glacierfno.eval.fill_vacuum`).
+- **Causality check in `evaluate.py`:** `metrics_eval.json` reports the fraction of predicted
+  |v| > 1 in matter (true e above `active_threshold`), in vacuum and overall, and the largest
+  |v| in matter (`causality`). A baseline `fno` predicts |v| > 1 in 10% of the matter cells of
+  the Au+Au test set. `velocity_limit: v_max` (off by default) scales such velocities down to
+  v_max, keeping their direction, before scoring and storing. `glacierfno.eval.limit_speed`
+  does the same for any prediction, as needed before building u^μ.
+- `experiments/larger_check/`: 4 arms × 2 seeds on the AuAu_0_10_v1 production (160 training,
+  40 validation and 40 independent test events), with `run_all.sh` (upload to the OSDF) and
+  `lambda_run.sh` (training image on a cloud GPU, two jobs per GPU, OSDF login and upload
+  check, Lambda's guest agent).
+
 ## 0.2.0 (2026-12-16), tag `glacier-v0.2.0`
 
 Fixes for the open residuals of the 3+1D FNO (the vz bias odd in η<sub>s</sub>, the early-τ excess)
