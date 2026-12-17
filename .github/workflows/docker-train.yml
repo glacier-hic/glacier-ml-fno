@@ -1,9 +1,11 @@
 name: Build & push training images
 
-# Builds glacier-ml-fno's training images from packaging/container/Dockerfile.train (usage:
-# packaging/container/README.md): PyTorch with CUDA, glacierfno and the neuraloperator fork at
-# fno_ref, pyglacier's Python parts at the glacier commit tools/install/install.sh pins, the
-# Pelican CLI and glacier-osdf (glacier's js_osdf.py), Google Cloud Storage for Python.
+# Builds glacier-ml-fno's images from packaging/container/Dockerfile.train (usage:
+# packaging/container/README.md): GLACIER's production image ghcr.io/glacier-hic/glacier-prod
+# (X-SCAPE, pyglacier with its compiled core, glacier-contrib with PyFnoHydro3d, the Pelican CLI)
+# at the fixed tag <variant>-<glacier_tag>, plus PyTorch with CUDA, glacierfno and the
+# neuraloperator fork at fno_ref, Google Cloud Storage for Python: one image to train the models
+# and to run them in GLACIER jobs.
 #
 # Manual only: Actions -> "Build & push training images" -> "Run workflow", or
 #
@@ -19,8 +21,12 @@ name: Build & push training images
 # image's labels and /opt/glacier-ml-fno/BUILD_INFO.txt.
 #
 # Variants (build arguments of Dockerfile.train), each for amd64 and arm64 on native runners:
-#   cu126  PyTorch's CUDA 12.6 wheels: sm_50-90 (V100, A100, L40S, H100, GH200); driver R560+
-#   cu130  PyTorch's CUDA 13.0 wheels: + Blackwell (B200, GB200, RTX 50xx, GB10); driver R580+
+#   cu126  glacier-prod cu126 + PyTorch's CUDA 12.6 wheels: sm_70-90 (V100, A100, L40S, H100,
+#          GH200); driver R560+
+#   cu130  glacier-prod cu130 + PyTorch's CUDA 13.0 wheels: + Blackwell (B200, GB200, RTX 50xx,
+#          GB10); driver R580+
+# glacier_tag names the glacier-prod build (both variants must exist with it): a dated build of
+# a glacier commit (20261217-dd5887c) or a release (v1.3.0), never a moving tag.
 #
 # Tags pushed to ghcr.io/<owner>/glacier-ml-fno:
 #   cu126, cu130                        moving: the latest build (not with moving_tag=false)
@@ -38,6 +44,11 @@ on:
       fno_ref:
         description: "glacier-ml-fno: branch, tag or full commit hash"
         default: main
+        required: true
+        type: string
+      glacier_tag:
+        description: "The glacier-prod base: its tag after the variant (20261217-dd5887c -> glacier-prod:cu126-20261217-dd5887c)"
+        default: "20261217-dd5887c"
         required: true
         type: string
       variants:
@@ -122,8 +133,8 @@ jobs:
           set -euo pipefail
           python3 - <<'EOF' >> "$GITHUB_OUTPUT"
           import json
-          variants = {"cu126": {"cuda": "12.6.3", "torch_cuda": "cu126"},
-                      "cu130": {"cuda": "13.0.2", "torch_cuda": "cu130"}}
+          variants = {"cu126": {"torch_cuda": "cu126"},
+                      "cu130": {"torch_cuda": "cu130"}}
           platforms = {  # native runners: no QEMU emulation
               "amd64": {"runner": "ubuntu-latest", "platform": "linux/amd64"},
               "arm64": {"runner": "ubuntu-24.04-arm", "platform": "linux/arm64"},
@@ -179,7 +190,7 @@ jobs:
           file: packaging/container/Dockerfile.train
           platforms: ${{ matrix.platform }}
           build-args: |
-            CUDA_VERSION=${{ matrix.cuda }}
+            GLACIER_IMAGE=ghcr.io/${{ github.repository_owner }}/glacier-prod:${{ matrix.variant }}-${{ inputs.glacier_tag }}
             TORCH_CUDA=${{ matrix.torch_cuda }}
             TORCH_VERSION=${{ inputs.torch_version }}
             FNO_REPO=${{ env.FNO_REPO }}

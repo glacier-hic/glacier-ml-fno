@@ -1,20 +1,34 @@
-# The training image
+# The glacier-ml-fno image
 
-`ghcr.io/glacier-hic/glacier-ml-fno` trains glacier-ml-fno's models on a cluster or a cloud GPU
-instance with no setup beyond pulling the image: PyTorch with CUDA, `glacierfno` and the
-neuraloperator fork at a fixed commit, pyglacier's Python parts, the OSDF tools (pelicanfs,
-the `pelican` CLI and `glacier-osdf`) and Google Cloud Storage for Python. It is built by the
-manual workflow [`docker-train.yml`](../../.github/workflows/docker-train.yml) from
-[`Dockerfile.train`](Dockerfile.train).
+`ghcr.io/glacier-hic/glacier-ml-fno` is one image to train glacier-ml-fno's models and to run
+them in GLACIER, on a cluster or a cloud GPU instance, with no setup beyond pulling it. Since
+0.3.0 it is GLACIER's production image
+([`glacier-prod`](https://glacier-hic.github.io/glacier/install/container/)) with three
+additions: PyTorch with CUDA, and `glacierfno` and the neuraloperator fork at a fixed commit.
+
+GLACIER's production image provides:
+- X-SCAPE with MUSIC4GPU, iSS, 3dMCGlauber, MATTER + LBT and the LBT tables;
+- pyglacier with its compiled core;
+- glacier-contrib with PyFnoHydro3d, the FNO as a job's hydro;
+- the analysis packages and Jupyter;
+- the OSDF tools: pelicanfs, the `pelican` CLI and `glacier-osdf`.
+
+The same container trains a model, runs it as the hydro of a GLACIER job (jets included) and
+runs GLACIER's own productions. It is built by the manual workflow
+[`docker-train.yml`](../../.github/workflows/docker-train.yml) from
+[`Dockerfile.train`](Dockerfile.train), on a fixed `glacier-prod` tag that
+`BUILD_INFO.txt` names.
 
 | tag | GPUs | host driver |
 |---|---|---|
 | `cu126` | V100, A100, A10, L40S, H100, GH200 (sm_70–sm_90) | R560 or later |
 | `cu130` | the same and Blackwell: B200, GB200, RTX 50xx, the GB10 | R580 or later |
 
-Both are multi-arch (amd64 and arm64: x86 nodes, GH200, the GB10). PyTorch's arm64 wheels
+Both are multi-arch (amd64 and arm64: x86 nodes, GH200, the GB10). The image is about 10 GB,
+4–5 GB more than `glacier-prod`, for PyTorch and its CUDA libraries. PyTorch's arm64 wheels
 are built for fewer GPUs: `cu126` for sm_80 and sm_90 (A100, GH200), `cu130` for sm_80 to sm_120. `cu126` and `cu130` move to
-the latest build; `cu126-<YYYYMMDD>-<commit>` stays, and `cu126-glacier-v0.1.0` is a release.
+the latest build; `cu126-<YYYYMMDD>-<commit>` stays, and `cu126-glacier-v0.3.0` is a release.
+Up to 0.2.0 the image was for training only (no X-SCAPE, pyglacier without its compiled core).
 Pin a dated or release tag for a campaign, so every job runs the same code.
 `glacier-fno-check` says if the GPU needs the other variant.
 
@@ -24,11 +38,14 @@ The 3+1D models are work in progress, not validated or published.
 
 | path or command | what |
 |---|---|
-| `/opt/glacier-ml-fno` | the repository at the build's commit, installed editable; `BUILD_INFO.txt` names the commits |
-| `/opt/venv` | Python 3.12 with torch, on the `PATH` |
+| `/opt/glacier-ml-fno` | the repository at the build's commit, installed editable; `BUILD_INFO.txt` names the commits, the `glacier-prod` base and its GLACIER and glacier-contrib commits |
+| `/opt/glacier`, `/opt/X-SCAPE` | GLACIER at the base's commit and its X-SCAPE build (`BUILD_INFO.txt` there lists every component) |
+| `/opt/miniforge3/envs/xscape` | Python 3.12 with pyglacier (compiled core), PyTorch and glacierfno, on the `PATH` |
 | `/work` | the working directory: mount yours here |
 | `glacier-fno-init [DIR]` | copy `config.yaml`, `config_resume.yaml`, `config_eval.yaml` into DIR (the data cache set to `./data/cache`) |
-| `glacier-fno-check` | the build, the GPU, `/dev/shm`, a read from the public OSDF namespace |
+| `glacier-fno-check` | the build, GLACIER (the compiled core, PyFnoHydro3d), the GPU, `/dev/shm`, a read from the public OSDF namespace |
+| `glacier-fno-live` | a GLACIER job with a trained run as the hydro (glacier-contrib's `run_fno_live.py`); `--jets` adds MATTER + LBT ([below](#running-a-model-in-glacier)) |
+| `glacier-hadronize`, `glacier-examples`, `glacier-jupyter`, ... | GLACIER's commands, as in `glacier-prod` |
 | `fno-train`, `fno-resume`, `fno-evaluate` | `workflow_torch/train.py`, `resume.py`, `evaluate.py`, run in the current directory |
 | `glacier-osdf` | glacier's `js_osdf.py`: `login`, `ls`, `download`, `upload`, `du`, `rm` on the OSDF; also as `js_osdf` and `js_osdf.py`, so GLACIER's instructions work as written (without the `./`) |
 | `pelican` | the Pelican CLI: `pelican object get/put`, the last resort |
@@ -53,12 +70,13 @@ IMAGE=ghcr.io/glacier-hic/glacier-ml-fno:cu130     # or :cu126
 docker pull "$IMAGE"
 ```
 
-Before the images are published, or to test a branch, build one instead (a few minutes; from a
+Before the images are published, or to test a branch, build one instead (about 10 minutes; from a
 clone of the repository, in `packaging/container`):
 
 ```bash
 docker build -t glacier-ml-fno:cu130-local -f Dockerfile.train \
-    --build-arg CUDA_VERSION=13.0.2 --build-arg TORCH_CUDA=cu130 --build-arg FNO_REF=main .
+    --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-20261217-dd5887c \
+    --build-arg TORCH_CUDA=cu130 --build-arg FNO_REF=main .
 IMAGE=glacier-ml-fno:cu130-local
 ```
 
@@ -162,6 +180,39 @@ docker run -d --name test01 --gpus all --ipc=host --user "$(id -u):$(id -g)" \
 docker logs -f test01
 ```
 
+## Running a model in GLACIER
+
+`glacier-fno-live` runs a GLACIER job with a trained run as the hydro, glacier-contrib's
+PyFnoHydro3d:
+- 3D MC-Glauber strings, deposited by MUSIC to τ = 0.5 fm/c;
+- the FNO's evolution, predicted on the GPU;
+- SurfaceFinder and iSS, which give the bulk hadrons;
+- with `--jets`, also PythiaGun with MATTER + LBT in the FNO's medium, and Colorless on the final
+  partons, which give the jet hadrons.
+
+What it does, its options and its limits are on GLACIER's
+[3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/) page. A run needs three
+files of its `checkpoints/`; the trained runs are public on the OSDF:
+
+```bash
+RUN=MV_s2                                  # the best run of the Au+Au larger check
+mkdir -p models/$RUN/checkpoints
+for f in config.yaml normalizer.npz best_model_state_dict.pt; do
+    pelican object get osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check/$RUN/checkpoints/$f \
+        models/$RUN/checkpoints/
+done
+export OMP_NUM_THREADS=5 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+glacier-fno-live --run models/$RUN --events 5 --string-gpu --out-dir fno_live
+glacier-fno-live --run models/$RUN --jets --pthat 30 40 --events 5 --string-gpu --out-dir fno_jet
+```
+
+The first writes `fno_live/…_hadrons.h5` (bulk). The second writes that and
+`fno_jet/…_hadrons_jet_frag.h5` (jets). An event takes about 6 s on the GB10, and the FNO's GPU
+peak is about 10 GB.
+
+The models are work in progress: Au+Au 0–10 % at 200 GeV only, ideal freeze-out, no medium
+response to the jet.
+
 ## Docker: a cloud instance (Lambda, ...)
 
 The NVIDIA container toolkit must be on the host (Lambda's images have it).
@@ -235,7 +286,7 @@ glacier-osdf status                                                   # who is l
 ```
 
 `glacier-osdf` checks every file it moves (CRC32C manifest), skips files already there, and
-retries; `glacier-osdf --help` and `/opt/glacier-osdf/README.md` have all options. On a cluster
+retries; `glacier-osdf --help` and `/opt/glacier/tools/remote_transfer/README.md` have all options. On a cluster
 where the browser login is awkward, a bearer token works instead: `--token-file FILE` or
 `JS_OSDF_TOKEN_FILE=FILE`.
 
@@ -257,7 +308,7 @@ image's environment: every command (`fno-train`, `pytest`, your own scripts) use
 copy, and an edit on the host counts at the next run, without a rebuild.
 
 > **For real development, use a conda environment.**
-> The image is lean, made for running. For day-to-day development, install from a clone into a
+> The image is made for running. For day-to-day development, install from a clone into a
 > conda environment ([Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/)): the same code and the same PyTorch, plus compilers,
 > MLX on a Mac, Jupyter and an environment you can change. Use the mount below to try a branch
 > or a fix on a machine that has only Docker or Apptainer (a cloud instance, a cluster), and a
@@ -276,9 +327,9 @@ With Apptainer: `apptainer exec --nv --bind ~/glacier-ml-fno:/opt/glacier-ml-fno
 
 | Works inside | Needs the conda environment or a new image |
 |---|---|
-| edited Python code, configs, new scripts | a new dependency or a changed `pyproject.toml` (the image's venv is read-only for your user; what you install is gone at exit) |
+| edited Python code, configs, new scripts | a new dependency or a changed `pyproject.toml` (the image's Python is read-only for your user; what you install is gone at exit) |
 | `pytest`, `git status` / `git diff`, `nano`, `less` | compiling (the C++ library, packages with C extensions): no compilers in the image |
-| the GPU, the OSDF tools | MLX, Jupyter |
+| the GPU, the OSDF tools, Jupyter (`glacier-jupyter`) | MLX |
 | VS Code's Dev Containers, "Attach to Running Container" | `git commit`: HOME is `/work` inside, so your git identity and credentials are on the host; commit there |
 
 The mounted clone must keep the repository's layout (`python/`, `external/`, `workflow_torch/`),
@@ -288,7 +339,8 @@ and needs no install of its own.
 
 ```bash
 gh workflow run docker-train.yml                                   # cu126 + cu130, amd64 + arm64
-gh workflow run docker-train.yml -f fno_ref=glacier-v0.1.0         # a release: + cu126-glacier-v0.1.0
+gh workflow run docker-train.yml -f fno_ref=glacier-v0.3.0         # a release: + cu126-glacier-v0.3.0
+gh workflow run docker-train.yml -f glacier_tag=v1.3.0             # on another glacier-prod build
 gh workflow run docker-train.yml -f variants=cu130 -f platforms=arm64 -f push=false   # a test
 ```
 
@@ -297,9 +349,16 @@ Locally, from this folder (the code is cloned at `FNO_REF`):
 ```bash
 docker build -t glacier-ml-fno:cu126 -f Dockerfile.train .
 docker build -t glacier-ml-fno:cu130 -f Dockerfile.train \
-    --build-arg CUDA_VERSION=13.0.2 --build-arg TORCH_CUDA=cu130 --build-arg FNO_REF=my-branch .
+    --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-20261217-dd5887c \
+    --build-arg TORCH_CUDA=cu130 --build-arg FNO_REF=my-branch .
 ```
 
-Build arguments: `TORCH_VERSION` (2.11.0), `TORCH_CUDA` (cu126), `CUDA_VERSION` (of the
-`nvidia/cuda` base: 12.6.3), `FNO_REPO`, `FNO_REF` (main), `PELICAN_VERSION`. pyglacier and
-`glacier-osdf` come from the glacier commit `tools/install/install.sh` pins (`PYGLACIER_PIN`).
+Build arguments:
+- `GLACIER_IMAGE`: the `glacier-prod` base, a fixed tag of the same CUDA variant; default
+  `cu126-20261217-dd5887c`, GLACIER `main` with glacier-contrib's PyFnoHydro3d;
+- `TORCH_VERSION` (2.11.0) and `TORCH_CUDA` (cu126);
+- `FNO_REPO` and `FNO_REF` (main).
+
+pyglacier, the X-SCAPE build, glacier-contrib, `glacier-osdf` and the Pelican CLI come from the
+base. The base's numpy, h5py, hdf5plugin, PyYAML and pelicanfs are kept: pyglacier's core is
+compiled against that numpy.

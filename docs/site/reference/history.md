@@ -19,6 +19,7 @@ removed in the move is there.
 | 2026-12-14 | GitHub, `glacier-hic/glacier-ml-fno` | the private repository transferred to glacier-hic; cleanup, the `glacierfno` package, the reader on `pyglacier.evolution_layout`; public |
 | 2026-12-15 | | training on the full grid by default; fixes found while writing this site (below); the first release, `glacier-v0.1.0` ([CHANGELOG](https://github.com/glacier-hic/glacier-ml-fno/blob/main/CHANGELOG.md)) |
 | 2026-12-15 – 16 | | the training image (#8); the vz target, the one-sided H1 loss and other training options, field diagnostics and the evaluation viewers (#9); release `glacier-v0.2.0` |
+| 2026-12-16 – 17 | | the larger check on Au+Au (#11); `FnoPredictor`, `predict.py` and the hadronic validation (#12); `training_view`, for glacier-contrib's PyFnoHydro3d, which runs a model as the hydro of a GLACIER job (#13); one image to train and to run in GLACIER, on GLACIER's production image; release `glacier-v0.3.0` |
 
 ## What changed in the move
 

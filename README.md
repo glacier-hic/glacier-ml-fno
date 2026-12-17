@@ -95,7 +95,8 @@ otherwise the script installs glacier's `python/` at the commit it pins.
 
 Check: `python -c "import glacierfno.data, glacierfno.remote, neuralop, torch; print(torch.cuda.is_available())"`.
 
-**On a cluster or a cloud GPU instance** (Lambda, ...) the training image needs no install:
+**On a cluster or a cloud GPU instance** (Lambda, ...) the image needs no install, for training
+and for running a model in GLACIER (it is GLACIER's production image plus PyTorch and glacierfno):
 `ghcr.io/glacier-hic/glacier-ml-fno:cu126` (V100 … H100, GH200) and `:cu130` (+ Blackwell, the
 GB10), amd64 and arm64, with Docker or Apptainer, the OSDF tools included
 ([packaging/container/README.md](packaging/container/README.md),

@@ -14,7 +14,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "glacierfno"
-version = "0.2.0"
+version = "0.3.0"
 description = "glacier-ml-fno (formerly FNO4d): Fourier neural operators for glacier's hydro evolutions -- data I/O, normalisation, training and evaluation"
 requires-python = ">=3.9"
 license = { text = "GPL-3.0-or-later" }

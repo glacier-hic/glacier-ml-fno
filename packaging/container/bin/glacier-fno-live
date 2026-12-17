@@ -1,0 +1,20 @@
+#!/bin/bash
+# glacier-contrib's run_fno_live.py (PyFnoHydro3d, in the base image's GLACIER): a GLACIER job with
+# a trained run as the hydro -- 3D MC-Glauber strings, the FNO, SurfaceFinder, iSS -- and, with
+# the jet user XML, MATTER + LBT in the FNO's medium and Colorless on the final partons. Run in
+# the current directory (/work). The run's checkpoints/ (config.yaml, normalizer.npz,
+# best_model_state_dict.pt) from the OSDF: see the README.
+#   glacier-fno-live --run runs/MV_s2 --events 5 --string-gpu --out-dir fno_live
+#   glacier-fno-live --run runs/MV_s2 --jets --pthat 30 40 --events 5 --string-gpu --out-dir fno_jet
+#   glacier-fno-live --help
+# --jets is short for --user-xml <PyFnoHydro3d>/config/AuAu_0_10_fno_live_jet.xml.
+P3D=/opt/X-SCAPE/external_packages/js-contrib/contribs/PyFnoHydro3d
+args=()
+for a in "$@"; do
+    if [ "$a" = "--jets" ]; then
+        args+=(--user-xml "$P3D/config/AuAu_0_10_fno_live_jet.xml")
+    else
+        args+=("$a")
+    fi
+done
+exec python "$P3D/example/run_fno_live.py" "${args[@]}"

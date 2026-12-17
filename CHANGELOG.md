@@ -8,9 +8,47 @@ FNO4d (`0.1` to `0.7.6`, `v0.6.1`) and `fno4d-final`, its last state, stay for i
 The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Rev. C 113,
 014904 (2026), arXiv:2507.23598.
 
-## Unreleased
+## 0.3.0 (2026-12-17), tag `glacier-v0.3.0`
+
+**Trained models now run in GLACIER, and one image does it all.**
+- The image is GLACIER's production image plus PyTorch and glacierfno, so it both trains and
+  runs a model as the hydro of a GLACIER job, with jets.
+- `FnoPredictor` runs a trained run from physical input to physical output, and
+  `training_view` gives it the training's crops and grid. glacier-contrib's PyFnoHydro3d uses
+  both, in GLACIER since commit `dd5887c`.
+- `predict.py` writes prediction files.
+- The hadronic validation compares MUSIC and the FNO through the same freeze-out.
+- `evaluate.py` scores event by event, in about 5 GB per event.
+- There is a causality check, and a velocity cut in the viewers.
+- The site covers the Au+Au larger check.
+
+The training defaults are those of 0.2.0. `neuralop_mlx` and the C++ library are unchanged.
+
+**Requires** pyglacier with `pyglacier.evolution_layout` (GLACIER `main` from `fdc8570`). To
+run a model in GLACIER, it also needs glacier-contrib with PyFnoHydro3d (GLACIER `main` from
+`dd5887c`).
+
+**Tests:** on the GB10, 570 passed, 65 skipped and 1 expected failure, without MLX.
+
+**Images:** `ghcr.io/glacier-hic/glacier-ml-fno:cu126-glacier-v0.3.0` and
+`:cu130-glacier-v0.3.0` (amd64 and arm64), built from this tag. Each one is
+`ghcr.io/glacier-hic/glacier-prod:<variant>-20261217-dd5887c` (GLACIER `main` at `dd5887c`, not
+a GLACIER release) plus PyTorch 2.11.0.
 
 ### Changed
+
+- **The image: GLACIER's production image plus PyTorch and glacierfno.** `Dockerfile.train`
+  builds on a fixed `glacier-prod` tag (`GLACIER_IMAGE`; the workflow's `glacier_tag`) instead
+  of `nvidia/cuda`.
+  - It installs PyTorch, glacierfno and the fork into the base's Python. glacierfno goes in
+    without its `pyglacier` requirement, since the base's pyglacier, with its compiled core, is
+    on `PYTHONPATH`.
+  - The base's numpy, h5py, hdf5plugin, PyYAML and pelicanfs stay as they are.
+  - New: `glacier-fno-live`, glacier-contrib's `run_fno_live.py`, where `--jets` selects the
+    jet user XML.
+  - `glacier-fno-check` also checks pyglacier's core and PyFnoHydro3d.
+  - The image is about 10 GB, up from 6.3. `/opt/venv` is gone: Python is the base's conda env,
+    on the `PATH`.
 
 - **`evaluate.py` scores event by event.** The events are read lazily and scored batch by batch
   (`eval_batch_size`), and each batch is dropped once reduced. Peak memory is now one batch, about
