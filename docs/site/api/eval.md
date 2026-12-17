@@ -9,6 +9,9 @@ and [Training: workflow_torch](../train/training.md).
 | module | what it holds |
 |---|---|
 | `glacierfno.eval` | `run_inference` (the collate and normalizer of training, batched), `iter_inference` (the same, yielded batch by batch), `compute_grid_coords`, `load_torch_model` |
+| `glacierfno.inference` | `FnoPredictor`: a trained run as a predictor, the physical initial frame in and the physical evolution out (normalization and vz target undone inside); `load_normalizer`, `load_run_model`, `physical_prediction`, shared with `evaluate.py` |
+| `glacierfno.hadronic` | per-event observables of the hadronic validation's hadron and smooth Cooper–Frye files (`file_observables`, `load_source`, `paired`) |
+| `glacierfno.model_builder` | `build_model`, the model selector of training, evaluation and `FnoPredictor` (re-exported by `workflow_torch/_model.py`) |
 | `glacierfno.model_eval` | `ModelEval`: pointwise, spectral and temporal metrics on numpy arrays, with no dependency on PyTorch or MLX (`backend="torch"` moves the FFTs to a GPU); `StreamingModelEval`: the same metrics accumulated batch by batch, memory independent of the number of events |
 | `glacierfno.rollout` | `rollout_from_ic`, `growing_prefix_rollout`, `teacher_forced`, `rollout_gap`; PyTorch only for now |
 | `glacierfno.eval_store` | `save_predictions` and `PredictionsWriter` (batch by batch), `compute_error_summary` and `ErrorSummaryAccumulator`, `EvalPredictions` (a stored or in-memory evaluation, read by slices), `worst_cells`, `abs_error_map`, `event_table` |
@@ -68,6 +71,47 @@ pred = rollout_from_ic(model, ic, n_steps=37, normalizer=nz, device=device,
 To start from a state at τ index k, pass its physical `tau_min` and `tau_index0=k`; `perturb`
 changes each new slice in physical units before it is fed back. `rollout_gap` compares the
 rollout with `teacher_forced` on the same events; the difference is the exposure bias.
+
+### Predict from an initial frame
+
+`FnoPredictor` loads a run as `evaluate.py` does and needs no truth: give it the τ<sub>0</sub>
+frame in physical units (e in GeV/fm³, the Cartesian lab velocities) and it returns the whole
+evolution in physical units, frame 0 the input. The normalization, the `minus_tanh_eta` vz
+target, the domain padding and the trajectory input stay inside; the inverse adds tanh η<sub>s</sub>
+back to vz and clips vz to [−1, 1]. It works for every `model_type` and normalization, with
+the training's xy/η/τ slices (`predict_source` crops the events and checks the cropped grid),
+and reads the run's config from `checkpoints/config.yaml` or `train.yaml` next to
+`checkpoints/`. Only trajectory-trained models predict this way (a one-step model needs a
+rollout, `glacierfno.rollout`), and runs trained on `downsample:` data are refused for now.
+
+```python
+from glacierfno.data import build_source
+from glacierfno.inference import FnoPredictor
+
+p = FnoPredictor.from_run("runs/larger_check/MV_s2", checkpoint="best")
+src, grid = build_source(["AuAu_0_10_v1_test_0001.h5"])
+for rows, evo in p.predict_source(src, grid=grid, batch_size=2):
+    ...                                   # evo: (b, 4, 64, 64, 32, 112), physical units
+evo = p.predict(ic, grid=grid, n_tau=112)   # ic: (4, nx, ny, neta) or (B, 4, nx, ny, neta)
+p.info                                      # run, checkpoint, transforms applied, versions
+```
+
+The grid's τ and η axes are checked against the training's. `v_max=` (`limit_speed`) and
+`vacuum_e_min=` (`fill_vacuum`) are off unless given. A prediction equals `evaluate.py`'s for
+the same events batched the same way; another batch size moves single cells by up to about
+1e-2 relative (GPU arithmetic), far below the model error.
+
+## glacierfno.inference
+
+::: glacierfno.inference
+    options:
+      members: [FnoPredictor, load_normalizer, load_run_model, checkpoint_path, resolve_model_dir, physical_prediction]
+
+## glacierfno.hadronic
+
+::: glacierfno.hadronic
+    options:
+      members: [file_observables, load_source, paired, smooth_observables]
 
 ## glacierfno.eval
 

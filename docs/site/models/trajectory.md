@@ -63,7 +63,7 @@ identical. The mode reaches the model only through the values in `x` and the $\t
 embedding. For the τ/η models one number differs, the origin of the $\tau$ grid: output-labelled in
 `trajectory` mode ($\tau_0 + \Delta\tau$, because slice $i$ is asked for $\tau_{i+1}$),
 input-labelled in the autoregressive modes ($\tau_0$). `tau_grid_origin` in
-`workflow_torch/_model.py` chooses it, and it is stored with the checkpoint.
+`build_model` (`glacierfno.model_builder`) chooses it, and it is stored with the checkpoint.
 
 Feed a trajectory-trained model an autoregressive batch and nothing complains: the shapes fit and
 plausible numbers come out for a task it never learned.

@@ -222,6 +222,58 @@ the forward region is reported on its own; a predicted $|v| \ge 1$ is scaled bac
 JSON holds the summary numbers (first three τ steps, means), the NPZ the full arrays, the PNG
 the profiles.
 
+## Prediction files
+
+`workflow_torch/predict.py` writes a run's predictions as hydro-evolution files, in the layout
+of the production files (`pyglacier`'s `FnoH5Writer`), so whatever reads the MUSIC file reads
+the prediction: glacier's readers, `build_source`, the freeze-out and hadronization of the
+hadronic validation.
+
+```bash
+cd workflow_torch
+python predict.py --run runs/larger_check/MV_s2 --checkpoint best \
+    --out-dir ~/Glacier/hadronic_validation/predictions \
+    ~/prod/hydro/AuAu_0_10_v1/test/AuAu_0_10_v1_test_0001.h5
+# -> AuAu_0_10_v1_test_0001_MV_s2_best.h5
+```
+
+Each event is predicted from its own τ<sub>0</sub> frame by `glacierfno.inference.FnoPredictor`
+(the normalization and the vz target undone, physical units). Frame 0 is the source's, every
+other frame the network's, and `ntau_freezeout` counts all frames. Nothing is clipped unless
+`--v-max` (`limit_speed`) or `--vacuum-e-min` (`fill_vacuum`) is given. The root attributes
+keep the source file's production provenance and add `evolution_source = fno_prediction`,
+`source_file`, `source_rows`, `fno_info` (run, checkpoint, transforms, versions, JSON) and the
+training config; `diag/` holds per event the source row, the source's freeze-out frame and
+time, the predicted e maximum of the last frame and the largest |v| where e > 0.3 GeV/fm³.
+`--events 0:5` or `0,3,4` picks rows; an existing output file is refused.
+
+The predictions equal `evaluate.py`'s for the same events batched the same way (`--batch-size`,
+default 2). Another batch size moves single cells by up to about 1e-2 relative (GPU arithmetic).
+On the GB10 a 5-event file of the 64 × 64 × 32 × 112 grid takes about 20 s and 0.8 GB on disk
+(Blosc, lossless).
+
+## Hadronic validation
+
+The prediction files go through the same freeze-out and hadronization as MUSIC's own evolution
+of the same events, in glacier-contrib's PyFnoHydro3d (`example/hadronize_evolution.py`):
+evolution on the FNO grid → X-SCAPE's SurfaceFinder at T_sw = 150 MeV → iSS (oversampled,
+resonance decays) → a pyglacier hadron file, plus a noise-free smooth Cooper–Frye file with the
+spectra and flow vectors of direct π⁺, K⁺, p. Both evolutions get the same EoS, speed limit,
+lattice and iSS seed, so the hadrons differ only through the predicted (e, v). The freeze-out is
+ideal (the files hold no viscous stress) and there is no afterburner: a comparison of the
+evolutions, not with data.
+
+`glacierfno.hadronic` reads those files into per-event observables (charged dN/dη, identified
+spectra, dN/dy and ⟨pT⟩, v2 and v3 from the event plane, dN/d(φ − Ψ2), the smooth v_n and Ψ_n,
+the surface checks) and pairs the events of several sources; `notebooks/hadronic_comparison.ipynb`
+plots MUSIC against the models.
+
+```python
+from glacierfno.hadronic import load_source, paired
+music, fno = paired(load_source("hadrons_a5/MUSIC"), load_source("hadrons_a5/MV_s2"))
+(fno["sm_v2"] / music["sm_v2"]).mean()          # noise-free v2 ratio, event by event
+```
+
 ## In your own code
 
 The pieces of `evaluate.py` are importable. `ModelEval` takes any pair of arrays in physical

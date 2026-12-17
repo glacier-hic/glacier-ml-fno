@@ -100,7 +100,7 @@ grow with the padded grid (the example above: about +40 % of the activations). O
 
 ## What it costs in memory
 
-The spectral weights dominate. `workflow_torch/_model.py` builds the plain FNO with dense weights
+The spectral weights dominate. `glacierfno.model_builder` (re-exported by `workflow_torch/_model.py`) builds the plain FNO with dense weights
 (no factorization), so every layer holds a complex tensor of shape
 $(C, C, n_x, n_y, n_\eta, n_\tau/2+1)$. With the default `hidden_channels: 16`:
 
