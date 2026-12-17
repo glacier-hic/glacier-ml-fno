@@ -53,6 +53,13 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
   for now. On the trained runs (smoke B0, C0, C1, P1h; larger check B0_s2, MP_s1, MV_s2) it gives
   `evaluate.py`'s stored predictions bit for bit for the same batches. Tests in
   `tests/test_inference.py`.
+- **`workflow_torch/predict.py`: prediction files.** For each production file, the run
+  predicts every event (or `--events`) from its own τ<sub>0</sub> frame and writes one file in the
+  same layout (`glacierfno.inference.write_prediction`, with `pyglacier`'s `FnoH5Writer`):
+  physical units, frame 0 the source's, the source's production attributes kept, the run and
+  checkpoint in `fno_info`, per-event diagnostics in `diag/`. MV_s2 on test file 0001: the same
+  numbers as `evaluate.py`'s stored predictions, bit for bit. Tests in
+  `tests/test_predict_files.py`.
 - **`build_model` moved into the package** as `glacierfno.model_builder`; `workflow_torch/_model.py`
   re-exports it, so train.py and resume.py are unchanged. `evaluate.py` loads the normalizer and
   the model through `glacierfno.inference` (`load_normalizer`, `load_run_model`), and

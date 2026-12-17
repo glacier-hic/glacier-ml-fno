@@ -167,7 +167,7 @@ def _version_or_pyproject(version):
 
 def _git_commit():
     try:
-        return subprocess.run(['git', 'rev-parse', '--short', 'HEAD'],
+        return subprocess.run(['git', 'describe', '--always', '--dirty'],
                               cwd=Path(__file__).resolve().parent, capture_output=True,
                               text=True, timeout=5).stdout.strip() or None
     except Exception:
@@ -392,3 +392,106 @@ class FnoPredictor:
             'torch_version': torch.__version__,
             'device': str(self.device),
         }
+
+
+# ---------------------------------------------------------------------------
+# prediction files (workflow_torch/predict.py)
+# ---------------------------------------------------------------------------
+
+# root attributes the writer sets itself, never copied from the source file
+_WRITER_OWNED = ('nevents', 'choose_ntau', 'format', 'format_version', 'feature_names',
+                 'units', 'velocity_convention', 'freezeout_convention',
+                 'freezeout_convention_id', 'has_source', 'nevents_written', 'complete')
+
+
+def prediction_attrs(src_attrs, grid, shape):
+    """The root attributes of a prediction file: the source file's, the grid of the
+    prediction (``grid``, after the training's slices; ``shape`` the evolution's
+    ``(..., nx, ny, neta, ntau)``), the writer's own attributes left to it."""
+    from pyglacier.fno_h5_writer import SCALAR_KEYS
+    nx, ny, neta, ntau = (int(n) for n in tuple(shape)[-4:])
+    attrs = {k: src_attrs[k] for k in SCALAR_KEYS if k in src_attrs}
+    attrs.update({k: float(grid[k]) for k in GRID_KEYS if k in grid})
+    attrs.update(nFeatures=4, nx=nx, ny=ny, neta=neta, choose_ntau=ntau)
+    attrs.setdefault('tau_min_MUSIC', attrs['tau_min'])
+    extra = {k: v for k, v in src_attrs.items() if k not in attrs and k not in _WRITER_OWNED}
+    return attrs, extra
+
+
+def write_prediction(predictor, source_path, out_path, *, events=None, batch_size=2,
+                     h5_key='arr', compression=None, log=print):
+    """Predict the events of a production file and write them as a production file.
+
+    The output has the source file's layout (``pyglacier.fno_h5_writer.FnoH5Writer``:
+    ``arr`` (events, 4, nx, ny, neta, ntau) float32, ``ntau_freezeout``, ``tau_freezeout``,
+    the grid attributes), so whatever reads the MUSIC file reads this one.  Every frame
+    holds the prediction (``ntau_freezeout`` = all frames, ``tau_freezeout`` the last
+    frame's tau); frame 0 is the source's initial frame.  Root attributes: the source
+    file's (its production provenance), ``hydro`` and ``evolution_source`` saying it is a
+    prediction, ``source_file``, ``source_rows``, ``fno_info`` (:attr:`FnoPredictor.info`,
+    JSON) and ``fno_train_config_yaml``.  ``diag/``: per event the source row, the source's
+    ``ntau_freezeout`` and ``tau_freezeout``, the predicted e maximum of the last frame and
+    the largest predicted |v| where e > 0.3 GeV/fm^3.
+
+    ``events`` picks source rows (default all); ``compression`` a pyglacier
+    ``h5_compression`` spec (default the writer's, Blosc-zstd, lossless).  An existing
+    ``out_path`` is refused.  Returns ``out_path``."""
+    import json
+    import h5py
+    import hdf5plugin  # noqa: F401  (Blosc filters for the source)
+    import yaml
+    from pyglacier.fno_h5_writer import FnoH5Writer
+    from .data import build_source
+    from .downsample import effective_grid_params
+
+    src, grid = build_source([str(source_path)], lazy=True, h5_key=h5_key)
+    rows = np.arange(len(src)) if events is None else np.asarray(events, dtype=int)
+    with h5py.File(source_path, 'r') as f:
+        src_attrs = dict(f.attrs)
+        fo_n = f['ntau_freezeout'][:] if 'ntau_freezeout' in f else None
+        fo_t = f['tau_freezeout'][:] if 'tau_freezeout' in f else None
+
+    def _slice(v):
+        return slice(None) if v is None else slice(*v)
+    cfg = predictor.train_cfg
+    sl = {k: _slice(cfg.get(k, [None, None])) for k in ('xyslice', 'etaslice', 'tauslice')}
+    eff = effective_grid_params(dict(grid), src.shape, **sl)
+
+    writer, i = None, 0
+    try:
+        for r_b, evo in predictor.predict_source(src, grid=grid, indices=rows,
+                                                 batch_size=batch_size):
+            if writer is None:
+                attrs, extra = prediction_attrs(src_attrs, eff, evo.shape)
+                extra.update(
+                    hydro=f'FNO surrogate (glacier-ml-fno FnoPredictor): '
+                          f'{predictor.model_dir.parent.name} {predictor.checkpoint}',
+                    source_hydro=str(src_attrs.get('hydro', '')),
+                    evolution_source='fno_prediction',
+                    source_file=str(Path(source_path).resolve()),
+                    source_rows=rows,
+                    fno_info=json.dumps(predictor.info),
+                    fno_train_config_yaml=yaml.safe_dump(predictor.train_cfg,
+                                                         sort_keys=False))
+                kw = {} if compression is None else {'compression': compression}
+                writer = FnoH5Writer(out_path, attrs, nevents=len(rows), extra_attrs=extra,
+                                     growable_tau=False, **kw)
+                ntau = evo.shape[-1]
+                tau_last = attrs['tau_min'] + (ntau - 1) * attrs['dtau']
+            for r, ev in zip(r_b, evo):
+                writer.append_event(i, ev, ntau, tau_last)
+                matter = ev[0] > 0.3
+                speed = np.sqrt((ev[1:] ** 2).sum(axis=0))
+                writer.write_diag(
+                    i, source_row=int(r),
+                    source_ntau_freezeout=np.nan if fo_n is None else float(fo_n[r]),
+                    source_tau_freezeout=np.nan if fo_t is None else float(fo_t[r]),
+                    e_max_last_frame=float(ev[0, ..., -1].max()),
+                    v_max_matter=float(speed[matter].max()) if matter.any() else 0.0)
+                i += 1
+            log(f'  {i}/{len(rows)} events -> {out_path}')
+    finally:
+        if writer is not None:
+            writer.close(complete=i == len(rows))
+    return out_path
+

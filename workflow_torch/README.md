@@ -30,6 +30,7 @@ workflow_torch/
   train.py          train an FNO on the new pipeline
   resume.py         resume training from a checkpoint
   evaluate.py       score a checkpoint with model_eval.ModelEval (CLI, no notebook)
+  predict.py        write a run's predictions as hydro-evolution files (production layout)
   _model.py         re-exports glacierfno.model_builder (the shared model selector)
   config.yaml       train config
   config_resume.yaml

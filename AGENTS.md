@@ -59,7 +59,7 @@ MLX test is `cd workflow_mlx && python train.py --config config.yaml`.
 | `python/glacierfno/` | the package: `inference.py` (`FnoPredictor`: a run, physical in and out), `model_builder.py`, `data/` (`build_source`, `EvolutionArray`, datasets, loaders, split, fingerprints), `remote.py` (OSDF, GCS), normalization (`norm_utils.py`, `NormFn3d.py`), losses, `training_utils.py`, `rollout.py`, `eval.py`, `model_eval.py`, `downsample.py`, `fast_data/` |
 | `python/neuralop_mlx/` | the MLX port: models, `training/` (`Trainer`, `cosine_annealing`), `weight_transfer.py` (`load_from_torch`) |
 | `external/neuraloperator-4d-2.0.0/` | the vendored PyTorch fork of neuraloperator (4D FNO, `FNOTauEta`, `CausalFNO4D`, `LogLoTauEta`); MIT license |
-| `workflow_torch/` | `train.py`, `resume.py`, `evaluate.py` and their configs; `_model.py` re-exports the model builder `glacierfno.model_builder` |
+| `workflow_torch/` | `train.py`, `resume.py`, `evaluate.py`, `predict.py` (prediction files) and their configs; `_model.py` re-exports the model builder `glacierfno.model_builder` |
 | `workflow_mlx/` | the MLX training test (`fno` and `trajectory` only) |
 | `cpp/neuralop_mlx_cpp/` | C++/Metal inference; `tools/export_weights.py` |
 | `notebooks/` | `eval_viewer.ipynb` (Jupyter) and `eval_viewer.py` (marimo), viewers over `evaluate.py`'s `predictions.h5` |
