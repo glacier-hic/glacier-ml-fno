@@ -6,6 +6,15 @@ the model has to resolve: the bulk evolution, or also short-wavelength structure
 wake. This page gives the decision as a flow and a table, then what has been measured so
 far, with its limits.
 
+!!! tip "The best setup measured on Au+Au"
+    On GLACIER's Au+Au 0–10 % production (160 training events, scored on 40 independent test
+    events) the best setup is the plain `fno` with `vz_target: minus_tanh_eta`, one-sided H1
+    differences (`h1_periodic: false`) and the vacuum velocity mask
+    (`vacuum_velocity_mask: {e_min: 0.05}`): the arm MV of the
+    [larger check](#auau-the-larger-check). Its trained runs are on the OSDF
+    ([Trained runs](../data/remote.md#trained-runs-on-the-osdf)). `causal_fno4d_tau_eta`, best
+    on the earlier d+Au study, has not yet been run at that size.
+
 ## The decision
 
 ```mermaid
@@ -13,16 +22,16 @@ flowchart TB
   Q1{"How will the model run?"}
   Q1 -->|"one forward pass from u(τ₀)<br/>(the main use)"| TR["windowing: trajectory<br/>(the default)"]
   Q1 -->|"step by step, rollout_from_ic<br/>(optional)"| AR{"Mix τ inside the model?"}
-  TR --> CTE["causal_fno4d_tau_eta<br/>(best measured)"]
-  TR -.->|"reference"| F["fno"]
+  TR --> F["fno + vz − tanh η, one-sided H1,<br/>vacuum velocity mask<br/>(best measured on Au+Au)"]
+  TR -.->|"to test at size"| CTE["causal_fno4d_tau_eta<br/>(best on d+Au)"]
   AR -->|"no: Markovian"| LLM["loglo_tau_eta, causal: false<br/>windowing: pair or window"]
   AR -->|"yes"| LLC["causal_fno4d_tau_eta or<br/>loglo_tau_eta, causal: true<br/>windowing: autoregressive"]
 ```
 
 | Goal | `model_type` | Settings | Run it with |
 |---|---|---|---|
-| One-shot surrogate, the main use | `causal_fno4d_tau_eta` | `n_layers: 7` (receptive field 128 ≥ $T-1$), no `windowing:` | `run_inference`, one call |
-| A reference to compare with | `fno` | no `windowing:` (the only mode allowed) | `run_inference` |
+| One-shot surrogate, the main use | `fno` | no `windowing:` (the only mode allowed); `vz_target: minus_tanh_eta`, `h1_periodic: false`, `vacuum_velocity_mask: {e_min: 0.05}` | `run_inference`, one call; `FnoPredictor` / `predict.py` in physical units |
+| One-shot, the causal alternative | `causal_fno4d_tau_eta` | `n_layers: 7` (receptive field 128 ≥ $T-1$), no `windowing:`; the same three settings | `run_inference`, one call |
 | One-step operator, cheapest training | `loglo_tau_eta` | `causal: false`; `windowing: {mode: pair, per_sample_start: true}` | `rollout_from_ic` |
 | One-step operator with $\tau$ mixing | `causal_fno4d_tau_eta`, or `loglo_tau_eta` with `causal: true` | `windowing: {mode: autoregressive}` | `rollout_from_ic` (growing prefix) |
 | Short-wavelength structure, e.g. a wake (built for it, not yet tested on wakes) | `loglo_tau_eta` with both branches | `patch_size` dividing the grid; `use_checkpoint: true` if memory is short | as above for its training mode |
@@ -39,6 +48,43 @@ For the embedding models the embedding must cover the grid: `workflow_torch` tak
 the τ span reaches 2 `tau_max` ([τ/η embedding](tau-eta.md#the-construction)).
 
 ## What has been measured
+
+### Au+Au: the larger check
+
+Four arms of the plain `fno`, two seeds each, on GLACIER's Au+Au 0–10 % hydro production
+`AuAu_0_10_v1` (64 × 64 × 32 × 112): 160 training events, 40 validation events that pick the
+best checkpoint, and 40 test events from their own files that score it. 60 epochs,
+`etau75_3d`, hidden 16, `n_modes: [32, 32, 16, 16]`, the trajectory task. Mean ± half the
+spread over the two seeds, on the test events, with the mask of 0.3 GeV/fm³:
+
+| arm | what it adds | test nRMSE | nRMSE e | nRMSE vx | nRMSE vz | v<sub>r</sub> at mid-rapidity | s/epoch (GH200) | GPU GB |
+|---|---|---|---|---|---|---|---|---|
+| B0 | the baseline: raw vz, periodic H1 | 0.222 ± 0.017 | 0.039 | 0.42 | 0.023 | −7.1 % | 100 | 31.3 |
+| M | vz − tanh(η<sub>s</sub>), one-sided H1 on all axes | 0.300 ± 0.017 | 0.041 | 0.59 | 0.012 | −10.2 % | 107 | 31.3 |
+| MP | M + `domain_padding: {eta: 0.125, tau: 0.0625}` | 0.185 ± 0.001 | 0.041 | 0.34 | 0.0095 | −6.7 % | 111 | 40.9 |
+| **MV** | M + `vacuum_velocity_mask: {e_min: 0.05}` | **0.081 ± 0.007** | 0.040 | **0.15** | **0.0017** | **−0.3 %** | 107 | 31.9 |
+
+- **The vacuum velocity mask wins.** The velocities of near-empty cells at the grid's edges are
+  unconstrained and often superluminal; left in the loss, they dominate the vx and vy errors and
+  pull the flow down. Without them the radial-flow deficit of the other arms is gone, and the vz
+  error is seven times smaller than in M.
+- **The energy density is the same in all arms** (nRMSE 0.039–0.041): the differences are in
+  the velocities.
+- **vz − tanh(η<sub>s</sub>)** cuts the vz error in half against B0; one-sided H1 costs
+  nothing; domain padding helps M a little but costs 30 % more memory.
+- **Hadrons.** Through the same freeze-out and hadronization as MUSIC
+  ([Hadronic validation](../train/evaluation.md#hadronic-validation)), MV's hadrons are
+  within 1–3 % of MUSIC's; its two seeds differ by about 3 % in every yield, an offset in the
+  energy scale.
+
+The configs, the commands and every metric per run are in
+[`experiments/larger_check/`](https://github.com/glacier-hic/glacier-ml-fno/tree/main/experiments/larger_check);
+the 32-event 2×2 smoke test that chose the arms in
+[`experiments/smoke_2x2/`](https://github.com/glacier-hic/glacier-ml-fno/tree/main/experiments/smoke_2x2).
+In the smoke test, `causal_fno4d_tau_eta` with the same vz target and loss (C1h) scored about
+like the plain `fno` (P1h) at 1.8 times the time per epoch.
+
+### Earlier: d+Au, model types
 
 The comparisons recorded in the repository are in
 [`PLAN_LogLo_CNO_deviations.md`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/docs/notes/PLAN_LogLo_CNO_deviations.md)

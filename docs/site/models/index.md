@@ -26,10 +26,10 @@ a training choice ([Trajectory or autoregressive](trajectory.md)).
 
 | `model_type` | Class | What it adds | Use it when |
 |---|---|---|---|
-| `fno` | `FNO` (neuraloperator) | the baseline: one spectral convolution over all four axes, dense weights | a reference; `trajectory` training only |
+| `fno` | `FNO` (neuraloperator) | the baseline: one spectral convolution over all four axes, dense weights | the one-shot surrogate on Au+Au: best measured with the vz target, one-sided H1 and the vacuum velocity mask ([Choosing a model](choosing.md#auau-the-larger-check)); `trajectory` training only |
 | (Python only) | `FNOTauEta` | sinusoidal physical $\tau$ and $\eta_s$ channels at the input, and a learned bias from them after every layer | the data are normalized with the `etau75` family; not a `workflow_torch` model type |
 | `causal_fno4d` | `CausalFNO4D` | $\tau$ leaves the spectral domain: a 3D spectral convolution per $\tau$ slice, then a dilated causal convolution along $\tau$ | a causal trunk without coordinates |
-| `causal_fno4d_tau_eta` | `CausalFNO4DTauEta` | the causal trunk with the τ/η embedding | the best-measured model so far on the one-shot task |
+| `causal_fno4d_tau_eta` | `CausalFNO4DTauEta` | the causal trunk with the τ/η embedding | the best on the earlier d+Au study; not yet run on Au+Au at size |
 | `loglo_tau_eta` | `LogLoTauEta` | per $\tau$ slice: the global 3D spectral branch, a local branch on spatial patches with all their modes, and a high-frequency stream; Markovian in $\tau$ unless `causal: true` | one-step training and rollout; short-wavelength structure such as a jet wake |
 
 The `model_type` key is read by `build_model` (`glacierfno.model_builder`, re-exported by `workflow_torch/_model.py`), which builds the same

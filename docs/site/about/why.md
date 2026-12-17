@@ -36,10 +36,10 @@ instead and is run as a rollout from the initial condition
 
 **Many events at the cost of the initial states.** Once trained, the cost of a medium no longer
 grows with the hydro's: event-by-event samples for jet-medium studies, for model comparisons or
-for scans of the initial state can be made with the model in place of MUSIC. GLACIER's
-[`PyFNOHydro`](https://glacier-hic.github.io/glacier/python/fno/) runs a PyTorch model as the
-hydro module of a full X-SCAPE event, so Matter, LBT and iSS run on the predicted medium as they
-would on MUSIC, and jet quenching and hadron observables can be compared side by side with MUSIC.
+for scans of the initial state can be made with the model in place of MUSIC. glacier-contrib's
+[PyFnoHydro3d](https://glacier-hic.github.io/glacier/contribs/fno3d/) runs a trained model as the
+hydro module of a full GLACIER job, so iSS, MATTER and LBT run on the predicted medium
+as they would on MUSIC, and hadron and jet observables can be compared side by side with MUSIC.
 
 **The jet's wake.** GLACIER's jet productions evolve every event twice on the same initial
 condition: without the jet (`arr_bg`) and with the energy and momentum it deposits (`arr`).
@@ -77,7 +77,8 @@ Which one to use for what is on [Choosing a model](../models/choosing.md).
 | Training and evaluation in PyTorch on GLACIER's files, local or on the OSDF | works; the default config trains one epoch on the GB10's GPU in about 35 s (50 s for the whole run) ([Quick start](../start/quickstart.md)) |
 | The four model types, the two training regimes, the rollout | implemented, with tests ([Models](../models/index.md)) |
 | MLX on Apple Silicon | inference checked against PyTorch; training to be validated ([MLX and C++](../mlx/index.md)) |
-| A 3+1D model inside X-SCAPE | not yet: `PyFNOHydro` stores a 2+1D, boost-invariant evolution; a 3+1D model needs its own module ([GLACIER: Live PyTorch FNO hydro](https://glacier-hic.github.io/glacier/python/fno/)) |
+| The best trained model so far | the plain `fno` with the vacuum velocity mask, test nRMSE 0.081 on Au+Au 0–10 %; hadrons within 1–3 % of MUSIC ([Choosing a model](../models/choosing.md#auau-the-larger-check)) |
+| A 3+1D model inside X-SCAPE | works, in glacier-contrib's PyFnoHydro3d: as the hydro of a GLACIER job (3D MC-Glauber, the string stage, the FNO, SurfaceFinder, iSS), about 1.6 s per event for the prediction; jets (MATTER + LBT) run in its medium, not yet compared with MUSIC's ([GLACIER: 3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/)) |
 | Jet energy deposition as a source in the surrogate | designed, not implemented |
 | A publication of the 3+1D work | none yet |
 

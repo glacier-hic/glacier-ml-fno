@@ -12,7 +12,7 @@ GLACIER's Python package the training code is pinned to.
 |---|---|---|
 | [glacier](https://github.com/glacier-hic/glacier) | `pyglacier` | produces the training data (MUSIC hydro on the GPU, hydro-only files and background/jet pair files) and owns their format: `pyglacier.evolution_layout` describes the files for readers |
 | **glacier-ml-fno** | `glacierfno`, `neuralop`, `neuralop_mlx` | reads the files lazily, trains and evaluates the models |
-| [glacier-contrib](https://github.com/glacier-hic/glacier-contrib) | `pyfnohydro`, FnoHydro | runs trained models inside X-SCAPE: `PyFNOHydro` from Python, `FnoHydro` in C++ through LibTorch |
+| [glacier-contrib](https://github.com/glacier-hic/glacier-contrib) | `pyfnohydro3d`, `pyfnohydro`, FnoHydro | runs trained models inside X-SCAPE: the 3+1D models of this repository with `PyFnoHydro3d` (it imports `glacierfno.inference`); the 2+1D models with `PyFNOHydro` from Python and `FnoHydro` in C++ through LibTorch |
 
 ## The data flow
 
@@ -31,18 +31,19 @@ flowchart LR
   T --> C[("checkpoint<br/>+ normalizer.npz")]
   C -->|"output_prefix:<br/>upload"| O
   subgraph X["glacier-contrib, in X-SCAPE"]
-    F["PyFNOHydro (Python)<br/>FnoHydro (C++, LibTorch)"]
+    F["PyFnoHydro3d<br/>(FnoPredictor)"]
   end
   C --> F
-  F --> J["Matter, LBT, iSS<br/>on the predicted medium"]
+  F --> J["SurfaceFinder, iSS<br/>(bulk hadrons)"]
+  F -- "medium" --> E["MATTER + LBT<br/>(jets)"]
 ```
 
 1. **GLACIER's productions write the evolutions.** `prod_hydro` writes one MUSIC evolution per
    event (`H5BulkWriter`); `prod_jet` writes background/jet pairs (`PairH5Writer`): `arr` with the
    jet's deposited energy, `arr_bg` without it, on the same initial condition. Both resample
    MUSIC's evolution onto a fixed output grid; the format is described on GLACIER's
-   [Live PyTorch FNO hydro](https://glacier-hic.github.io/glacier/python/fno/) page, section
-   *Training data from the productions*.
+   [2+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno/#training-data-from-the-productions)
+   page, section *Training data from the productions*.
 2. **The files go to the OSDF or stay on disk.** GLACIER shares productions in the public
    namespace `osdf:///fno4hic`, which reads without a login
    ([Data on the OSDF](https://glacier-hic.github.io/glacier/run/osdf/)). The test production
@@ -53,13 +54,28 @@ flowchart LR
 4. **The run's outputs** (the checkpoints, `normalizer.npz`, the logs) stay in `model_dir` and
    `odir`, or are uploaded with `output_prefix` to the OSDF (through GLACIER's `js_osdf.py`) or to
    Google Cloud Storage ([Remote data](../data/remote.md)).
-5. **glacier-contrib runs a model in X-SCAPE.** `PyFNOHydro` takes a JIT-traced TorchScript file,
-   a model class plus a checkpoint, or a live `torch.nn.Module`; the C++ `FnoHydro` takes a traced
-   file. The grid (`nx`, `ny`, `ntau`, `x_min`, `y_min`, `dtau`, the number of features) must be
-   the one the model was trained on; nothing checks this. `PyFNOHydro` stores a 2+1D,
-   boost-invariant evolution today; a 3+1D model needs a module of its own. How to use them:
-   GLACIER's [Live PyTorch FNO hydro](https://glacier-hic.github.io/glacier/python/fno/) and
-   [Python and machine learning](https://glacier-hic.github.io/glacier/about/python-ml/).
+5. **glacier-contrib runs a model in X-SCAPE.** PyFnoHydro3d loads a run's best or last
+   checkpoint through [`FnoPredictor`](../api/eval.md) (the normalization and the vz target
+   undone, the training's crops and grid from `training_view`) and checks that the grid matches
+   the training's. It runs a model three ways:
+    - **as the hydro of a GLACIER job** (`<Hydro><CustomModuleFnoHydro3d>`, `run_fno_live.py`):
+      3D MC-Glauber strings, deposited by the module's own MUSIC to τ = 0.5 fm/c, then the FNO;
+      its evolution is the medium for iSS and for MATTER and LBT (jets, with the jet user XML;
+      the medium does not respond to the jet). With the training
+      production's seeds it draws the same events, and the FNO's input equals the training
+      file's first frame bit for bit;
+    - **live from stored events** (`LiveFnoEvolution`): each event's first frame read from a
+      MUSIC file and predicted on the GPU;
+    - **from prediction files** of [`predict.py`](../train/evaluation.md#prediction-files).
+
+    All three go through the same SurfaceFinder and iSS, which is how the models are validated
+    against MUSIC ([Hadronic validation](../train/evaluation.md#hadronic-validation)). How to
+    run it, with timing and GPU memory: GLACIER's
+    [3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/). The 2+1D models of
+    the FNO4d paper run in `PyFNOHydro` and the C++ `FnoHydro`
+    ([2+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno/)). The overview on
+    GLACIER's side: [Contribs](https://glacier-hic.github.io/glacier/contribs/) and
+    [Python and machine learning](https://glacier-hic.github.io/glacier/about/python-ml/).
 
 ## The format contract: `pyglacier.evolution_layout`
 
@@ -114,5 +130,5 @@ GLACIER now. The full story: [From FNO4d to glacier-ml-fno](../reference/history
 
 - [Get started](../start/index.md): install, and train on the test production.
 - [The reader](../data/reader.md): how `EvolutionArray` reads the files.
-- GLACIER's [Live PyTorch FNO hydro](https://glacier-hic.github.io/glacier/python/fno/): running
-  a model in X-SCAPE.
+- GLACIER's [3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/): running
+  a model in a GLACIER job.

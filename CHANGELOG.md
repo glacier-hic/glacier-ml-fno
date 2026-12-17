@@ -38,6 +38,15 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
 
 ### New
 
+- **The site on the Au+Au larger check and GLACIER's 3+1D FNO hydro.**
+  - *Choosing a model* recommends `fno` with the vz − tanh η target, one-sided H1 and the vacuum
+    velocity mask (arm MV), with the larger check's results.
+  - *How it fits with GLACIER* covers glacier-contrib's PyFnoHydro3d: a job's hydro, with
+    MATTER + LBT in its medium; the live route; the file route.
+  - *Remote data* has the trained runs on the OSDF.
+  - *Evaluation* has the hadronic validation's results.
+  - The links to GLACIER's site go to its new Contribs pages.
+  - The data-pipeline diagram is split in two.
 - **`FnoPredictor.training_view(grid, shape)`** and `glacierfno.inference.training_slices`:
   the training's crops, the cropped grid and the number of frames for a source, for a caller that
   reads the initial frame itself. glacier-contrib's PyFnoHydro3d uses it to run the FNO live in a
