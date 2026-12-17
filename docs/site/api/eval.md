@@ -73,7 +73,7 @@ rollout with `teacher_forced` on the same events; the difference is the exposure
 
 ::: glacierfno.eval
     options:
-      members: [run_inference, iter_inference, compute_grid_coords, load_torch_model, load_torch_state_dict, limit_speed, SpeedCheck]
+      members: [run_inference, iter_inference, compute_grid_coords, load_torch_model, load_torch_state_dict, limit_speed, fill_vacuum, SpeedCheck]
 
 ## glacierfno.model_eval
 

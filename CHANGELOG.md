@@ -38,6 +38,14 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
 
 ### New
 
+- **Velocity cut in the viewers** (`EvalPredictions.v_cut`): a run trained with
+  `vacuum_velocity_mask` opens with a cut at its e_min, read from the training config in
+  `predictions.h5`. Its velocities below the cut were never trained (MV_s2's vx error 0.11
+  there against 0.005 above). Slices and contours blank them, η profiles leave them out,
+  error maps and tables count them as 0, and every such figure says "velocities only where
+  true e ≥ e_min". A comparison uses the largest cut of its runs for all. `evaluate.py`:
+  `error_summary_v_cut` (default `auto`, the training's e_min) and `vacuum_fill` (Bjorken
+  velocities where the predicted e is below it; `glacierfno.eval.fill_vacuum`).
 - **Causality check in `evaluate.py`:** `metrics_eval.json` reports the fraction of predicted
   |v| > 1 in matter (true e above `active_threshold`), in vacuum and overall, and the largest
   |v| in matter (`causality`). A baseline `fno` predicts |v| > 1 in 10% of the matter cells of

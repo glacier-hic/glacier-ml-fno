@@ -309,3 +309,23 @@ class SpeedCheck:
                 'superluminal_frac_vacuum': frac['vacuum'],
                 'v_max_active': self.v_max_active,
                 'e_active': self.e_active, 'e_vacuum': self.e_vacuum}
+
+
+def fill_vacuum(fields, eta, e_min: float = 0.05):
+    """Bjorken flow where the PREDICTED energy density is below ``e_min``: vx = vy = 0,
+    vz = tanh(eta_s), in place.  ``fields`` is ``(..., 4, nx, ny, neta, T)`` with channels
+    (e, vx, vy, vz); ``eta`` the eta_s of its eta axis.  Returns ``fields``.
+
+    A model trained with ``vacuum_velocity_mask`` has unconstrained velocities there (the
+    loss never saw them): they are as large as the true values, and often superluminal.
+    The prediction's own e decides, as it would at inference; e is untouched.
+    """
+    e = fields[..., 0, :, :, :, :]
+    vac = e < e_min                                              # (..., nx, ny, neta, T)
+    if vac.any():
+        tanh_eta = np.tanh(np.asarray(eta, dtype=np.float64))[:, None].astype(fields.dtype)
+        fields[..., 1, :, :, :, :][vac] = 0
+        fields[..., 2, :, :, :, :][vac] = 0
+        vz = fields[..., 3, :, :, :, :]
+        vz[vac] = np.broadcast_to(tanh_eta, vz.shape)[vac]
+    return fields

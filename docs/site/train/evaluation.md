@@ -83,6 +83,8 @@ python evaluate.py --config config_eval.yaml
 | `active_threshold` | `0.3` | GeV/fm³ mask for the relative metrics; `0` turns it off |
 | `eval_batch_size` | `8` | events per batch, for the forward pass and the scoring; memory grows with it, not with the number of events |
 | `metric_backend` | `numpy` | `numpy` (float64 on the CPU, the reference) or `torch` (float32 on the GPU, several times faster, about 1e-5 from `numpy`); per batch either way |
+| `vacuum_fill` | `null` | e_min: where the *predicted* e is below it, vx = vy = 0 and vz = tanh η_s (Bjorken) before scoring and storing; for models trained with `vacuum_velocity_mask` ([Looking at predictions](viewer.md)) |
+| `error_summary_v_cut` | `auto` | velocity errors of cells with true e below it count as 0 in the error summary; `auto` = the training's `vacuum_velocity_mask` e_min, if any |
 | `velocity_limit` | `null` | v_max: predicted \|v\| > v_max is scaled down to v_max (direction kept) before scoring and storing; `null` scores the raw output. The fraction of predicted \|v\| > 1 is reported either way |
 | `odir` | `./out_eval` | output directory |
 | `save_figures` | `true` | write `dashboard.png`, `nrmse_heatmap.png`, `contours.png` and `error_map.png` |

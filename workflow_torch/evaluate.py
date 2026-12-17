@@ -52,6 +52,13 @@
 #   error_summary    : true → odir/error_summary.{npz,json}: |pred - true| maps over
 #                      (eta, tau) and (x, y), per-event errors and the worst cells, over
 #                      ALL scored events (a few MB); the viewers use it
+#   vacuum_fill      : null (default) | e_min: where the PREDICTED e < e_min, vx = vy = 0
+#                      and vz = tanh(eta_s) (Bjorken) before scoring and storing; for
+#                      models trained with vacuum_velocity_mask, whose velocities there
+#                      are unconstrained
+#   error_summary_v_cut : auto (default) | e_min | null: velocity errors of cells with
+#                      true e below it count as 0 in the error summary; auto = the
+#                      training config's vacuum_velocity_mask e_min, if set
 #   velocity_limit   : null (default) | v_max: predicted |v| > v_max scaled down to v_max
 #                      (direction kept) before scoring and storing.  The fraction of
 #                      predicted |v| > 1 (in matter, in vacuum, all) is always reported
@@ -108,7 +115,7 @@ from glacierfno.downsample import parse_downsample_cfg, effective_grid_params, D
 from glacierfno.data import build_source, train_split
 from glacierfno.data.fingerprint import check_eval_overlap
 from glacierfno.eval import (iter_inference, compute_grid_coords, load_torch_model,
-                             limit_speed, SpeedCheck)
+                             limit_speed, SpeedCheck, fill_vacuum)
 from glacierfno.training_utils import verify_embedding_grid, load_embedding_grid
 from glacierfno.data import validate_windowing
 from glacierfno.rollout import growing_prefix_rollout, teacher_forced, rollout_gap
@@ -191,10 +198,25 @@ eval_overlap     = eval_cfg.get('eval_overlap', 'exclude')
 # scoring and storing; null = off (the raw network output is scored).  The counts of
 # |v| > 1 are reported either way (metrics_eval.json, "causality").
 velocity_limit   = eval_cfg.get('velocity_limit')
+# vacuum_fill: e_min -> where the PREDICTED e < e_min, velocities set to Bjorken flow
+# (vx = vy = 0, vz = tanh eta_s) before scoring and storing; null = off
+vacuum_fill      = eval_cfg.get('vacuum_fill')
+if vacuum_fill is not None:
+    vacuum_fill = float(vacuum_fill)
+# error_summary_v_cut: velocity errors of cells with true e below it count as 0 in the
+# error summary (maps, worst cells, per-event errors).  'auto' (default): the training
+# config's vacuum_velocity_mask e_min if set (velocities below it were never trained),
+# else none; a number; or null
+_esc = eval_cfg.get('error_summary_v_cut', 'auto')
 if velocity_limit is not None:
     velocity_limit = float(velocity_limit)
     if not 0 < velocity_limit <= 1:
         raise ValueError(f'velocity_limit must be in (0, 1]; got {velocity_limit}')
+if _esc == 'auto':
+    from glacierfno.vacuum_mask import parse_vacuum_mask
+    error_summary_v_cut = parse_vacuum_mask(train_cfg.get('vacuum_velocity_mask'))
+else:
+    error_summary_v_cut = None if _esc in (None, False, 0) else float(_esc)
 # rollout scoring (PLAN_iterative_rollout.md §8 D / §9) — off by default because
 # it costs ~T^2/2 per-slice passes on top of the one-pass evaluation.
 rollout_cfg      = eval_cfg.get('rollout', {}) or {}
@@ -386,7 +408,11 @@ print(f'metric_backend:  {metric_backend}' + (f' ({device})' if metric_backend =
                                               ' (float64)'))
 # the error summary is also what error_map.png is drawn from
 err_acc = (ErrorSummaryAccumulator(coords, channel_names=channel_names, event_index=event_rows,
-                                   k=20) if (do_error_summary or save_figures) else None)
+                                   k=20, v_cut=error_summary_v_cut)
+           if (do_error_summary or save_figures) else None)
+if error_summary_v_cut:
+    print(f'error summary:   velocity errors counted only where true e >= '
+          f'{error_summary_v_cut:g}')
 diag_acc = (FieldDiagnosticsAccumulator(
     eta_coords, tau_out_coords,
     weight_threshold=float(diag_cfg.get('weight_threshold', active_threshold or 0.3)),
@@ -410,10 +436,14 @@ if _n_save:
               'checkpoint_type': checkpoint_type, 'train_config': str(_train_cfg_path),
               'eval_config': str(args.config), 'model_type': model_type,
               'input_files': [str(p) for p in source_paths],
-              'split': 'val' if (use_train_split and not using_eval_files) else 'all'},
+              'split': 'val' if (use_train_split and not using_eval_files) else 'all',
+              'vacuum_fill': vacuum_fill, 'velocity_limit': velocity_limit},
         train_config_yaml=yaml.safe_dump(train_cfg, sort_keys=False))
 first_event = None                                       # event 0 for contours.png
 speed_check = SpeedCheck(e_active=active_threshold or 0.3)
+if vacuum_fill is not None:
+    print(f'vacuum_fill:     where the predicted e < {vacuum_fill:g}: vx = vy = 0, '
+          f'vz = tanh(eta_s)')
 if velocity_limit is not None:
     print(f'velocity_limit:  predicted |v| > {velocity_limit} scaled down to it (direction kept)')
 
@@ -428,6 +458,8 @@ for _pos, _pred_b, _true_b in iter_inference(
         xyslice=xyslice, etaslice=etaslice, tauslice=tauslice):
     _t0 = perf_counter()
     speed_check.add(_pred_b, _true_b)                    # the raw output, before any limit
+    if vacuum_fill is not None:
+        fill_vacuum(_pred_b, eta_coords, vacuum_fill)
     if velocity_limit is not None:
         limit_speed(_pred_b, velocity_limit)
     if writer is not None and not writer.full:
@@ -545,7 +577,8 @@ for name, arr in per_field.items():
 metrics_path = odir / 'metrics_eval.json'
 _out = dict(summary)
 _out['data_overlap'] = overlap_info
-_out['causality'] = dict(speed_check.result(), velocity_limit=velocity_limit)
+_out['causality'] = dict(speed_check.result(), velocity_limit=velocity_limit,
+                         vacuum_fill=vacuum_fill)
 _c = _out['causality']
 print(f"\n|v| > 1 predicted (before any limit): {_c['superluminal_frac_active']:.2%} of the cells "
       f"with true e > {_c['e_active']:g}, {_c['superluminal_frac_vacuum']:.2%} with e < "

@@ -230,6 +230,8 @@ stops.
 | `active_threshold` | `0.3` | `0.3` | energy-density mask in GeV/fm³ for the relative metrics; `0` = off |
 | `eval_batch_size` | `8` | `8` | events per batch, for the forward pass and the scoring (memory grows with it) |
 | `metric_backend` | `numpy` | `numpy` | `numpy` (float64, CPU) or `torch` (float32 on the GPU, faster); per batch either way |
+| `vacuum_fill` | *commented* (`null`) | `null` | where the predicted e is below it: Bjorken velocities, before scoring |
+| `error_summary_v_cut` | *commented* (`auto`) | `auto` | velocity errors below this true e count as 0 in the error summary |
 | `velocity_limit` | *commented* (`null`) | `null` | scale predicted \|v\| above this down to it before scoring; the fraction of \|v\| > 1 is reported either way |
 | `odir` | `./out_eval` | `./out_eval` | `metrics_eval.json`, `dashboard.png`, `nrmse_heatmap.png` |
 | `save_figures` | `true` | `true` | write the figures: `dashboard.png`, `nrmse_heatmap.png`, `contours.png`, `error_map.png` |

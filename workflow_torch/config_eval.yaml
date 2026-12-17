@@ -35,6 +35,10 @@ eval_batch_size: 8              # events per batch, for the forward pass and the
                                 #   not with the number of events (~5 GB per event at 64x64x32x112)
 metric_backend: numpy           # numpy (float64, CPU: the reference) | torch (float32 on the GPU,
                                 #   several times faster, ~1e-5 from numpy); per batch either way
+# vacuum_fill: 0.05              # where the predicted e is below this: vx = vy = 0, vz = tanh(eta_s)
+#                               #   (Bjorken) before scoring/storing; for vacuum_velocity_mask runs
+# error_summary_v_cut: auto       # velocity errors where true e < cut count as 0 in the error summary;
+#                               #   auto = the training's vacuum_velocity_mask e_min (else none)
 # velocity_limit: 0.999          # scale predicted |v| above this down to it (direction kept)
 #                               #   before scoring/storing; default null = the raw output.
 #                               #   The fraction of predicted |v| > 1 is always reported.

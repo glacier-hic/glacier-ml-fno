@@ -44,6 +44,7 @@ PREDICTIONS_FILE = 'predictions.h5'
 ERRORS_NPZ = 'error_summary.npz'
 ERRORS_JSON = 'error_summary.json'
 DEFAULT_SAVE_EVENTS = 10                         # save_predictions: true
+VELOCITY_CHANNELS = ('vx', 'vy', 'vz')
 AXES = ('x', 'y', 'eta', 'tau')                 # array axes 2..5
 DEFAULT_CHANNELS = ('ε', 'vx', 'vy', 'vz')
 UNITS = {'ε': 'GeV/fm³', 'e': 'GeV/fm³', 'vx': 'c', 'vy': 'c', 'vz': 'c'}
@@ -210,9 +211,11 @@ class ErrorSummaryAccumulator:
     worst cells per event and channel, not the fields.
     """
 
-    def __init__(self, coords, *, channel_names=None, event_index=None, k=20):
+    def __init__(self, coords, *, channel_names=None, event_index=None, k=20, v_cut=None):
         self.co = {ax: np.asarray(coords[key]) for ax, key in zip(AXES, _COORD_KEYS)}
         self.channel_names = channel_names
+        # velocity errors of cells with true e below v_cut count as 0 (not scored)
+        self.v_cut = None if not v_cut else float(v_cut)
         self.event_index = None if event_index is None else np.asarray(event_index)
         self.k = int(k)
         self.n = 0
@@ -236,14 +239,19 @@ class ErrorSummaryAccumulator:
         elif (nc, shape) != (self.nc, self.shape):
             raise ValueError(f'event shape {(nc,) + shape}, earlier {(self.nc,) + self.shape}')
         k = self.k
+        names = list(self.channel_names or DEFAULT_CHANNELS[:nc])
         for j in range(pred.shape[0]):
             e = self.n
             p_all = np.asarray(pred[j], dtype=np.float32)
             t_all = np.asarray(true[j], dtype=np.float32)
             em, er, tm = np.zeros(nc), np.zeros(nc), np.zeros(nc)
+            cut_mask = (t_all[names.index('ε') if 'ε' in names else 0] < self.v_cut
+                        if self.v_cut is not None else None)
             for c in range(nc):
                 p, t = p_all[c], t_all[c]
                 d = np.abs(p - t)
+                if cut_mask is not None and names[c] in VELOCITY_CHANNELS:
+                    d = np.where(cut_mask, np.float32(0), d)
                 self.max_et[c] = np.maximum(self.max_et[c], d.max(axis=(0, 1)))
                 self.sum_et[c] += d.mean(axis=(0, 1))
                 self.max_xy[c] = np.maximum(self.max_xy[c], d.max(axis=(2, 3)))
@@ -285,11 +293,12 @@ class ErrorSummaryAccumulator:
                   'event_rms': np.array(self.ev_rms).reshape(n, nc),
                   'true_max': np.array(self.tr_max).reshape(n, nc)}
         info = {'format_version': FORMAT_VERSION, 'channel_names': channel_names,
-                'n_events': n, 'k': int(k), 'worst': worst}
+                'n_events': n, 'k': int(k), 'v_cut': self.v_cut, 'worst': worst}
         return arrays, info
 
 
-def compute_error_summary(pred, true, coords, *, channel_names=None, event_index=None, k=20):
+def compute_error_summary(pred, true, coords, *, channel_names=None, event_index=None, k=20,
+                          v_cut=None):
     """Reductions of |pred - true| over all events: maps, per-event numbers, worst cells.
 
     ``pred`` and ``true`` are ``(N, C, nx, ny, neta, T)``, numpy arrays or anything that
@@ -299,7 +308,7 @@ def compute_error_summary(pred, true, coords, *, channel_names=None, event_index
     batch.
     """
     acc = ErrorSummaryAccumulator(coords, channel_names=channel_names,
-                                  event_index=event_index, k=k)
+                                  event_index=event_index, k=k, v_cut=v_cut)
     for e in range(int(pred.shape[0])):
         acc.add(np.asarray(pred[e])[None], np.asarray(true[e])[None])
     if acc.n == 0:
@@ -342,7 +351,7 @@ class EvalPredictions:
 
     def __init__(self, pred, true, x, y, eta, tau, *, channel_names=None, event_index=None,
                  meta=None, label=None, diag=None, metrics=None, errors=None,
-                 train_config_yaml=None, _file=None):
+                 train_config_yaml=None, v_cut=None, _file=None):
         if (pred is None) != (true is None):
             raise ValueError('give both pred and true, or neither')
         if pred is not None and tuple(pred.shape) != tuple(true.shape):
@@ -365,6 +374,9 @@ class EvalPredictions:
         self.metrics = metrics
         self.errors = errors
         self.train_config_yaml = train_config_yaml
+        # velocity cut (GeV/fm^3): velocities of cells with true e below it are shown
+        # blank, left out of the profiles and not counted in the error maps; None = all
+        self.v_cut = None if v_cut is None else float(v_cut)
         self._file = _file
 
     # -- construction --------------------------------------------------------
@@ -374,7 +386,43 @@ class EvalPredictions:
         return cls(pred, true, *(coords[k] for k in _COORD_KEYS), **kw)
 
     @classmethod
-    def open(cls, path, label=None):
+    def open(cls, path, label=None, v_cut='auto'):
+        """See :meth:`_open`.  ``v_cut``: the velocity cut (GeV/fm^3), ``None`` for none, or
+        ``'auto'`` (default): the ``vacuum_velocity_mask`` e_min of the training config if
+        the run was trained with one (its velocities below it are unconstrained), else
+        none."""
+        ep = cls._open(path, label)
+        ep.v_cut = ep.training_v_cut() if v_cut == 'auto' else (
+            None if v_cut is None else float(v_cut))
+        return ep
+
+    def training_v_cut(self):
+        """The ``vacuum_velocity_mask`` e_min of the run's training config, or None."""
+        cfg = None
+        if self.train_config_yaml:
+            import yaml
+            try:
+                cfg = yaml.safe_load(self.train_config_yaml)
+            except yaml.YAMLError:
+                cfg = None
+        if not isinstance(cfg, dict) or cfg.get('vacuum_velocity_mask') in (None, False):
+            return None
+        from .vacuum_mask import parse_vacuum_mask
+        return parse_vacuum_mask(cfg.get('vacuum_velocity_mask'))
+
+    def is_velocity(self, channel):
+        return self.channel_names[self.channel(channel)] in VELOCITY_CHANNELS
+
+    def _cut_for(self, channel, v_cut):
+        """The cut that applies to ``channel``: ``v_cut`` if given (0 = none), else the
+        set's own; None for the energy density."""
+        if not self.is_velocity(channel):
+            return None
+        cut = self.v_cut if v_cut is None else float(v_cut)
+        return cut if cut else None
+
+    @classmethod
+    def _open(cls, path, label=None):
         """Open an evaluation directory (``odir`` of ``evaluate.py``) or its ``predictions.h5``.
 
         Loads ``predictions.h5`` if there, the error summary, ``metrics_eval.json`` and
@@ -434,8 +482,9 @@ class EvalPredictions:
 
     def __repr__(self):
         scored = self.errors['n_events'] if self.errors else '?'
+        cut = '' if self.v_cut is None else f', velocities where true e >= {self.v_cut:g}'
         return (f'EvalPredictions({self.label!r}, stored events={self.n_events}, '
-                f'scored events={scored})')
+                f'scored events={scored}{cut})')
 
     # -- access ----------------------------------------------------------------
     @property
@@ -478,12 +527,14 @@ class EvalPredictions:
             raise ValueError(f'{self.label}: no stored fields (only the error summary); '
                              f'evaluate with save_predictions: true')
 
-    def plane(self, which, event, channel, plane=('x', 'y'), at=None):
+    def plane(self, which, event, channel, plane=('x', 'y'), at=None, v_cut=None):
         """A 2D slice ``(n_a, n_b)`` of ``'pred'``, ``'true'`` or ``'diff'`` (pred - true).
 
         ``plane`` names the two free axes, in display order (horizontal, vertical);
         ``at`` gives the other two in physical units (nearest cell); missing ones
-        default to 0 for x, y and eta and to the first predicted step for tau.
+        default to 0 for x, y and eta and to the first predicted step for tau.  For a
+        velocity, cells with true e below the cut (``v_cut``, default the set's own;
+        0 = none) are NaN.
         """
         self._need_fields()
         a, b = plane
@@ -496,6 +547,10 @@ class EvalPredictions:
             out = np.asarray(getattr(self, which)[idx], dtype=np.float64)
         else:
             raise ValueError(f"which must be 'pred', 'true' or 'diff'; got {which!r}")
+        cut = self._cut_for(channel, v_cut)
+        if cut is not None:
+            e_idx = (idx[0], self.channel('ε')) + idx[2:]
+            out = np.where(np.asarray(self.true[e_idx]) >= cut, out, np.nan)
         # numpy keeps the free axes in array order; put a first
         return out if AXES.index(a) < AXES.index(b) else out.T
 
@@ -509,13 +564,26 @@ class EvalPredictions:
         eta, the first predicted step for tau."""
         return float(self.coords[axis][self._fixed_index(axis, None)])
 
-    def field(self, which, event, channel):
-        """The whole ``(nx, ny, neta, T)`` field of one event and channel."""
+    def field(self, which, event, channel, v_cut=None):
+        """The whole ``(nx, ny, neta, T)`` field of one event and channel; for a velocity,
+        NaN where the true e is below the cut (``v_cut``, default the set's own; 0 = none)."""
         self._need_fields()
         c = self.channel(channel)
         if which == 'diff':
-            return self.pred[event, c].astype(np.float64) - self.true[event, c]
-        return np.asarray(getattr(self, which)[event, c], dtype=np.float64)
+            out = self.pred[event, c].astype(np.float64) - self.true[event, c]
+        else:
+            out = np.asarray(getattr(self, which)[event, c], dtype=np.float64)
+        cut = self._cut_for(c, v_cut)
+        if cut is not None:
+            out = np.where(np.asarray(self.true[event, self.channel('ε')]) >= cut, out, np.nan)
+        return out
+
+    def below_cut(self, event, channel, v_cut=None):
+        """Boolean ``(nx, ny, neta, T)``: the cells whose velocity is cut (None if no cut)."""
+        cut = self._cut_for(channel, v_cut)
+        if cut is None:
+            return None
+        return np.asarray(self.true[event, self.channel('ε')]) < cut
 
     def _fixed_index(self, ax, at):
         at = at or {}
@@ -538,11 +606,21 @@ class EvalPredictions:
 _SUMMARY_MAPS = {frozenset(('eta', 'tau')): 'eta_tau', frozenset(('x', 'y')): 'xy'}
 
 
-def _use_summary(ep, keep, events, source):
+def _summary_cut_ok(ep, channel, v_cut):
+    """The error summary was made with the cut that applies to ``channel`` now."""
+    want = ep._cut_for(channel, v_cut)
+    have = ep.errors.get('v_cut') if ep.errors is not None else None
+    if want is None:
+        return not have or not ep.is_velocity(channel)
+    return have is not None and abs(float(have) - want) < 1e-12
+
+
+def _use_summary(ep, keep, events, source, channel=0, v_cut=None):
     if source not in ('auto', 'summary', 'fields'):
         raise ValueError(f"source must be 'auto', 'summary' or 'fields'; got {source!r}")
     ok = (ep.errors is not None and events is None
-          and (keep is None or frozenset(keep) in _SUMMARY_MAPS))
+          and (keep is None or frozenset(keep) in _SUMMARY_MAPS)
+          and _summary_cut_ok(ep, channel, v_cut))
     if source == 'summary' and not ok:
         raise ValueError(f'{ep.label}: no error summary for this request (keep={keep}, '
                          f'events={events})')
@@ -553,24 +631,29 @@ def _use_summary(ep, keep, events, source):
 
 
 def abs_error_map(ep, channel, keep=('eta', 'tau'), stat='max', events=None, source='auto',
-                  return_n=False):
+                  return_n=False, v_cut=None):
     """|pred - true| reduced over the events and the axes not in ``keep``.
 
     ``stat`` is ``'max'`` or ``'mean'``. Returns an array over ``keep`` (array axis
     order). ``source='auto'`` takes the error summary (all scored events) for keep =
     (eta, tau) or (x, y) when present and ``events`` is None, else the stored fields (one
     event read at a time). With ``return_n``, also the number of events it covers.
+    With a velocity cut (``v_cut``, default the set's own), velocity errors of cells with
+    true e below it count as 0; the summary is used only if it was made with that cut.
     """
     if stat not in ('max', 'mean'):
         raise ValueError(f"stat must be 'max' or 'mean'; got {stat!r}")
-    if _use_summary(ep, keep, events, source):
+    if _use_summary(ep, keep, events, source, channel, v_cut):
         m = ep.errors[f'{stat}_{_SUMMARY_MAPS[frozenset(keep)]}'][ep.channel(channel)]
         return (m, ep.n_scored) if return_n else m
     red = tuple(i for i, ax in enumerate(AXES) if ax not in keep)
     events = range(ep.n_events) if events is None else events
     acc, n = None, 0
     for e in events:
-        err = np.abs(ep.field('diff', e, channel))
+        err = np.abs(ep.field('diff', e, channel, v_cut=0))
+        cut = ep.below_cut(e, channel, v_cut)
+        if cut is not None:
+            err[cut] = 0.0
         r = err.max(axis=red) if stat == 'max' else err.mean(axis=red)
         acc = r if acc is None else (np.maximum(acc, r) if stat == 'max' else acc + r)
         n += 1
@@ -580,7 +663,7 @@ def abs_error_map(ep, channel, keep=('eta', 'tau'), stat='max', events=None, sou
     return (out, n) if return_n else out
 
 
-def worst_cells(ep, channel=0, k=10, events=None, source='auto'):
+def worst_cells(ep, channel=0, k=10, events=None, source='auto', v_cut=None):
     """The ``k`` cells with the largest |pred - true|, over the events given (default all).
 
     Returns a list of dicts, largest first: event (position among the scored events),
@@ -592,7 +675,8 @@ def worst_cells(ep, channel=0, k=10, events=None, source='auto'):
     c = ep.channel(channel)
     if source not in ('auto', 'summary', 'fields'):
         raise ValueError(f"source must be 'auto', 'summary' or 'fields'; got {source!r}")
-    summary_ok = ep.errors is not None and events is None and k <= ep.errors['k']
+    summary_ok = (ep.errors is not None and events is None and k <= ep.errors['k']
+                  and _summary_cut_ok(ep, c, v_cut))
     if source == 'summary' and not summary_ok:
         raise ValueError(f'{ep.label}: the error summary cannot answer this '
                          f'(k={k}, events={events})')
@@ -606,6 +690,9 @@ def worst_cells(ep, channel=0, k=10, events=None, source='auto'):
         p = np.asarray(ep.pred[e, c], dtype=np.float64).ravel()
         t = np.asarray(ep.true[e, c], dtype=np.float64).ravel()
         err = np.abs(p - t)
+        cut = ep.below_cut(e, c, v_cut)
+        if cut is not None:
+            err[cut.ravel()] = 0.0
         kk = min(k, err.size)
         for i in np.argpartition(err, -kk)[-kk:]:
             cand.append((err[i], e, i, p[i], t[i]))
@@ -614,11 +701,13 @@ def worst_cells(ep, channel=0, k=10, events=None, source='auto'):
             for err, e, i, p, t in cand[:k]]
 
 
-def event_table(ep, channel=0):
+def event_table(ep, channel=0, v_cut=None):
     """One row per scored event, largest error first: max and rms |pred - true| of the
-    channel, the largest |true| value, and whether its fields are stored (viewable)."""
+    channel, the largest |true| value, and whether its fields are stored (viewable).
+    With a velocity cut that the error summary was not made with, only the stored events
+    (from their fields)."""
     c = ep.channel(channel)
-    if ep.errors is not None:
+    if ep.errors is not None and _summary_cut_ok(ep, c, v_cut):
         ev_idx = ep.errors['event_index']
         mx, rms, tmx = (ep.errors[k][:, c] for k in ('event_max', 'event_rms', 'true_max'))
     else:
@@ -626,7 +715,10 @@ def event_table(ep, channel=0):
         ev_idx = ep.event_index
         mx, rms, tmx = (np.zeros(ep.n_events) for _ in range(3))
         for e in range(ep.n_events):
-            d = np.abs(ep.field('diff', e, c))
+            d = np.abs(ep.field('diff', e, c, v_cut=0))
+            cut = ep.below_cut(e, c, v_cut)
+            if cut is not None:
+                d[cut] = 0.0
             mx[e], rms[e] = d.max(), np.sqrt(np.mean(d ** 2))
             tmx[e] = np.abs(ep.field('true', e, c)).max()
     rows = [{'event': e, 'event_index': int(ev_idx[e]), 'max_error': float(mx[e]),

@@ -50,10 +50,27 @@ def _as_list(sets, fields=False):
     return sets
 
 
-def channel_label(ep, channel):
+def common_cut(sets):
+    """One velocity cut for a comparison: the largest ``v_cut`` of the sets (a model
+    trained with a vacuum mask has unconstrained velocities below its cut, so all are
+    shown only above it), or None."""
+    cuts = [s.v_cut for s in (sets if isinstance(sets, (list, tuple)) else [sets])
+            if getattr(s, 'v_cut', None)]
+    return max(cuts) if cuts else None
+
+
+def cut_note(v_cut):
+    """The figure note for a velocity cut."""
+    return f'velocities only where true e ≥ {v_cut:g} GeV/fm³' if v_cut else ''
+
+
+def channel_label(ep, channel, v_cut=None):
     name = ep.channel_names[ep.channel(channel)]
     unit = UNITS.get(name)
-    return f'{name} ({unit})' if unit and unit != 'c' else name
+    lab = f'{name} ({unit})' if unit and unit != 'c' else name
+    if v_cut and ep.is_velocity(channel):
+        lab += f' [{cut_note(v_cut)}]'
+    return lab
 
 
 def cdf_level(field, frac):
@@ -127,6 +144,7 @@ def plot_planes(sets, event=0, channel=0, plane=('x', 'y'), at=None, sweep=None,
     plt = _plt()
     sets = _as_list(sets, fields=True)
     ref = sets[0]
+    cut = common_cut(sets)
     plane = tuple(plane)
     sax, svals = sweep if sweep is not None else default_sweep(ref, plane)
     if sax in plane:
@@ -144,7 +162,7 @@ def plot_planes(sets, event=0, channel=0, plane=('x', 'y'), at=None, sweep=None,
     for j, v in enumerate(svals):
         at_j = dict(at or {})
         at_j[sax] = v
-        data = [r[1].plane(r[0], event, channel, plane, at_j) for r in rows]
+        data = [r[1].plane(r[0], event, channel, plane, at_j, v_cut=cut or 0) for r in rows]
         val = [d for (w, _), d in zip(rows, data) if w != 'diff']
         lo, hi = min(np.nanmin(d) for d in val), max(np.nanmax(d) for d in val)
         dif = [d for (w, _), d in zip(rows, data) if w == 'diff']
@@ -164,7 +182,7 @@ def plot_planes(sets, event=0, channel=0, plane=('x', 'y'), at=None, sweep=None,
                 ax.set_xlabel(AXIS_LABELS[plane[0]])
             if j == 0:
                 ax.set_ylabel(AXIS_LABELS[plane[1]])
-    fig.suptitle(f'{channel_label(ref, channel)}, event {event} '
+    fig.suptitle(f'{channel_label(ref, channel, cut)}, event {event} '
                  f'(row {int(ref.event_index[event])})', fontsize=11)
     return fig
 
@@ -183,6 +201,7 @@ def plot_contours(sets, event=0, channel=0, plane=('x', 'y'), at=None, sweep=Non
     from matplotlib.lines import Line2D
     sets = _as_list(sets, fields=True)
     ref = sets[0]
+    cut = common_cut(sets)
     plane = tuple(plane)
     c = ref.channel(channel)
     sax, svals = sweep if sweep is not None else default_sweep(ref, plane)
@@ -197,7 +216,7 @@ def plot_contours(sets, event=0, channel=0, plane=('x', 'y'), at=None, sweep=Non
         at_j = dict(at or {})
         at_j[sax] = v
         ax = axes[0, j]
-        t = ref.plane('true', event, c, plane, at_j)
+        t = ref.plane('true', event, c, plane, at_j, v_cut=cut or 0)
         im = ax.imshow(t.T, origin='lower', extent=ext, aspect=asp, cmap=cmap,
                        interpolation='nearest')
         fig.colorbar(im, ax=ax, fraction=0.046, pad=0.02)
@@ -206,15 +225,18 @@ def plot_contours(sets, event=0, channel=0, plane=('x', 'y'), at=None, sweep=Non
         elif energy:
             lev = sorted({cdf_level(t, f) for f in fracs})
         else:
-            q = np.nanpercentile(t[t != 0], [5, 95]) if np.any(t != 0) else [0, 0]
+            nz = t[np.isfinite(t) & (t != 0)]
+            q = np.nanpercentile(nz, [5, 95]) if nz.size else [0, 0]
             lev = list(np.linspace(q[0], q[1], 6)[1:-1])
         lev = [x for x in lev if np.isfinite(x)]
-        if len(lev) and np.nanmax(t) > min(lev):
-            ax.contour(xa, yb, t.T, levels=lev, colors='white', linewidths=1.2)
+        if len(lev) and np.any(np.isfinite(t)) and np.nanmax(t) > min(lev):
+            ax.contour(xa, yb, np.ma.masked_invalid(t).T, levels=lev, colors='white',
+                       linewidths=1.2)
         for k, s in enumerate(sets):
-            p = s.plane('pred', event, c, plane, at_j)
-            if len(lev) and np.nanmax(p) > min(lev):
-                ax.contour(xa, yb, p.T, levels=lev, colors=SET_COLORS[k % len(SET_COLORS)],
+            p = s.plane('pred', event, c, plane, at_j, v_cut=cut or 0)
+            if len(lev) and np.any(np.isfinite(p)) and np.nanmax(p) > min(lev):
+                ax.contour(xa, yb, np.ma.masked_invalid(p).T, levels=lev,
+                           colors=SET_COLORS[k % len(SET_COLORS)],
                            linewidths=1.2, linestyles='dashed')
         ax.set_title(_fixed_title(ref, plane, at_j), fontsize=9)
         ax.set_xlabel(AXIS_LABELS[plane[0]])
@@ -229,7 +251,7 @@ def plot_contours(sets, event=0, channel=0, plane=('x', 'y'), at=None, sweep=Non
     leg.get_frame().set_edgecolor('0.5')
     what = (f'CDF levels {", ".join(f"{f:g}" for f in fracs)}'
             if energy and levels is None else 'levels ' + ', '.join(f'{x:.3g}' for x in lev))
-    fig.suptitle(f'{channel_label(ref, c)}, event {event}: {what}', fontsize=11)
+    fig.suptitle(f'{channel_label(ref, c, cut)}, event {event}: {what}', fontsize=11)
     return fig
 
 
@@ -250,7 +272,9 @@ def plot_error_map(sets, channel=0, keep=('eta', 'tau'), stat='max', events=None
     if len(keep) != 2 or any(k not in AXES for k in keep):
         raise ValueError(f'keep must name two axes of {AXES}; got {keep}')
     keep_sorted = tuple(sorted(keep, key=AXES.index))
-    got = [abs_error_map(s, channel, keep_sorted, stat, events, source=source, return_n=True)
+    cut = common_cut(sets)
+    got = [abs_error_map(s, channel, keep_sorted, stat, events, source=source, return_n=True,
+                         v_cut=cut or 0)
            for s in sets]
     maps, counts = [g[0] for g in got], [g[1] for g in got]
     if keep != keep_sorted:
@@ -274,8 +298,8 @@ def plot_error_map(sets, channel=0, keep=('eta', 'tau'), stat='max', events=None
             ax.set_ylabel(AXIS_LABELS[keep[1]])
     fig.colorbar(im, ax=list(axes[0]), fraction=0.03, pad=0.02,
                  label=f'|Δ{sets[0].channel_names[sets[0].channel(channel)]}|')
-    fig.suptitle(f'{stat} |pred − truth| of {channel_label(sets[0], channel)} over the other '
-                 f'axes and the events', fontsize=11)
+    fig.suptitle(f'{stat} |pred − truth| of {channel_label(sets[0], channel, cut)} over the '
+                 f'other axes and the events', fontsize=11)
     return fig
 
 
@@ -291,7 +315,7 @@ def _profile_events(ep, events):
     return [events] if isinstance(events, (int, np.integer)) else list(events)
 
 
-def eta_profiles(ep, quantities=PROFILE_QUANTITIES, tau=None, events=None):
+def eta_profiles(ep, quantities=PROFILE_QUANTITIES, tau=None, events=None, v_cut=None):
     """Transverse averages against eta_s at one tau: ``{q: (truth, prediction)}`` and eta.
 
     Quantities: ``'ε'`` (or ``'e'``) the plain mean over x and y; ``'vx'``, ``'vy'``,
@@ -299,7 +323,9 @@ def eta_profiles(ep, quantities=PROFILE_QUANTITIES, tau=None, events=None):
     radial velocity about the slice's energy centroid; ``'vT'`` the energy-weighted
     |v_T|. The weights are the TRUE e for both truth and prediction, so a difference is
     a velocity error, not a shift of the weights. Averaged over the stored events
-    (``events``: one event or a list); a slice without energy gives NaN.
+    (``events``: one event or a list); a slice without energy gives NaN.  With a velocity
+    cut (``v_cut``, default the set's own; 0 = none) the velocity averages use only cells
+    with true e at or above it.
     """
     ep._need_fields()
     qs = ['ε' if q == 'e' else q for q in quantities]
@@ -317,6 +343,9 @@ def eta_profiles(ep, quantities=PROFILE_QUANTITIES, tau=None, events=None):
         p = np.asarray(ep.pred[e, :, :, :, :, it], dtype=np.float64)
         w = np.clip(t[ce], 0, None)
         ws = w.sum(axis=(0, 1))
+        cut = ep.v_cut if v_cut is None else v_cut
+        wv = np.where(t[ce] >= cut, w, 0.0) if cut else w
+        wvs = wv.sum(axis=(0, 1))
         with np.errstate(invalid='ignore', divide='ignore'):
             xc = (w * x).sum(axis=(0, 1)) / ws
             yc = (w * y).sum(axis=(0, 1)) / ws
@@ -334,7 +363,7 @@ def eta_profiles(ep, quantities=PROFILE_QUANTITIES, tau=None, events=None):
                             v = (f[cx] * dx + f[cy] * dy) / r
                         else:
                             v = np.sqrt(f[cx] ** 2 + f[cy] ** 2)
-                        val = (w * v).sum(axis=(0, 1)) / ws
+                        val = (wv * v).sum(axis=(0, 1)) / wvs
                     acc[q][k] += val
     n = max(len(evs), 1)
     return ep.coords['eta'], {q: (a[0] / n, a[1] / n) for q, a in acc.items()}
@@ -363,6 +392,7 @@ def plot_eta_profile(sets, channel=0, taus=None, events=None, ratio=True,
     plt = _plt()
     sets = _as_list(sets, fields=True)
     ref = sets[0]
+    cut = common_cut(sets)
     if isinstance(channel, str) and channel == 'all':
         qs = list(PROFILE_QUANTITIES)
     elif isinstance(channel, (list, tuple)):
@@ -378,7 +408,8 @@ def plot_eta_profile(sets, channel=0, taus=None, events=None, ratio=True,
                                       figsize_per[1] * len(qs)),
                              gridspec_kw={'height_ratios': [2, 1][:per] * len(qs)},
                              constrained_layout=True)
-    profiles = [[eta_profiles(s, qs, tau, events) for tau in taus] for s in sets]
+    profiles = [[eta_profiles(s, qs, tau, events, v_cut=cut or 0) for tau in taus]
+                for s in sets]
     for j, tau in enumerate(taus):
         eta = profiles[0][j][0]
         for qi, q in enumerate(qs):
@@ -413,7 +444,8 @@ def plot_eta_profile(sets, channel=0, taus=None, events=None, ratio=True,
         what = f'event {events}'
     else:
         what = f'events {list(events)}'
-    fig.suptitle(f'Transverse averages against η_s, {what}', fontsize=11)
+    note = (f'; {cut_note(cut)}' if cut and any(q != 'ε' for q in qs) else '')
+    fig.suptitle(f'Transverse averages against η_s, {what}{note}', fontsize=11)
     return fig
 
 
