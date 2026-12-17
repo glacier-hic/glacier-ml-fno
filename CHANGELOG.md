@@ -38,6 +38,11 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
 
 ### New
 
+- **`FnoPredictor.training_view(grid, shape)`** and `glacierfno.inference.training_slices`:
+  the training's crops, the cropped grid and the number of frames for a source, for a caller that
+  reads the initial frame itself. glacier-contrib's PyFnoHydro3d uses it to run the FNO live in a
+  GLACIER job (`LiveFnoEvolution`, hadronic validation phase B1), bit for bit equal to
+  `predict.py`'s file at the same batch size. `predict_source` and `write_prediction` use it too.
 - **`glacierfno.inference.FnoPredictor`: a trained run as a predictor.** `from_run(run_dir,
   checkpoint=...)` loads it as `evaluate.py` does; `predict(ic)` takes the physical τ<sub>0</sub>
   frame alone (no truth) and returns the physical evolution, frame 0 the input: the

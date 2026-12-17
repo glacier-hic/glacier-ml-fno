@@ -101,11 +101,23 @@ The grid's τ and η axes are checked against the training's. `v_max=` (`limit_s
 the same events batched the same way; another batch size moves single cells by up to about
 1e-2 relative (GPU arithmetic), far below the model error.
 
+A source that reads the initial frame itself (glacier-contrib's PyFnoHydro3d, which runs the
+FNO live inside a GLACIER job) gets the training's crops, the cropped grid and the number of
+frames from `training_view`, then calls `predict`; with the same batching that gives
+`predict_source`'s numbers:
+
+```python
+slices, grid_c, n_tau = p.training_view(grid, src.shape)   # slices: xyslice, etaslice, tauslice
+t0 = range(*slices["tauslice"].indices(src.shape[-1]))[0]
+ic = ev[:, slices["xyslice"], slices["xyslice"], slices["etaslice"], t0]
+evo = p.predict(ic, grid=grid_c, n_tau=n_tau)
+```
+
 ## glacierfno.inference
 
 ::: glacierfno.inference
     options:
-      members: [FnoPredictor, load_normalizer, load_run_model, checkpoint_path, resolve_model_dir, physical_prediction]
+      members: [FnoPredictor, training_slices, load_normalizer, load_run_model, checkpoint_path, resolve_model_dir, physical_prediction]
 
 ## glacierfno.hadronic
 

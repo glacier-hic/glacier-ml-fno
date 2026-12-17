@@ -185,3 +185,26 @@ def test_predict_source_with_training_slices(tmp_path):
     np.testing.assert_array_equal(evo[..., 0], ev[:, :, :, :, 1:6, 1])
     with pytest.raises(ValueError, match='not the training grid'):
         p.predict(ev[..., 0], grid=GRID, n_tau=NTAU)          # the uncropped grid
+
+
+def test_training_view_reproduces_predict_source(tmp_path):
+    # a live source reads the initial frame itself: the crops, grid and frame count from
+    # training_view, then predict() -- the same numbers as predict_source
+    run, _, cfg = _make_run(tmp_path)
+    cfg.update(etaslice=[1, 6], tauslice=[1, None])
+    (run / 'checkpoints' / 'config.yaml').write_text(yaml.safe_dump(cfg))
+    crop = dict(GRID, eta_min=GRID['eta_min'] + GRID['deta'],
+                tau_min=GRID['tau_min'] + GRID['dtau'])
+    Normalizer('etau75_3d', crop, cfg['normalization']).save(
+        str(run / 'checkpoints' / 'normalizer.npz'))
+    ev = _events(2)
+    p = FnoPredictor.from_run(run, device='cpu')
+    sl, grid, n_tau = p.training_view(GRID, ev.shape)
+    assert n_tau == NTAU - 1
+    assert grid['eta_min'] == pytest.approx(crop['eta_min'])
+    assert grid['tau_min'] == pytest.approx(crop['tau_min'])
+    t0 = range(*sl['tauslice'].indices(NTAU))[0]
+    ic = ev[:, :, sl['xyslice'], sl['xyslice'], sl['etaslice'], t0]
+    live = p.predict(ic, grid=grid, n_tau=n_tau, batch_size=2)
+    (_, ref), = list(p.predict_source(ev, grid=GRID, batch_size=2))
+    np.testing.assert_array_equal(live, ref)

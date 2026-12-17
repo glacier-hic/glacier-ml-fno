@@ -36,6 +36,18 @@ import numpy as np
 CHANNELS = ('energy_density', 'vx', 'vy', 'vz')
 GRID_KEYS = ('tau_min', 'dtau', 'eta_min', 'deta', 'x_min', 'dx', 'y_min', 'dy')
 
+SLICE_KEYS = ('xyslice', 'etaslice', 'tauslice')
+
+
+def training_slices(train_cfg) -> dict:
+    """The training config's crops as ``slice`` objects: ``{'xyslice', 'etaslice',
+    'tauslice'}`` (``[start, stop]`` or ``[start, stop, step]`` in the config; absent or
+    ``None``: the whole axis), as ``FluidDataset`` applies them."""
+    def _slice(v):
+        return slice(None) if v is None else slice(*v)
+    return {k: _slice(train_cfg.get(k, [None, None])) for k in SLICE_KEYS}
+
+
 # checkpoint_type -> file in the run's checkpoint directory (as evaluate.py)
 _CHECKPOINT_FILES = {'best': 'best_model_state_dict.pt', 'last': 'last_model.pt'}
 
@@ -344,6 +356,22 @@ class FnoPredictor:
         if self.v_max is not None:
             limit_speed(pred, self.v_max)
 
+    def training_view(self, grid, shape):
+        """How the training saw a source: ``grid`` its (uncropped) grid parameters and
+        ``shape`` its event shape ``(..., nx, ny, neta, ntau)``.  Returns ``(slices,
+        grid, n_tau)``: the training's crops (:func:`training_slices`), the grid after them
+        (origins moved to the first cell kept) and the frames to predict, initial frame
+        included (the cropped tau length).  The initial frame is the source's frame
+        ``slices['tauslice']``'s first index, cropped in x, y and eta_s.
+
+        What :meth:`predict_source` and :func:`write_prediction` use, and what a live source
+        (glacier-contrib's PyFnoHydro3d) uses to predict from a frame it reads itself."""
+        from .downsample import effective_grid_params
+        sl = training_slices(self.train_cfg)
+        eff = effective_grid_params(dict(grid), shape, **sl)
+        n_tau = len(range(*sl['tauslice'].indices(int(shape[-1]))))
+        return sl, eff, n_tau
+
     def predict_source(self, source, *, grid, indices=None, batch_size=8):
         """Predict events of an ``ArraySource`` (e.g. ``glacierfno.data.build_source``)
         from their own initial frames, with the training's xy/eta/tau slices.
@@ -352,15 +380,10 @@ class FnoPredictor:
         ``(b, C, nx, ny, neta, T)`` evolution on the cropped grid, ``T`` the source's tau
         length after the training's ``tauslice``.  ``grid`` is the source's (uncropped)."""
         from .data import FluidDataset
-        from .downsample import effective_grid_params
 
-        def _slice(v):
-            return slice(None) if v is None else slice(*v)
-        cfg = self.train_cfg
-        sl = {k: _slice(cfg.get(k, [None, None])) for k in ('xyslice', 'etaslice', 'tauslice')}
-        ds = FluidDataset(source, indices=indices, **sl)
         # the grid of the cropped events, as training saw it (origins move with the slices)
-        grid = effective_grid_params(dict(grid), source.shape, **sl)
+        sl, grid, _ = self.training_view(grid, source.shape)
+        ds = FluidDataset(source, indices=indices, **sl)
         rows = np.arange(len(source)) if indices is None else np.asarray(indices)
         n_tau = int(ds.shape_out[-1])
         for s in range(0, len(ds), int(batch_size)):
@@ -442,7 +465,6 @@ def write_prediction(predictor, source_path, out_path, *, events=None, batch_siz
     import yaml
     from pyglacier.fno_h5_writer import FnoH5Writer
     from .data import build_source
-    from .downsample import effective_grid_params
 
     src, grid = build_source([str(source_path)], lazy=True, h5_key=h5_key)
     rows = np.arange(len(src)) if events is None else np.asarray(events, dtype=int)
@@ -451,11 +473,7 @@ def write_prediction(predictor, source_path, out_path, *, events=None, batch_siz
         fo_n = f['ntau_freezeout'][:] if 'ntau_freezeout' in f else None
         fo_t = f['tau_freezeout'][:] if 'tau_freezeout' in f else None
 
-    def _slice(v):
-        return slice(None) if v is None else slice(*v)
-    cfg = predictor.train_cfg
-    sl = {k: _slice(cfg.get(k, [None, None])) for k in ('xyslice', 'etaslice', 'tauslice')}
-    eff = effective_grid_params(dict(grid), src.shape, **sl)
+    _, eff, _ = predictor.training_view(grid, src.shape)
 
     writer, i = None, 0
     try:
