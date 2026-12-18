@@ -37,6 +37,7 @@ pair-trained model is a one-step operator and needs a rollout.
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -257,12 +258,30 @@ def _version_or_pyproject(version):
 
 
 def _git_commit():
+    """``git describe`` of the checkout glacierfno runs from; in glacier-ml-fno's image (no
+    ``.git``) the ``(describe)`` its ``BUILD_INFO.txt`` recorded at the build; else None."""
+    here = Path(__file__).resolve().parent
     try:
-        return subprocess.run(['git', 'describe', '--always', '--dirty'],
-                              cwd=Path(__file__).resolve().parent, capture_output=True,
-                              text=True, timeout=5).stdout.strip() or None
+        out = subprocess.run(['git', 'describe', '--always', '--dirty'], cwd=here,
+                             capture_output=True, text=True, timeout=5).stdout.strip()
+        if out:
+            return out
     except Exception:
-        return None
+        pass
+    return _build_info_commit(here.parents[1] / 'BUILD_INFO.txt')
+
+
+def _build_info_commit(path):
+    """From a glacier-ml-fno image's BUILD_INFO.txt line ``glacier-ml-fno <sha> (<describe>)``:
+    the describe (``glacier-v0.5.0``), else the short sha; None without that file or line."""
+    try:
+        for line in Path(path).read_text().splitlines():
+            m = re.match(r'glacier-ml-fno\s+([0-9a-f]{7,40})(?:\s+\((.*)\))?\s*$', line)
+            if m:
+                return m.group(2) or m.group(1)[:12]
+    except OSError:
+        pass
+    return None
 
 
 # ---------------------------------------------------------------------------

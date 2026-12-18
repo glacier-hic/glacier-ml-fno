@@ -208,3 +208,20 @@ def test_training_view_reproduces_predict_source(tmp_path):
     live = p.predict(ic, grid=grid, n_tau=n_tau, batch_size=2)
     (_, ref), = list(p.predict_source(ev, grid=GRID, batch_size=2))
     np.testing.assert_array_equal(live, ref)
+
+
+def test_build_info_commit(tmp_path):
+    """In glacier-ml-fno's image glacierfno has no .git: the commit comes from BUILD_INFO.txt."""
+    from glacierfno.inference import _build_info_commit
+    bi = tmp_path / 'BUILD_INFO.txt'
+    bi.write_text('# glacier-ml-fno image build 2026-12-18T20:30:20Z\n'
+                  'glacier-ml-fno 0c108766524eb459c9c264f8febac78cf33a203c (glacier-v0.5.0)\n'
+                  'torch 2.11.0+cu130 CUDA 13.0 sm_80 sm_90\n')
+    assert _build_info_commit(bi) == 'glacier-v0.5.0'
+    bi.write_text('glacier-ml-fno 0c108766524eb459c9c264f8febac78cf33a203c ()\n')
+    assert _build_info_commit(bi) == '0c108766524e'
+    bi.write_text('glacier-ml-fno 0c108766524eb459c9c264f8febac78cf33a203c\n')
+    assert _build_info_commit(bi) == '0c108766524e'
+    bi.write_text('torch 2.11.0\n')
+    assert _build_info_commit(bi) is None
+    assert _build_info_commit(tmp_path / 'missing.txt') is None
