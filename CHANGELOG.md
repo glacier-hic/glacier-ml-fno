@@ -12,6 +12,13 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
 
 ### New
 
+- **`glacierfno-fetch` (`glacierfno.models`)**: the runs offered for inference, MV_s2 and U_s2,
+  fetched from the OSDF into a cache (`~/Library/Caches/glacierfno` on a Mac): config,
+  normalizer and MLX weights (1.2 GB a run, not the PyTorch checkpoints), the weights checked
+  against their export record. GLACIER's Mac wheel calls it as `glacier-fetch-data fno RUN`.
+- **`glacierfno-selftest` (`glacierfno.selftest`)**: the FNO inference of an environment in
+  seconds, without data: a tiny run through `FnoPredictor`'s MLX backend on Metal and on the
+  CPU, the backend choice, PyFnoHydro3d, the cached runs. GLACIER's `glacier-selftest` runs it.
 - **`FnoPredictor` on MLX, with no PyTorch** (`backend='auto' | 'torch' | 'mlx'`). On Apple
   silicon the network runs in neuralop_mlx on Metal, from `best_model.safetensors` next to the
   run's `.pt`; the normalization and the physical output are the shared numpy code. `auto`
