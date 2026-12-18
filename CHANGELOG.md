@@ -10,6 +10,21 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
 
 ## Unreleased
 
+## 0.5.0 (2026-12-18), tag `glacier-v0.5.0`
+
+**The FNO runs on a Mac without PyTorch, and PyTorch inference is fp32 on every GPU.** For
+GLACIER 1.3.0, whose Mac wheel installs the FNO by default.
+- **`FnoPredictor` on MLX** (`backend='auto'` picks it on a Mac): the network in neuralop_mlx
+  on Metal from `best_model.safetensors`, no PyTorch imported; the live FNO route of
+  PyFnoHydro3d runs unchanged with it. Checked against CUDA fp32: 3–4e-7 on MV_s2 and U_s2.
+- **fp32 PyTorch inference:** cuDNN's default TF32 moved GB10 predictions by ~4e-4; now off
+  around the forward pass, so the GB10, the GH200, the CPU and MLX agree to below 1e-6.
+- **For GLACIER's Mac wheel:** `glacierfno-export-mlx` (the MLX weights of a PyTorch run, once,
+  parity-checked), `glacierfno-fetch` (the offered runs MV_s2 and U_s2 from the OSDF) and
+  `glacierfno-selftest`; the training packages in a `train` extra, so the base is inference only.
+- **The image builds on `glacier-prod` 1.3.0** (`cu126-v1.3.0`, `cu130-v1.3.0`), whose
+  glacier-contrib is pip-installed; its tags are `cu126-v0.5.0` and `cu130-v0.5.0`.
+
 ### New
 
 - **`glacierfno-fetch` (`glacierfno.models`)**: the runs offered for inference, MV_s2 and U_s2,
@@ -50,6 +65,10 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
 
 ### Changed
 
+- **The image's base is `glacier-prod` 1.3.0** (`Dockerfile.train`'s default `cu126-v1.3.0`,
+  `docker-train.yml`'s `glacier_tag` `v1.3.0`): GLACIER 1.3 pip-installs glacier-contrib, so the
+  image no longer puts PyFnoHydro3d's `python/` on `PYTHONPATH`. An older base (up to
+  `20261217-dd5887c`) needs that entry back.
 - **The training packages are an extra, `train`** (tensorly, tensorly-torch, opt-einsum,
   scikit-image, matplotlib, psutil, wandb, ruamel-yaml, zencfg, configmypy): the base is what
   inference needs, for GLACIER's Mac wheel. `tools/install/` installs `python[osdf,train]` (and
