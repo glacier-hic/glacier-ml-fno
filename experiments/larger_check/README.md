@@ -16,6 +16,16 @@ Background and the reasoning are in the running note "Glacier FNO improvements".
 | M | `fno` | vz − tanh(η_s) | one-sided, all axes (`h1_periodic: false`) | | the main setup |
 | MP | as M | | | `domain_padding: {eta: 0.125, tau: 0.0625}` | does padding the hidden channels against the η/τ wrap help further? |
 | MV | as M | | | `vacuum_velocity_mask: {e_min: 0.05}` | does leaving near-vacuum velocities out of the loss help vx, vy? |
+| U | as MV | four-velocity (u^x, u^y, τu^η) | | | the velocity target with \|v\| < 1 by construction: does τu^η improve, are the superluminal cells gone? |
+| UG | as U | | | `output_gate: all` | does a learned gate on the fireball support clean the vacuum and the edge? |
+| UGT | as UG | | | `factorization: tucker`, `rank: 0.15` | do 3× fewer parameters cost accuracy, or help generalization? |
+| UGN | as UG, without `vacuum_velocity_mask` | | | `output_gate: all` | does the gate replace the vacuum mask? |
+
+The second group, U, UG, UGT and UGN, needs glacier-ml-fno 0.4.0 or later (the options
+`vz_target: four_velocity`, `output_gate`, `factorization`). It comes from the MV result and
+from a fireball-weighted mean relative error (e > 10⁻³ GeV/fm³) on the 40 test events. That
+metric put MV's τu^η at about 250 % and found 4–5 % of the cells predicted at or past c. ε and
+T were already good: about 6 % and 3 %.
 
 Each arm runs with seeds 1234 (`_s1`) and 5678 (`_s2`): eight runs. The arm files differ
 only in the block at their end (`diff B0.yaml M.yaml`). Everything else is the smoke
@@ -64,12 +74,14 @@ UPLOAD=osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check DATA=... experiment
 
 Without `DATA`, the files come from the OSDF, downloaded once into `data/cache`. On a
 cloud instance with docker and NVIDIA GPUs, `lambda_run.sh` does everything in the training
-image, `cu130-glacier-v0.2.0`. It takes one group of runs per GPU, and each group runs one
-after another on its GPU:
+image, `cu130-glacier-v0.4.0` (the first group ran with `cu130-glacier-v0.2.0`). It takes one
+group of runs per GPU, and each group runs one after another on its GPU:
 
 ```bash
-git clone -b larger-check https://github.com/glacier-hic/glacier-ml-fno.git
+git clone https://github.com/glacier-hic/glacier-ml-fno.git    # main (the code of glacier-v0.4.0 and these arm files)
 bash glacier-ml-fno/experiments/larger_check/lambda_run.sh "B0_s1 B0_s2" "M_s1 M_s2" "MP_s1 MP_s2" "MV_s1 MV_s2"
+# the second group, e.g. two GPUs with two jobs each:
+JOBS_PER_GPU=2 bash glacier-ml-fno/experiments/larger_check/lambda_run.sh "U_s1" "UG_s1 UG_s2" "UGT_s1 UGT_s2" "UGN_s1"
 ```
 
 Each run gets a fresh container, with the GPU's device files passed explicitly. On the

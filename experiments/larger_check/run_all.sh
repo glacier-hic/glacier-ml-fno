@@ -6,7 +6,7 @@
 #   experiments/larger_check/run_all.sh B0_s1          # data from the OSDF (downloaded once)
 #   N_EPOCHS=1 N_FILES=2 TAG=probe DATA=... experiments/larger_check/run_all.sh M_s1  # probe
 #
-# A run is <arm>_s<k>: arm B0, M, MP or MV (the yaml files here), seed s1=1234, s2=5678,
+# A run is <arm>_s<k>: arm B0, M, MP, MV, U, UG, UGT or UGN (the yaml files here), seed s1=1234, s2=5678,
 # s3=9012.  Environment:
 #   DATA       a local copy with train/ and test/ (data_source local); unset = the OSDF,
 #              osdf:///fno4hic/RHIC/hydro/AuAu_0_10_v1, downloaded into CACHE_DIR
