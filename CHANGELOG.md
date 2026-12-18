@@ -10,8 +10,44 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
 
 ## Unreleased
 
+### New
+
+- **`FnoPredictor` on MLX, with no PyTorch** (`backend='auto' | 'torch' | 'mlx'`). On Apple
+  silicon the network runs in neuralop_mlx on Metal, from `best_model.safetensors` next to the
+  run's `.pt`; the normalization and the physical output are the shared numpy code. `auto`
+  (default) takes MLX on a Mac with mlx installed when no `device` is named, so glacier-contrib's
+  PyFnoHydro3d runs the live FNO on a Mac unchanged. `glacierfno.data` and the inference path
+  import without PyTorch. Checked on MV_s2 and U_s2: MLX against PyTorch fp32 (CPU and CUDA)
+  to 3–4e-7 rel. L2; the live route on an M3 Max (5 Au+Au events through PyFnoHydro3d) gives
+  the GB10's surfaces exactly from the same evolutions.
+- **`glacierfno-export-mlx RUN`** (`python -m glacierfno.export_mlx`): a PyTorch-trained run's
+  weights for MLX, once per run. Refuses to write if one forward pass of the two differs by more
+  than 1e-5; writes `best_model.safetensors` (or `last_model.safetensors`) and a JSON file with
+  the source checkpoint's sha256, the parity and the versions.
+- **`glacierfno.model_builder_mlx`**: the MLX model builder, moved from `workflow_mlx/_model.py`
+  (which re-exports it), as `glacierfno.model_builder` is for PyTorch.
+
+### Fixed
+
+- **PyTorch inference in full fp32** (`glacierfno.eval.fp32_math`, in `FnoPredictor` and
+  `evaluate.py`): PyTorch enables TF32 for cuDNN convolutions by default, and on the GB10
+  (cuDNN 9.19, cu130) cuDNN then ran the FNO's channel MLPs and skip convolutions in TF32,
+  about 4e-4 rel. L2 in e from fp32 and up to 0.45 % in cells near the switching temperature
+  (the "batch size 1 moves single cells by up to 0.6 %" of the live-FNO notes). The GH200
+  (cu126) and the CPU were already fp32. Now every device agrees to below 1e-6; no speed cost.
+- **The MLX builder's tau/eta embedding scales** (`causal_fno4d_tau_eta`, `loglo_tau_eta`): it
+  left `eta_max` at the constructors' 4.0, so the embedding wrapped on glacier's |eta_s| <= 4.84
+  grid, unlike the PyTorch builder. Both now call `embedding_scales` (moved to the PyTorch-free
+  `glacierfno.embedding`; `glacierfno.model_builder` re-exports it): the recorded value, else the
+  eta grid's edge.
+
 ### Changed
 
+- **The training packages are an extra, `train`** (tensorly, tensorly-torch, opt-einsum,
+  scikit-image, matplotlib, psutil, wandb, ruamel-yaml, zencfg, configmypy): the base is what
+  inference needs, for GLACIER's Mac wheel. `tools/install/` installs `python[osdf,train]` (and
+  `mlx` on a Mac) and the image `train` too, so a training environment is unchanged; by hand,
+  `pip install -e "python[osdf,train]"`.
 - **Release image tags without `glacier-`:** the next release's images are `cu126-v0.5.0` and
   `cu130-v0.5.0` (the git tag stays `glacier-v0.5.0`; the image name already says glacier-ml-fno).
   The tags up to 0.4.0 (`cu126-glacier-v0.4.0`, ...) stay as they are.

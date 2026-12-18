@@ -22,13 +22,23 @@ and the physical reconstruction are those of :func:`glacierfno.eval.iter_inferen
 and batch size.  ``limit_speed`` and ``fill_vacuum`` are off unless asked for; what was
 applied is in :attr:`FnoPredictor.info`.
 
+Two backends (``backend=``): ``'torch'`` (the trained ``.pt`` weights, CUDA or the CPU) and
+``'mlx'`` (Apple silicon: the network in neuralop_mlx on Metal, the weights as
+``best_model.safetensors`` -- written next to the ``.pt`` by ``glacierfno-export-mlx`` or by
+workflow_mlx's training -- and no PyTorch import at all). ``'auto'`` (default) takes MLX on a
+Mac with mlx installed when no ``device`` is named, else PyTorch. The normalization and the
+physical reconstruction are numpy and shared, so the two agree to round-off (~4e-7 rel. L2 on
+MV_s2). PyTorch runs in full fp32 (:func:`glacierfno.eval.fp32_math`: no TF32), as MLX does.
+
 Only trajectory-trained models predict from the initial frame alone: a window- or
 pair-trained model is a one-step operator and needs a rollout.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -102,6 +112,71 @@ def checkpoint_path(model_dir, checkpoint='best', checkpoint_epoch=None) -> Path
     if not path.exists():
         raise FileNotFoundError(f"Checkpoint not found: {path}")
     return path
+
+
+# checkpoint_type -> the MLX weights (neuralop_mlx's parameter names, safetensors): what
+# glacierfno-export-mlx writes next to the .pt, and what workflow_mlx's training saves
+_MLX_WEIGHT_FILES = {'best': 'best_model.safetensors', 'last': 'last_model.safetensors'}
+
+BACKENDS = ('auto', 'torch', 'mlx')
+
+#: training settings the MLX FNO does not implement (a run with them predicts with PyTorch)
+MLX_UNSUPPORTED = ('domain_padding', 'output_gate')
+
+
+def mlx_available() -> bool:
+    """Whether ``mlx`` is installed (it imports only on Apple silicon)."""
+    return importlib.util.find_spec('mlx') is not None
+
+
+def resolve_backend(backend='auto', device=None) -> str:
+    """``'torch'`` or ``'mlx'`` for a ``backend`` of ``'auto'``, ``'torch'`` or ``'mlx'``.
+
+    ``'auto'``: a named ``device`` (``'cpu'``, ``'cuda:0'``, ``'mps'``) is a PyTorch device, so
+    PyTorch; without one, MLX on a Mac with mlx installed, else PyTorch."""
+    if backend in (None, 'auto'):
+        if device not in (None, ''):
+            return 'torch'
+        return 'mlx' if sys.platform == 'darwin' and mlx_available() else 'torch'
+    if backend not in ('torch', 'mlx'):
+        raise ValueError(f'backend must be one of {BACKENDS}, got {backend!r}')
+    return backend
+
+
+def mlx_weights_path(model_dir, checkpoint='best', checkpoint_epoch=None) -> Path:
+    """The MLX weights for ``checkpoint`` (``'best'``, ``'last'``, ``'checkpoint_N'``)."""
+    model_dir = Path(model_dir)
+    if checkpoint in _MLX_WEIGHT_FILES:
+        path = model_dir / _MLX_WEIGHT_FILES[checkpoint]
+    elif checkpoint == 'checkpoint_N':
+        if checkpoint_epoch is None:
+            raise ValueError("checkpoint 'checkpoint_N' needs checkpoint_epoch")
+        path = model_dir / f'checkpoint_{int(checkpoint_epoch)}' / 'best_model.safetensors'
+    else:
+        raise ValueError(f"checkpoint_type must be 'best', 'last', or 'checkpoint_N', "
+                         f"got: {checkpoint!r}")
+    if not path.exists():
+        run = model_dir.parent if model_dir.name == 'checkpoints' else model_dir
+        opt = '' if checkpoint == 'best' else f' --checkpoint {checkpoint}'
+        raise FileNotFoundError(
+            f'no MLX weights at {path}: convert the run once where PyTorch is installed '
+            f'(glacierfno-export-mlx {run}{opt}), fetch them with the run, or predict with '
+            f"backend='torch'")
+    return path
+
+
+class MlxDevice:
+    """:attr:`FnoPredictor.device` of the MLX backend. ``type`` is ``'mlx'``, so callers that
+    test ``device.type == 'cuda'`` (CUDA memory statistics) skip it."""
+    type = 'mlx'
+
+    def __init__(self, name='gpu'):
+        self.name = name
+
+    def __str__(self):
+        return f'mlx:{self.name}'
+
+    __repr__ = __str__
 
 
 def model_settings(train_cfg: dict) -> dict:
@@ -207,7 +282,10 @@ class FnoPredictor:
     model_dir  : path           the run's checkpoint directory.
     checkpoint : str            ``'best'`` (default), ``'last'`` or ``'checkpoint_N'``.
     checkpoint_epoch : int      for ``'checkpoint_N'``.
-    device     : str | None     default ``cuda:0`` when available, else the CPU.
+    device     : str | None     PyTorch: default ``cuda:0`` when available, else the CPU.
+                                MLX: ``None``/``'gpu'`` (Metal) or ``'cpu'``.
+    backend    : str            ``'auto'`` (default), ``'torch'`` or ``'mlx'``
+                                (:func:`resolve_backend`).
     n_tau      : int | None     frames of the evolution, initial frame included (the
                                 training's ``T``); default the config's ``ntau``, else
                                 given with each prediction (``predict_source`` takes the
@@ -219,14 +297,22 @@ class FnoPredictor:
     """
 
     def __init__(self, train_cfg, model_dir, *, checkpoint='best', checkpoint_epoch=None,
-                 device=None, n_tau=None, v_max=None, vacuum_e_min=None, log=None):
-        import torch
+                 device=None, backend='auto', n_tau=None, v_max=None, vacuum_e_min=None,
+                 log=None):
         self.train_cfg = dict(train_cfg)
         self.model_dir = Path(model_dir)
         self.checkpoint = checkpoint
         self.checkpoint_epoch = checkpoint_epoch
-        self.device = torch.device(device if device is not None else
-                                   ('cuda:0' if torch.cuda.is_available() else 'cpu'))
+        self.backend = resolve_backend(backend, device)
+        if self.backend == 'torch':
+            import torch
+            self.device = torch.device(device if device not in (None, '') else
+                                       ('cuda:0' if torch.cuda.is_available() else 'cpu'))
+        else:
+            if device not in (None, '', 'gpu', 'cpu', 'mlx'):
+                raise ValueError(f"the MLX backend runs on 'gpu' (Metal) or 'cpu', not "
+                                 f"{device!r}")
+            self.device = MlxDevice('cpu' if device == 'cpu' else 'gpu')
         self.settings = model_settings(self.train_cfg)
         if self.settings['windowing_mode'] != 'trajectory':
             raise ValueError(
@@ -237,12 +323,20 @@ class FnoPredictor:
         if self.train_cfg.get('downsample'):
             raise NotImplementedError('a run trained on downsampled data: give the '
                                       'predictor the coarsened grid (not implemented yet)')
+        if self.backend == 'mlx':
+            from .model_builder_mlx import MODEL_TYPES as MLX_MODEL_TYPES
+            bad = {k: self.settings[k] for k in MLX_UNSUPPORTED if self.settings[k]}
+            if self.settings['model_type'] not in MLX_MODEL_TYPES or bad:
+                raise NotImplementedError(
+                    f"the MLX backend has no {self.settings['model_type']!r} model with "
+                    f"{bad}: predict with backend='torch'")
         self.n_tau = n_tau if n_tau is not None else self.train_cfg.get('ntau')
         self.v_max = None if v_max is None else float(v_max)
         self.vacuum_e_min = None if vacuum_e_min is None else float(vacuum_e_min)
         self.log = log or (lambda *a, **k: None)
         self.normalizer = load_normalizer(self.model_dir)
-        self.ckpt_path = checkpoint_path(self.model_dir, checkpoint, checkpoint_epoch)
+        self.ckpt_path = (checkpoint_path if self.backend == 'torch' else mlx_weights_path)(
+            self.model_dir, checkpoint, checkpoint_epoch)
         self.model = None
         self._built_for = None
 
@@ -304,11 +398,38 @@ class FnoPredictor:
         if grid:
             grid_params.update({k: float(v) for k, v in grid.items() if k in GRID_KEYS})
         sample_x_shape = (1,) + tuple(ic_shape[-4:]) + (int(n_tau) - 1,)
-        self.model, _ = load_run_model(
-            self.train_cfg, self.model_dir, sample_x_shape=sample_x_shape,
-            grid_params=grid_params, device=self.device, checkpoint=self.checkpoint,
-            checkpoint_epoch=self.checkpoint_epoch, log=self.log)
+        if self.backend == 'mlx':
+            self.model = self._build_mlx(sample_x_shape, grid_params)
+        else:
+            self.model, _ = load_run_model(
+                self.train_cfg, self.model_dir, sample_x_shape=sample_x_shape,
+                grid_params=grid_params, device=self.device, checkpoint=self.checkpoint,
+                checkpoint_epoch=self.checkpoint_epoch, log=self.log)
         self._built_for = key
+
+    def _build_mlx(self, sample_x_shape, grid_params):
+        """The run's model in neuralop_mlx, as workflow_mlx builds it, with its MLX weights."""
+        import mlx.core as mx
+        from .model_builder_mlx import build_model as build_mlx_model, tau_grid_origin
+        from .training_utils import load_embedding_grid
+        s = self.settings
+        if s['model_type'] in ('causal_fno4d_tau_eta', 'loglo_tau_eta'):
+            from .training_utils import verify_embedding_grid
+            verify_embedding_grid(
+                self.model_dir, windowing_mode=s['windowing_mode'],
+                tau_origin=tau_grid_origin(grid_params['tau_min'], grid_params['dtau'],
+                                           s['windowing_mode']),
+                dtau=grid_params['dtau'], eta_min=grid_params['eta_min'],
+                deta=grid_params['deta'])
+        model = build_mlx_model(
+            s['model_type'], n_modes=s['n_modes'], hidden_channels=s['hidden_channels'],
+            sample_x_shape=sample_x_shape, grid_params=grid_params,
+            causal_cfg=s['causal_cfg'], loglo_cfg=s['loglo_cfg'], log=self.log,
+            windowing_mode=s['windowing_mode'], recorded_grid=load_embedding_grid(self.model_dir))
+        model.load_weights(str(self.ckpt_path))
+        model.eval()
+        mx.eval(model.parameters())
+        return model
 
     # -- prediction --------------------------------------------------------------
     def predict(self, ic, *, grid=None, n_tau=None, batch_size=8):
@@ -336,7 +457,6 @@ class FnoPredictor:
         return out
 
     def _predict_batch(self, ic_b, n_tau, grid):
-        import torch
         # Normalise as the training collate does: the stacked events (here frame 0, the
         # rest zero: the normalizers act per tau frame), then frame 0 repeated along tau.
         full = np.zeros(ic_b.shape + (n_tau,), dtype=np.float32)
@@ -344,9 +464,19 @@ class FnoPredictor:
         full = self.normalizer.transform(full, inplace=True)
         x0 = np.ascontiguousarray(full[..., :1])
         del full
-        x = torch.from_numpy(x0).expand(*x0.shape[:-1], n_tau - 1)
-        with torch.no_grad():
-            out = self.model(x.to(self.device)).cpu().numpy()
+        if self.backend == 'mlx':
+            import mlx.core as mx
+            with mx.stream(mx.cpu if self.device.name == 'cpu' else mx.gpu):
+                x = mx.broadcast_to(mx.array(x0), x0.shape[:-1] + (n_tau - 1,))
+                o = self.model(x)
+                mx.eval(o)
+            out = np.array(o)
+        else:
+            import torch
+            from .eval import fp32_math
+            x = torch.from_numpy(x0).expand(*x0.shape[:-1], n_tau - 1)
+            with torch.no_grad(), fp32_math():
+                out = self.model(x.to(self.device)).cpu().numpy()
         pred = physical_prediction(self.normalizer, x0, out)
         self._postprocess(pred, grid)
         return np.concatenate([ic_b[..., None], pred], axis=-1)
@@ -400,8 +530,14 @@ class FnoPredictor:
     @property
     def info(self) -> dict:
         """Where the prediction comes from and what was done to it."""
-        import torch
         from . import __version__
+        torch_version = mlx_version = None
+        if self.backend == 'torch':
+            import torch
+            torch_version = torch.__version__
+        else:
+            import mlx.core as mx
+            mlx_version = mx.__version__
         nz = self.normalizer
         return {
             'model_dir': str(self.model_dir),
@@ -416,7 +552,9 @@ class FnoPredictor:
             'vacuum_fill': self.vacuum_e_min,
             'glacierfno_version': _version_or_pyproject(__version__),
             'glacierfno_git': _git_commit(),
-            'torch_version': torch.__version__,
+            'backend': self.backend,
+            'torch_version': torch_version,
+            'mlx_version': mlx_version,
             'device': str(self.device),
         }
 

@@ -91,7 +91,7 @@ otherwise the script installs glacier's `python/` at the commit it pins.
 - `tools/install/install_full.sh`: a fully isolated venv or conda env (`--torch VERSION` pins torch).
 - `tools/install/check_install.sh`, `check_install_full.sh`: dry runs of the two, nothing installed.
 - `tools/install_kernel.sh` (a Jupyter kernel), `tools/install_marimo.sh`, `tools/setup_nbstripout.sh`.
-- By hand: `pip install -e "python[osdf]"` after torch, and `pip install -e external/neuraloperator-4d-2.0.0`.
+- By hand: `pip install -e "python[osdf,train]"` after torch, and `pip install -e external/neuraloperator-4d-2.0.0`.
 
 Check: `python -c "import glacierfno.data, glacierfno.remote, neuralop, torch; print(torch.cuda.is_available())"`.
 

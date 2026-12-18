@@ -22,6 +22,7 @@ this module only covers the data → pred/true → coordinates path that feeds i
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import Optional
 
 import numpy as np
@@ -80,7 +81,7 @@ def iter_inference(model, backend: str, device, data, normalizer, batch_size: in
         for b in loader:
             x, y = b['x'], b['y']                      # normalised: x=IC-repeat, y=truth
             if backend == 'torch':
-                with torch.no_grad():
+                with torch.no_grad(), fp32_math():
                     out = model(x.to(device)).cpu().numpy()
                 x = x.numpy(); y = y.numpy()
             else:
@@ -234,6 +235,26 @@ def load_torch_state_dict(raw):
         (k[7:] if k.startswith('module.') else k): v
         for k, v in raw.items() if isinstance(v, torch.Tensor)
     }
+
+
+@contextmanager
+def fp32_math():
+    """PyTorch's convolutions and matrix products in full fp32 inside the block, whatever the
+    process defaults; the previous settings come back after it.
+
+    PyTorch enables TF32 for cuDNN convolutions by default (``torch.backends.cudnn.allow_tf32``).
+    On the GB10 (cuDNN 9.19, cu130) cuDNN then runs the FNO's channel MLPs and skip convolutions
+    in TF32: the prediction moves by about 4e-4 in e (rel. L2) and by up to 0.45 % in cells near
+    the switching temperature, at any batch size, while the GH200 (cu126) and the CPU stay fp32.
+    Off, every device agrees to below 1e-6 (MLX on a Mac too), at no measurable speed cost."""
+    import torch
+    cudnn, matmul = torch.backends.cudnn, torch.backends.cuda.matmul
+    old = (cudnn.allow_tf32, matmul.allow_tf32)
+    cudnn.allow_tf32 = matmul.allow_tf32 = False
+    try:
+        yield
+    finally:
+        cudnn.allow_tf32, matmul.allow_tf32 = old
 
 
 def load_torch_model(model, ckpt_path, device, *, eval_mode: bool = True):

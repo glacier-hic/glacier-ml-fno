@@ -112,7 +112,7 @@ The extras of `python/pyproject.toml`:
 By hand, in an environment that already has torch and a pyglacier with `evolution_layout`:
 
 ```bash
-pip install -e "python[osdf]"                      # glacierfno + neuralop_mlx
+pip install -e "python[osdf,train]"                # glacierfno + neuralop_mlx
 pip install -e external/neuraloperator-4d-2.0.0    # the PyTorch FNO fork
 ```
 

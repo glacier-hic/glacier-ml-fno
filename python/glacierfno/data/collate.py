@@ -58,7 +58,11 @@ correlation hazard of §5a/§5b.  It is a no-op at the ``autoregressive`` end, w
 """
 
 import numpy as np
-import torch
+
+try:                       # training only: the inference path (FnoPredictor's MLX backend)
+    import torch           # imports glacierfno.data without PyTorch
+except ImportError:
+    torch = None
 
 from ..norm_utils import normalizer_is_active
 
@@ -328,7 +332,7 @@ class _Collate:
     @property
     def rng(self):
         if self._rng is None:
-            info = torch.utils.data.get_worker_info()
+            info = None if torch is None else torch.utils.data.get_worker_info()
             wid = 0 if info is None else info.id
             self._rng = np.random.default_rng(self.seed + 7919 * wid)
         return self._rng
@@ -361,7 +365,7 @@ class _Collate:
         # Tier 2 hands over (event, start) tuples; Tier 1 hands over bare events.
         shared = None
         whole = getattr(items, 'whole', None)                  # FluidDataset.__getitems__:
-        if isinstance(whole, torch.Tensor):                    # one batch array already;
+        if torch is not None and isinstance(whole, torch.Tensor):  # one batch array already;
             shared, batch, starts = whole, whole.numpy(), None # in a worker, shared memory
         elif isinstance(whole, np.ndarray):
             batch, starts = whole, None
