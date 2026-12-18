@@ -10,12 +10,10 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
 
 ## Unreleased
 
-## 0.5.1 (2026-12-18), tag `glacier-v0.5.1`
+Released with the next change that affects the physics, together with its images. None of the
+fixes below changes a result.
 
-**Fixes from the GB10's check of the 0.5.0 image.** Nothing changes on a Mac: GLACIER 1.3.0's
-Mac wheel keeps glacierfno 0.5.0.
-
-### Fixed
+### Fixed (from the GB10's check of the 0.5.0 image)
 
 - **`glacierfno-selftest` failed in the Linux image** ("mlx does not import"): it checked MLX
   only. It now checks every backend the environment has: MLX on Metal and the CPU (required on
@@ -27,7 +25,7 @@ Mac wheel keeps glacierfno 0.5.0.
   glacier-contrib line.
 - **"glacierfno: 0.5.0 (None)"** in a live job's log in the image: without a `.git`,
   `FnoPredictor.info['glacierfno_git']` now comes from the image's `BUILD_INFO.txt`
-  (`glacier-v0.5.1`); still None in an installed wheel.
+  (its release tag); still None in an installed wheel.
 
 ## 0.5.0 (2026-12-18), tag `glacier-v0.5.0`
 
