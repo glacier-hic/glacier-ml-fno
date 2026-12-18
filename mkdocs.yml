@@ -205,6 +205,7 @@ plugins:
           - data/tools.md: downsampling, repadding and rechunking files, on disk or on the fly
         MLX and C++:
           - mlx/index.md: the MLX port and the C++ library for Apple Silicon, what they cover
+          - mlx/inference.md: FnoPredictor on MLX without PyTorch (backend), glacierfno-export-mlx, glacierfno-fetch, glacierfno-selftest, fp32 PyTorch inference
           - mlx/training.md: workflow_mlx, the MLX training test, its per-epoch learning rate and shared-memory batches
           - mlx/cpp.md: the C++/Metal inference library, export_weights.py, fno_infer
           - mlx/porting.md: the PyTorch to MLX porting status, the known gaps, weight transfer
@@ -269,6 +270,7 @@ nav:
       - Downsampling, repadding, rechunking: data/tools.md
   - MLX and C++:
       - mlx/index.md
+      - Inference on Apple silicon: mlx/inference.md
       - "MLX training (test)": mlx/training.md
       - C++ inference: mlx/cpp.md
       - Porting status: mlx/porting.md
