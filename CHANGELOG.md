@@ -56,6 +56,26 @@ before 0.4.0. Running a model in GLACIER needs glacier-contrib with PyFnoHydro3d
 
 ### New
 
+- **The four-velocity target** (`normalization.vz_target: four_velocity`): the three velocity
+  channels become (u<sup>x</sup>, u<sup>y</sup>, τu<sup>η</sup>) = γ (v<sub>x</sub>,
+  v<sub>y</sub>, v<sub>z</sub> cosh η<sub>s</sub> − sinh η<sub>s</sub>).
+  - Bjorken flow is 0, and the inverse gives |v| < 1 for any network output.
+  - Vacuum cells (e = 0, which the files store at rest) get Bjorken flow; |u| is clipped at 10.
+- **The output gate** (`output_gate: all | velocity`, `model_type: fno`,
+  `glacierfno.gated_fno.GatedFNO`).
+  - One more output channel, through a sigmoid, multiplies the fields, so the network can switch
+    the vacuum off, against the Fourier modes' ringing at the fireball's edge.
+  - After TC-QGP's gated mask (S. Lee et al., AI4Physics workshop at ICML 2026).
+- **Factorized spectral weights** (`factorization: tucker | cp | tt`, `rank`, `model_type: fno`).
+  - Rank 0.15 gives 51 M parameters instead of 151 M and a 1.2 GB checkpoint instead of 6.8 GB,
+    but the same GPU peak (31.2 GB on the GB10), because the activations dominate.
+  - Trains in PyTorch only. MLX runs such a model (densified on loading) and refuses to train
+    it, as it refuses `output_gate`.
+
+  A one-epoch smoke test with all three, the vacuum mask and one-sided H1: 37.8 s on the GB10
+  (36.4 s plain). The model loads through `FnoPredictor`, and its predictions have no speed at
+  or past c.
+
 - **The site on the Au+Au larger check and GLACIER's 3+1D FNO hydro.**
   - *Choosing a model* recommends `fno` with the vz − tanh η target, one-sided H1 and the vacuum
     velocity mask (arm MV), with the larger check's results.

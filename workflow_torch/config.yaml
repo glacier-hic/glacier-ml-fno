@@ -74,6 +74,12 @@ normalization:
                           #   the eta grid, a jump of 2 at the periodic eta wrap of the
                           #   spectral layers; the difference has none. Inverted (and |vz|
                           #   clipped to 1) wherever the normalizer is undone.
+                          # | four_velocity: train on (u^x, u^y, tau u^eta), the
+                          #   four-velocity in Milne coordinates; Bjorken flow is 0, and
+                          #   the inverse gives |v| < 1 for any output. Vacuum cells (e = 0,
+                          #   stored at rest) get Bjorken flow; |u| clipped to 10. The dilute
+                          #   edge has large u (to ~15 below e = 1e-3): use it with
+                          #   vacuum_velocity_mask.
 norm_chunk_size: 64       # [data-driven] events per chunk when fitting the ref
 
 # --- downsampling (optional) -----------------------------------------------
@@ -171,6 +177,21 @@ n_modes: [32, 32, 16, 16] # [x, y, eta, tau] -- ONE key shared by every model_ty
 # and the network learns its own continuation there.  A number, a list of 4, or
 # {eta: 0.125, tau: 0.0625}.  Costs memory and time in proportion to the padded grid.
 #domain_padding: {eta: 0.125, tau: 0.0625}
+# output_gate (model_type fno only): a learned gate on the fireball's support.  The FNO
+# predicts one channel more, which through a sigmoid multiplies the fields cell by cell, so
+# the network can switch a cell off: the vacuum (0 in normalised space: e = 0, and Bjorken
+# flow for the velocity targets minus_tanh_eta and four_velocity).  Against the ringing of
+# the Fourier modes at the steep edge, which spills into the vacuum.  all | velocity
+# (the velocity channels only) | null (off, the plain FNO).  After TC-QGP's gated mask
+# (S. Lee et al., AI4Physics workshop, ICML 2026).
+#output_gate: all
+# factorization (model_type fno only): factorized spectral weights (tltorch) instead of
+# dense ones: tucker | cp | tt | null (dense).  rank: the fraction of the dense size kept.
+# Fewer weights and optimizer state (about 4-5 GB of the ~31 GB training peak at the
+# default modes are weights; the rest are activations, which this does not change).
+# Trains in PyTorch only: MLX runs such a model (densified on loading) but cannot train it.
+#factorization: tucker
+#rank: 0.15
 #causal_fno4d:            # extra kwargs for the causal variants
 #  n_layers: 7
 #  tau_max: 12.4          # causal_fno4d_tau_eta only; 2*tau_max must exceed the tau span

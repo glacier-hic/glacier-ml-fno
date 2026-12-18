@@ -334,6 +334,8 @@ model = build_model(
     sample_x_shape=_sample_x_shape, grid_params=grid_params_eff,
     causal_cfg=causal_cfg, loglo_cfg=loglo_cfg,
     domain_padding=cfg.get('domain_padding'),
+    output_gate=cfg.get('output_gate'), factorization=cfg.get('factorization'),
+    rank=float(cfg.get('rank', 1.0) or 1.0),
     model_dir=model_dir, save_embedding=True, log=log,
     windowing_mode=win['mode'])
 

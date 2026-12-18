@@ -212,6 +212,11 @@ scheduler = make_lr_fn(lr_spec, lr)
 h1_periodic = parse_h1_periodic(cfg.get('h1_periodic'))     # as in workflow_torch
 if cfg.get('vacuum_velocity_mask'):
     raise NotImplementedError('vacuum_velocity_mask is implemented in workflow_torch only')
+if cfg.get('output_gate') not in (None, False, 'none'):
+    raise NotImplementedError('output_gate (GatedFNO) is implemented in workflow_torch only')
+if cfg.get('factorization') not in (None, False, 'none', 'dense'):
+    raise NotImplementedError('factorization: MLX trains dense spectral weights only (a '
+                              'factorized torch checkpoint still loads for inference, densified)')
 # the validation loss that picks best_model_state_dict.pt: l2 (default) or h1
 best_metric = str(cfg.get('best_metric', 'l2')).lower()
 if best_metric not in ('l2', 'h1'):

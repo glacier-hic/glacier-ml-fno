@@ -58,7 +58,7 @@ Read by `train.py`. `resume.py` reads the same keys ([below](#workflow_torchconf
 |---|---|---|---|
 | `normalization.name` | `none` | `none` | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](../norm/index.md)) |
 | `normalization.alpha` |  | `1.0` | exponent of cosh(η), read by `cosh_etau75_3d` only |
-| `normalization.vz_target` | *commented* (`raw`) | `raw` | `raw`, or `minus_tanh_eta`: train on vz − tanh(η<sub>s</sub>); undone, with \|vz\| capped at 1, wherever the normalizer is inverted |
+| `normalization.vz_target` | *commented* (`raw`) | `raw` | `raw`; `minus_tanh_eta`: train on vz − tanh(η<sub>s</sub>), undone with \|vz\| capped at 1; or `four_velocity`: train on (u<sup>x</sup>, u<sup>y</sup>, τu<sup>η</sup>), undone with \|v\| < 1 for any output ([The four-velocity target](../norm/index.md#the-four-velocity-target)) |
 | `norm_chunk_size` | `64` | `64` | events per chunk when the data-driven reference is fitted |
 
 ### Downsampling
@@ -113,6 +113,8 @@ the target from its input. A causal model at a window of 1 (`pair`) is refused t
 | `model_type` | `fno` | `fno` | `fno`, `causal_fno4d`, `causal_fno4d_tau_eta`, `loglo_tau_eta` ([Models](../models/index.md)) |
 | `hidden_channels` | `16` | *required* | width of the FNO layers |
 | `n_modes` | `[32, 32, 16, 16]` | *required* | Fourier modes `[x, y, eta, tau]`, one key for every model type; `fno` uses all four, the causal and LOGLO models the first three |
+| `output_gate` | *commented* | none | `fno` only: `all` or `velocity`. A learned gate on the fireball's support: one more output channel, through a sigmoid, multiplies the fields ([The output gate](../models/fno4d.md#the-output-gate)) |
+| `factorization`, `rank` | *commented* | dense | `fno` only: `tucker`, `cp` or `tt` spectral weights of relative `rank` (e.g. 0.15) instead of dense ones; trains in PyTorch only |
 | `domain_padding` | *commented* | none | `fno` only: fraction of each axis `[x, y, eta, tau]` zero-padded on both sides inside the network (after lifting, cropped before projection), so the periodic wrap lands in unscored cells; a number, a list or `{eta: 0.125, tau: 0.0625}` ([Domain padding](../models/fno4d.md#domain-padding-against-the-periodic-wrap)) |
 | `causal_fno4d` | *commented* | `{}` | keyword arguments of `CausalFNO4D` / `CausalFNO4DTauEta`, below |
 | `loglo_tau_eta` | *commented* | `{}` | keyword arguments of `LogLoTauEta`, below |
