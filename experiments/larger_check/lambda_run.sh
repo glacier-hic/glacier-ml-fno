@@ -3,7 +3,7 @@
 # Run on the instance, from a directory with space for the data (30 GB) and the runs
 # (~15 GB each):
 #
-#   git clone -b larger-check https://github.com/glacier-hic/glacier-ml-fno.git
+#   git clone https://github.com/glacier-hic/glacier-ml-fno.git   # main: the arms U, UG, UGT, UGN; code as glacier-v0.4.0
 #   bash glacier-ml-fno/experiments/larger_check/lambda_run.sh "M_s1 M_s2" "MP_s1 MP_s2"
 #
 # One argument per group: the runs in a group go one after another; the groups run in
@@ -15,7 +15,7 @@
 #   0. installs Lambda's guest agent (system metrics such as GPU and VRAM use, in the Lambda
 #      console; https://docs.lambda.com/public-cloud/guest-agent/) unless GUEST_AGENT=0;
 #      a failed install is reported and does not stop the script;
-#   1. pulls IMAGE (default ghcr.io/glacier-hic/glacier-ml-fno:cu130-glacier-v0.2.0);
+#   1. pulls IMAGE (default ghcr.io/glacier-hic/glacier-ml-fno:cu130-glacier-v0.4.0);
 #   2. glacier-fno-check;
 #   3. with UPLOAD (default osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check;
 #      UPLOAD= turns it off): the OSDF login.  Without a usable one, glacier-osdf login
@@ -41,7 +41,7 @@
 set -euo pipefail
 [ $# -ge 1 ] || { sed -n 2,44p "$0"; exit 1; }
 clone=$(cd "$(dirname "$0")/../.." && pwd)
-IMG=${IMAGE:-ghcr.io/glacier-hic/glacier-ml-fno:cu130-glacier-v0.2.0}
+IMG=${IMAGE:-ghcr.io/glacier-hic/glacier-ml-fno:cu130-glacier-v0.4.0}
 work=$(pwd)/work
 mkdir -p "$work/data" "$work/runs"
 if [ -n "${LOCAL_DATA:-}" ]; then
