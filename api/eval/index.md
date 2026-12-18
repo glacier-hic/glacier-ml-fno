@@ -105,9 +105,11 @@ The input is the initial frame alone (no truth): energy density in GeV/fm^3 and 
 
 The run is loaded as `workflow_torch/evaluate.py` loads it (`load_normalizer`, `load_run_model`, `glacierfno.model_builder.build_model`), and the forward pass and the physical reconstruction are those of `glacierfno.eval.iter_inference` (`physical_prediction`), so a prediction equals the evaluation's for the same events and batch size. `limit_speed` and `fill_vacuum` are off unless asked for; what was applied is in `FnoPredictor.info`.
 
+Two backends (`backend=`): `'torch'` (the trained `.pt` weights, CUDA or the CPU) and `'mlx'` (Apple silicon: the network in neuralop_mlx on Metal, the weights as `best_model.safetensors` -- written next to the `.pt` by `glacierfno-export-mlx` or by workflow_mlx's training -- and no PyTorch import at all). `'auto'` (default) takes MLX on a Mac with mlx installed when no `device` is named, else PyTorch. The normalization and the physical reconstruction are numpy and shared, so the two agree to round-off (~4e-7 rel. L2 on MV_s2). PyTorch runs in full fp32 (`glacierfno.eval.fp32_math`: no TF32), as MLX does.
+
 Only trajectory-trained models predict from the initial frame alone: a window- or pair-trained model is a one-step operator and needs a rollout.
 
-#### `FnoPredictor(train_cfg, model_dir, *, checkpoint='best', checkpoint_epoch=None, device=None, n_tau=None, v_max=None, vacuum_e_min=None, log=None)`
+#### `FnoPredictor(train_cfg, model_dir, *, checkpoint='best', checkpoint_epoch=None, device=None, backend='auto', n_tau=None, v_max=None, vacuum_e_min=None, log=None)`
 
 A trained run: the physical initial frame in, the physical evolution out.
 
@@ -119,7 +121,8 @@ Parameters:
 - **`model_dir`** –
 - **`checkpoint`** (``` str ``'best'`` (default), ``'last'`` or ``'checkpoint_N'``. ```, default: `'best'` ) –
 - **`checkpoint_epoch`** (``` int for ``'checkpoint_N'``. ```, default: `None` ) –
-- **`device`** –
+- **`device`** – MLX: `None`/`'gpu'` (Metal) or `'cpu'`.
+- **`backend`** – (`resolve_backend`).
 - **`n_tau`** – training's `T`); default the config's `ntau`, else given with each prediction (`predict_source` takes the source's).
 - **`v_max`** –
 - **`vacuum_e_min`** (`float | None where the predicted e < e_min: vx = vy = 0, vz = tanh(eta_s)`, default: `None` ) – (`fill_vacuum`).

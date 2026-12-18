@@ -22,7 +22,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
     
     
       
@@ -30,10 +30,10 @@
       
     
     
-      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
       
         
-        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
       
       
 
@@ -1734,6 +1734,8 @@
       
         
       
+        
+      
     
     
     
@@ -1786,6 +1788,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix="">
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mlx/inference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Inference on Apple silicon
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -5419,6 +5449,13 @@ and the physical reconstruction are those of <code>glacierfno.eval.iter_inferenc
 (<code>physical_prediction</code>), so a prediction equals the evaluation's for the same events
 and batch size.  <code>limit_speed</code> and <code>fill_vacuum</code> are off unless asked for; what was
 applied is in <code>FnoPredictor.info</code>.</p>
+<p>Two backends (<code>backend=</code>): <code>'torch'</code> (the trained <code>.pt</code> weights, CUDA or the CPU) and
+<code>'mlx'</code> (Apple silicon: the network in neuralop_mlx on Metal, the weights as
+<code>best_model.safetensors</code> -- written next to the <code>.pt</code> by <code>glacierfno-export-mlx</code> or by
+workflow_mlx's training -- and no PyTorch import at all). <code>'auto'</code> (default) takes MLX on a
+Mac with mlx installed when no <code>device</code> is named, else PyTorch. The normalization and the
+physical reconstruction are numpy and shared, so the two agree to round-off (~4e-7 rel. L2 on
+MV_s2). PyTorch runs in full fp32 (<code>glacierfno.eval.fp32_math</code>: no TF32), as MLX does.</p>
 <p>Only trajectory-trained models predict from the initial frame alone: a window- or
 pair-trained model is a one-step operator and needs a rollout.</p>
 
@@ -5446,7 +5483,7 @@ pair-trained model is a one-step operator and needs a rollout.</p>
 
 
 <h4 id="glacierfno.inference.FnoPredictor" class="doc doc-heading">
-<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>              <code class="highlight language-python"><span class="n">FnoPredictor</span><span class="p">(</span><span class="n">train_cfg</span><span class="p">,</span> <span class="n">model_dir</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">checkpoint</span><span class="o">=</span><span class="s1">'best'</span><span class="p">,</span> <span class="n">checkpoint_epoch</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">n_tau</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">v_max</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">vacuum_e_min</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">log</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>              <code class="highlight language-python"><span class="n">FnoPredictor</span><span class="p">(</span><span class="n">train_cfg</span><span class="p">,</span> <span class="n">model_dir</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">checkpoint</span><span class="o">=</span><span class="s1">'best'</span><span class="p">,</span> <span class="n">checkpoint_epoch</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="s1">'auto'</span><span class="p">,</span> <span class="n">n_tau</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">v_max</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">vacuum_e_min</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">log</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 <a href="#glacierfno.inference.FnoPredictor" class="headerlink" title="Permanent link">¶</a></h4>
 
@@ -5501,7 +5538,16 @@ them), exactly as <code>evaluate.py</code> builds it.</p>
             <b><code>device</code></b>
           –
           <div class="doc-md-description">
-            
+            <div class="language-text highlight"><pre><span></span><code>                    MLX: ``None``/``'gpu'`` (Metal) or ``'cpu'``.
+</code></pre></div>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>backend</code></b>
+          –
+          <div class="doc-md-description">
+            <div class="language-text highlight"><pre><span></span><code>                    (`resolve_backend`).
+</code></pre></div>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -9128,10 +9174,10 @@ file (warned, not fatal — old checkpoints are all <code>trajectory</code>).</p
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
       
         <script src="../../assets/mathjax.js"></script>
       

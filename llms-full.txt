@@ -277,7 +277,7 @@ The extras of `python/pyproject.toml`:
 By hand, in an environment that already has torch and a pyglacier with `evolution_layout`:
 
 ```bash
-pip install -e "python[osdf]"                      # glacierfno + neuralop_mlx
+pip install -e "python[osdf,train]"                # glacierfno + neuralop_mlx
 pip install -e external/neuraloperator-4d-2.0.0    # the PyTorch FNO fork
 ```
 
@@ -395,7 +395,7 @@ Before the images are published, or to test a branch, build one instead (about 1
 
 ```bash
 docker build -t glacier-ml-fno:cu130-local -f Dockerfile.train \
-    --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-20261217-dd5887c \
+    --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-v1.3.0 \
     --build-arg TORCH_CUDA=cu130 --build-arg FNO_REF=main .
 IMAGE=glacier-ml-fno:cu130-local
 ```
@@ -630,13 +630,13 @@ Locally, from this folder (the code is cloned at `FNO_REF`):
 ```bash
 docker build -t glacier-ml-fno:cu126 -f Dockerfile.train .
 docker build -t glacier-ml-fno:cu130 -f Dockerfile.train \
-    --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-20261217-dd5887c \
+    --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-v1.3.0 \
     --build-arg TORCH_CUDA=cu130 --build-arg FNO_REF=my-branch .
 ```
 
 Build arguments:
 
-- `GLACIER_IMAGE`: the `glacier-prod` base, a fixed tag of the same CUDA variant; default `cu126-20261217-dd5887c`, GLACIER `main` with glacier-contrib's PyFnoHydro3d;
+- `GLACIER_IMAGE`: the `glacier-prod` base, a fixed tag of the same CUDA variant; default `cu126-v1.3.0`, GLACIER 1.3.0 (glacier-contrib with PyFnoHydro3d pip-installed);
 - `TORCH_VERSION` (2.11.0) and `TORCH_CUDA` (cu126);
 - `FNO_REPO` and `FNO_REF` (main).
 
@@ -3794,30 +3794,31 @@ It builds the source and the loaders as `train.py` does, iterates a few training
 
 # MLX and C++
 
-glacier-ml-fno has a second stack for Apple silicon: `neuralop_mlx`, a port of the FNO models to [Apple MLX](https://github.com/ml-explore/mlx), and `neuralop_mlx_cpp`, a C++ library that runs a trained FNO on Metal without Python. Both are **experimental**. Use them to develop on a Mac; train production models and do physics with the PyTorch stack ([Training: workflow_torch](https://glacier-hic.github.io/glacier-ml-fno/train/training/index.md)).
+glacier-ml-fno has a second stack for Apple silicon: `neuralop_mlx`, a port of the FNO models to [Apple MLX](https://github.com/ml-explore/mlx), and `neuralop_mlx_cpp`, a C++ library that runs a trained FNO on Metal without Python. **Inference on MLX is checked against CUDA** and used by GLACIER's Mac wheel (1.3.0 on): `FnoPredictor` with `backend='mlx'` ([Inference on Apple silicon](https://glacier-hic.github.io/glacier-ml-fno/mlx/inference/index.md)). Training on MLX and the C++ library are **experimental**: train production models with the PyTorch stack ([Training: workflow_torch](https://glacier-hic.github.io/glacier-ml-fno/train/training/index.md)).
 
-| stack       | package                                                      | back end              | status                                                                    |
-| ----------- | ------------------------------------------------------------ | --------------------- | ------------------------------------------------------------------------- |
-| PyTorch     | `neuralop` (the fork in `external/neuraloperator-4d-2.0.0/`) | CUDA, CPU             | production                                                                |
-| MLX         | `neuralop_mlx` (`python/neuralop_mlx/`)                      | Metal (Apple silicon) | experimental: inference checked against PyTorch, training to be validated |
-| C++ / Metal | `neuralop_mlx_cpp` (`cpp/neuralop_mlx_cpp/`)                 | Metal (CPU on Linux)  | experimental: matches PyTorch to 1e-7, no physics tests yet               |
+| stack       | package                                                      | back end              | status                                                                                                                           |
+| ----------- | ------------------------------------------------------------ | --------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| PyTorch     | `neuralop` (the fork in `external/neuraloperator-4d-2.0.0/`) | CUDA, CPU             | production                                                                                                                       |
+| MLX         | `neuralop_mlx` (`python/neuralop_mlx/`)                      | Metal (Apple silicon) | inference: `FnoPredictor`'s MLX backend, against CUDA fp32 to 3–4e-7, no PyTorch needed; training: experimental, to be validated |
+| C++ / Metal | `neuralop_mlx_cpp` (`cpp/neuralop_mlx_cpp/`)                 | Metal (CPU on Linux)  | experimental: matches PyTorch to 1e-7, no physics tests yet                                                                      |
 
 ## Why a port
 
-PyTorch's MPS back end on a Mac does not support the complex FFTs an FNO needs (`rfftn`, `irfftn`, `fftshift`/`ifftshift`), and complex `torch.einsum` fails there, so Tucker-factorized weights do not work either. MLX has these FFTs on Metal. The port stores each complex weight as two float32 arrays, which also keeps MLX's AdamW away from complex gradients ([Porting status](https://glacier-hic.github.io/glacier-ml-fno/mlx/porting/#traps-found-during-the-port)).
+When the port started, PyTorch's MPS back end on a Mac did not support the complex FFTs an FNO needs (`rfftn`, `irfftn`, `fftshift`/`ifftshift`), and complex `torch.einsum` failed there, so Tucker-factorized weights did not work either. MLX has these FFTs on Metal. (With PyTorch 2.11, MPS runs the dense FNO's forward pass, to 5e-7 of CUDA, checked 2026-12-18; MLX is faster and needs no PyTorch.) The port stores each complex weight as two float32 arrays, which also keeps MLX's AdamW away from complex gradients ([Porting status](https://glacier-hic.github.io/glacier-ml-fno/mlx/porting/#traps-found-during-the-port)).
 
 The port is an independent reimplementation that follows the PyTorch code as closely as possible, not a mechanical translation of upstream neuraloperator.
 
 ## What exists
 
-| part                     | what it does                                                                                                                                  | status                                                                                    |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `neuralop_mlx` models    | `FNO`, `FNOTauEta`, `CausalFNO4D`, `CausalFNO4DTauEta`, `LogLoTauEta`                                                                         | forward checked against PyTorch: ~5e-7 relative for the three 4D models                   |
-| `neuralop_mlx` training  | `Trainer`, `AdamW`, `LpLoss`, `H1Loss`, `CombinedTemporalLoss`                                                                                | a training step updates every parameter; loss decreases; physics not validated            |
-| weight transfer          | `load_from_torch`, `load_causal_fno4d_from_torch`, `load_loglo_from_torch`: a PyTorch checkpoint, Tucker factors densified, into an MLX model | exact                                                                                     |
-| `workflow_mlx/train.py`  | a plain MLX training test: the plain FNO, trajectory windowing, on the same data path as `workflow_torch`                                     | [MLX training (test)](https://glacier-hic.github.io/glacier-ml-fno/mlx/training/index.md) |
-| `workflow_mlx/_model.py` | builds all five model types for the MLX workflow to come                                                                                      | tested against the torch factory                                                          |
-| `cpp/neuralop_mlx_cpp`   | C++ inference of a trained FNO on Metal                                                                                                       | [C++ inference](https://glacier-hic.github.io/glacier-ml-fno/mlx/cpp/index.md)            |
+| part                                                                                              | what it does                                                                                                                                      | status                                                                                            |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `neuralop_mlx` models                                                                             | `FNO`, `FNOTauEta`, `CausalFNO4D`, `CausalFNO4DTauEta`, `LogLoTauEta`                                                                             | forward checked against PyTorch: ~5e-7 relative for the three 4D models                           |
+| `neuralop_mlx` training                                                                           | `Trainer`, `AdamW`, `LpLoss`, `H1Loss`, `CombinedTemporalLoss`                                                                                    | a training step updates every parameter; loss decreases; physics not validated                    |
+| weight transfer                                                                                   | `load_from_torch`, `load_causal_fno4d_from_torch`, `load_loglo_from_torch`: a PyTorch checkpoint, Tucker factors densified, into an MLX model     | exact                                                                                             |
+| `workflow_mlx/train.py`                                                                           | a plain MLX training test: the plain FNO, trajectory windowing, on the same data path as `workflow_torch`                                         | [MLX training (test)](https://glacier-hic.github.io/glacier-ml-fno/mlx/training/index.md)         |
+| `glacierfno.model_builder_mlx`                                                                    | builds all five model types (moved from `workflow_mlx/_model.py`, which re-exports it); the τ/η embedding scales as the PyTorch builder sets them | tested against the torch factory                                                                  |
+| `FnoPredictor(backend='mlx')`, `glacierfno-export-mlx`, `glacierfno-fetch`, `glacierfno-selftest` | inference of a trained run on Metal, no PyTorch; the MLX weights of a PyTorch run; the offered runs; an environment's check                       | [Inference on Apple silicon](https://glacier-hic.github.io/glacier-ml-fno/mlx/inference/index.md) |
+| `cpp/neuralop_mlx_cpp`                                                                            | C++ inference of a trained FNO on Metal                                                                                                           | [C++ inference](https://glacier-hic.github.io/glacier-ml-fno/mlx/cpp/index.md)                    |
 
 The full MLX workflow (`train.py`, `resume.py`, `evaluate.py` with the keys and model types of `workflow_torch`) is planned in [`workflow_mlx/PLAN_train_mlx.md`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/workflow_mlx/PLAN_train_mlx.md) ([Porting status](https://glacier-hic.github.io/glacier-ml-fno/mlx/porting/#the-mlx-workflow-to-come)).
 
@@ -3841,6 +3842,64 @@ Without MLX the suite skips these modules. On Linux, MLX's CPU wheel (`pip insta
 - **[MLX training (test)](https://glacier-hic.github.io/glacier-ml-fno/mlx/training/index.md):** `workflow_mlx/train.py`, its config, its outputs, what was measured on a Mac.
 - **[C++ inference](https://glacier-hic.github.io/glacier-ml-fno/mlx/cpp/index.md):** build `neuralop_mlx_cpp`, export the weights, run `fno_infer`, use the library from C++.
 - **[Porting status](https://glacier-hic.github.io/glacier-ml-fno/mlx/porting/index.md):** what is ported and tested, what is not, the traps found on the way, the plan for the full MLX workflow, and the `neuralop_mlx` API.
+
+# Inference on Apple silicon
+
+From glacierfno 0.5.0, `FnoPredictor` runs a trained run on a Mac with **MLX on Metal and no PyTorch**: the network in `neuralop_mlx`, the normalization and the physical output in the same numpy code as on CUDA. GLACIER's Mac wheel (1.3.0 on) installs it by default, and glacier-contrib's PyFnoHydro3d runs the live 3+1D FNO hydro with it, unchanged.
+
+```python
+from glacierfno.inference import FnoPredictor
+p = FnoPredictor.from_run("~/Library/Caches/glacierfno/MV_s2")   # backend='auto': MLX on a Mac
+evo = p.predict(ic, grid=grid, n_tau=112)    # physical in, physical out, as on CUDA
+p.info["backend"], p.device                  # 'mlx', mlx:gpu
+```
+
+## The backend
+
+| `backend`          | where                                                                                                                                     | the weights                                                                                             |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `'auto'` (default) | MLX on a Mac with mlx installed when no `device` is named; PyTorch otherwise (a named `device`, e.g. `'cpu'` or `'cuda:0'`, is PyTorch's) |                                                                                                         |
+| `'mlx'`            | Metal (`device=None` or `'gpu'`) or the CPU (`device='cpu'`)                                                                              | `best_model.safetensors` (`last_model.safetensors` for `checkpoint='last'`) in the run's `checkpoints/` |
+| `'torch'`          | CUDA or the CPU                                                                                                                           | `best_model_state_dict.pt`                                                                              |
+
+The MLX backend imports neither PyTorch nor the neuraloperator fork (`glacierfno.data` and the inference path import without them). It covers `fno`, `causal_fno4d`, `causal_fno4d_tau_eta` and `loglo_tau_eta`, factorized runs included (their Tucker factors are densified); a run with `domain_padding` or `output_gate` is refused (`backend='torch'` then).
+
+**PyTorch runs in fp32** (`glacierfno.eval.fp32_math`, around the forward pass of `FnoPredictor` and `evaluate.py`): PyTorch enables TF32 for cuDNN convolutions by default, and on the GB10 (cuDNN 9.19, cu130) that moved every prediction by about 4e-4 rel. L2 in e (up to 0.45 % in cells near the switching temperature). With TF32 off the GB10, the GH200, the CPU and MLX agree to below 1e-6.
+
+## The weights: `glacierfno-export-mlx`
+
+A PyTorch-trained run gets its MLX weights once, where PyTorch and mlx are installed (a Mac):
+
+```bash
+glacierfno-export-mlx runs/larger_check/MV_s2           # -> checkpoints/best_model.safetensors (+ .json)
+glacierfno-export-mlx runs/larger_check/MV_s2 --checkpoint last
+```
+
+It builds the run's PyTorch model and its MLX twin, copies the weights, and runs one forward pass of both: more than 1e-5 apart (rel. L2) and nothing is written. The JSON beside the file records the source checkpoint and its sha256, the parity, the weights' sha256 and the versions. Runs trained with `workflow_mlx` save `best_model.safetensors` themselves.
+
+## The offered runs: `glacierfno-fetch`
+
+| run     | what                                                        | on the OSDF                                                                |
+| ------- | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `MV_s2` | vz − tanh(η_s) target, vacuum velocity mask                 | `osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check/MV_s2/checkpoints/` |
+| `U_s2`  | four-velocity target (u^x, u^y, τu^η), vacuum velocity mask | `…/larger_check/U_s2/checkpoints/`                                         |
+
+Both are Au+Au 0–10 % at 200 GeV, from the larger check ([Choosing a model](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#auau-the-larger-check)). `glacierfno-fetch RUN` downloads what inference needs, the config, the normalizer and the MLX weights (1.2 GB; not the PyTorch checkpoints), into `$GLACIERFNO_CACHE` (default `~/Library/Caches/glacierfno` on a Mac) and checks the weights' sha256 against their export record; `--list` shows the offered and the cached runs. GLACIER's Mac wheel calls it as `glacier-fetch-data fno RUN`, into `~/Library/Caches/xscape/fno`.
+
+## Checking an environment: `glacierfno-selftest`
+
+A few seconds, no data: a tiny run (written as `glacierfno-export-mlx` writes one) predicted on Metal and on the CPU (finite, the input as frame 0, both devices agreeing), `backend='auto'` choosing MLX, whether PyTorch is installed (not needed), whether PyFnoHydro3d imports, the cached runs. GLACIER's `glacier-selftest` runs it; `GLACIERFNO_SELFTEST_CPU_ONLY=1` on a machine without usable Metal (a GitHub runner).
+
+## Checked (2026-12-18, M3 Max)
+
+|                                                                                               | result                                                                                             |
+| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| MLX against the GB10's evaluation (CUDA, batch 2), MV_s2 and U_s2, test file 0001             | 3–4e-7 rel. L2 in e                                                                                |
+| PyTorch on the Mac's CPU and on MPS, the same                                                 | 4e-7 and 5e-7 (PyTorch 2.11: MPS runs the dense FNO)                                               |
+| the live route (PyFnoHydro3d in X-SCAPE) on the GB10's hand-off frames, MLX against CUDA fp32 | 3.3–3.9e-7; from the same evolutions the surfaces are identical, the hadrons within sampling noise |
+| time per event (64×64×32 grid, 112 frames)                                                    | MLX 0.95–1.6 s (mlx 0.33 / 0.31); the GB10 1.6 s                                                   |
+
+A Mac job makes other events than a Linux one from the same seed (3dMCGlauber's random numbers), so a comparison of the live route is stage by stage, on the same input. The weights' MLX version is pinned in GLACIER's lock: mlx 0.31 and 0.33 differ by ~3e-7 in the output.
 
 # MLX training (test)
 
@@ -5980,9 +6039,11 @@ The input is the initial frame alone (no truth): energy density in GeV/fm^3 and 
 
 The run is loaded as `workflow_torch/evaluate.py` loads it (`load_normalizer`, `load_run_model`, `glacierfno.model_builder.build_model`), and the forward pass and the physical reconstruction are those of `glacierfno.eval.iter_inference` (`physical_prediction`), so a prediction equals the evaluation's for the same events and batch size. `limit_speed` and `fill_vacuum` are off unless asked for; what was applied is in `FnoPredictor.info`.
 
+Two backends (`backend=`): `'torch'` (the trained `.pt` weights, CUDA or the CPU) and `'mlx'` (Apple silicon: the network in neuralop_mlx on Metal, the weights as `best_model.safetensors` -- written next to the `.pt` by `glacierfno-export-mlx` or by workflow_mlx's training -- and no PyTorch import at all). `'auto'` (default) takes MLX on a Mac with mlx installed when no `device` is named, else PyTorch. The normalization and the physical reconstruction are numpy and shared, so the two agree to round-off (~4e-7 rel. L2 on MV_s2). PyTorch runs in full fp32 (`glacierfno.eval.fp32_math`: no TF32), as MLX does.
+
 Only trajectory-trained models predict from the initial frame alone: a window- or pair-trained model is a one-step operator and needs a rollout.
 
-#### `FnoPredictor(train_cfg, model_dir, *, checkpoint='best', checkpoint_epoch=None, device=None, n_tau=None, v_max=None, vacuum_e_min=None, log=None)`
+#### `FnoPredictor(train_cfg, model_dir, *, checkpoint='best', checkpoint_epoch=None, device=None, backend='auto', n_tau=None, v_max=None, vacuum_e_min=None, log=None)`
 
 A trained run: the physical initial frame in, the physical evolution out.
 
@@ -5994,7 +6055,8 @@ Parameters:
 - **`model_dir`** –
 - **`checkpoint`** (``` str ``'best'`` (default), ``'last'`` or ``'checkpoint_N'``. ```, default: `'best'` ) –
 - **`checkpoint_epoch`** (``` int for ``'checkpoint_N'``. ```, default: `None` ) –
-- **`device`** –
+- **`device`** – MLX: `None`/`'gpu'` (Metal) or `'cpu'`.
+- **`backend`** – (`resolve_backend`).
 - **`n_tau`** – training's `T`); default the config's `ntau`, else given with each prediction (`predict_source` takes the source's).
 - **`v_max`** –
 - **`vacuum_e_min`** (`float | None where the predicted e < e_min: vx = vy = 0, vz = tanh(eta_s)`, default: `None` ) – (`fill_vacuum`).

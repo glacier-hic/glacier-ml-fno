@@ -75,6 +75,7 @@ keys in comments. The default config trains one epoch on a public test productio
 ## MLX and C++
 
 - [MLX and C++](https://glacier-hic.github.io/glacier-ml-fno/mlx/index.md): the MLX port and the C++ library for Apple Silicon, what they cover
+- [Inference on Apple silicon](https://glacier-hic.github.io/glacier-ml-fno/mlx/inference/index.md): FnoPredictor on MLX without PyTorch (backend), glacierfno-export-mlx, glacierfno-fetch, glacierfno-selftest, fp32 PyTorch inference
 - [MLX training (test)](https://glacier-hic.github.io/glacier-ml-fno/mlx/training/index.md): workflow_mlx, the MLX training test, its per-epoch learning rate and shared-memory batches
 - [C++ inference](https://glacier-hic.github.io/glacier-ml-fno/mlx/cpp/index.md): the C++/Metal inference library, export_weights.py, fno_infer
 - [Porting status](https://glacier-hic.github.io/glacier-ml-fno/mlx/porting/index.md): the PyTorch to MLX porting status, the known gaps, weight transfer

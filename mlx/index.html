@@ -15,14 +15,14 @@
         <link rel="prev" href="../data/tools/">
       
       
-        <link rel="next" href="training/">
+        <link rel="next" href="inference/">
       
       
         
       
       
       <link rel="icon" href="../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
     
     
       
@@ -30,10 +30,10 @@
       
     
     
-      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      <link rel="stylesheet" href="../assets/stylesheets/main.ec1eaa64.min.css">
       
         
-        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
       
       
 
@@ -1736,6 +1736,8 @@
       
         
       
+        
+      
     
     
     
@@ -1791,6 +1793,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix="">
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="inference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Inference on Apple silicon
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -2370,8 +2400,10 @@
 <h1 id="mlx-and-c">MLX and C++<a class="headerlink" href="#mlx-and-c" title="Permanent link">¶</a></h1>
 <p>glacier-ml-fno has a second stack for Apple silicon: <code>neuralop_mlx</code>, a port of the FNO models
 to <a href="https://github.com/ml-explore/mlx">Apple MLX</a>, and <code>neuralop_mlx_cpp</code>, a C++ library that
-runs a trained FNO on Metal without Python. Both are <strong>experimental</strong>. Use them to develop on
-a Mac; train production models and do physics with the PyTorch stack
+runs a trained FNO on Metal without Python. <strong>Inference on MLX is checked against CUDA</strong> and
+used by GLACIER's Mac wheel (1.3.0 on): <code>FnoPredictor</code> with <code>backend='mlx'</code>
+(<a href="inference/">Inference on Apple silicon</a>). Training on MLX and the C++ library are
+<strong>experimental</strong>: train production models with the PyTorch stack
 (<a href="../train/training/">Training: workflow_torch</a>).</p>
 <table>
 <thead>
@@ -2393,7 +2425,7 @@ a Mac; train production models and do physics with the PyTorch stack
 <td>MLX</td>
 <td><code>neuralop_mlx</code> (<code>python/neuralop_mlx/</code>)</td>
 <td>Metal (Apple silicon)</td>
-<td>experimental: inference checked against PyTorch, training to be validated</td>
+<td>inference: <code>FnoPredictor</code>'s MLX backend, against CUDA fp32 to 3–4e-7, no PyTorch needed; training: experimental, to be validated</td>
 </tr>
 <tr>
 <td>C++ / Metal</td>
@@ -2404,9 +2436,11 @@ a Mac; train production models and do physics with the PyTorch stack
 </tbody>
 </table>
 <h2 id="why-a-port">Why a port<a class="headerlink" href="#why-a-port" title="Permanent link">¶</a></h2>
-<p>PyTorch's MPS back end on a Mac does not support the complex FFTs an FNO needs (<code>rfftn</code>,
-<code>irfftn</code>, <code>fftshift</code>/<code>ifftshift</code>), and complex <code>torch.einsum</code> fails there, so Tucker-factorized
-weights do not work either. MLX has these FFTs on Metal. The port stores each complex weight
+<p>When the port started, PyTorch's MPS back end on a Mac did not support the complex FFTs an FNO
+needs (<code>rfftn</code>, <code>irfftn</code>, <code>fftshift</code>/<code>ifftshift</code>), and complex <code>torch.einsum</code> failed there, so
+Tucker-factorized weights did not work either. MLX has these FFTs on Metal. (With PyTorch 2.11,
+MPS runs the dense FNO's forward pass, to 5e-7 of CUDA, checked 2026-12-18; MLX is faster and
+needs no PyTorch.) The port stores each complex weight
 as two float32 arrays, which also keeps MLX's AdamW away from complex gradients
 (<a href="porting/#traps-found-during-the-port">Porting status</a>).</p>
 <p>The port is an independent reimplementation that follows the PyTorch code as closely as
@@ -2442,9 +2476,14 @@ possible, not a mechanical translation of upstream neuraloperator.</p>
 <td><a href="training/">MLX training (test)</a></td>
 </tr>
 <tr>
-<td><code>workflow_mlx/_model.py</code></td>
-<td>builds all five model types for the MLX workflow to come</td>
+<td><code>glacierfno.model_builder_mlx</code></td>
+<td>builds all five model types (moved from <code>workflow_mlx/_model.py</code>, which re-exports it); the τ/η embedding scales as the PyTorch builder sets them</td>
 <td>tested against the torch factory</td>
+</tr>
+<tr>
+<td><code>FnoPredictor(backend='mlx')</code>, <code>glacierfno-export-mlx</code>, <code>glacierfno-fetch</code>, <code>glacierfno-selftest</code></td>
+<td>inference of a trained run on Metal, no PyTorch; the MLX weights of a PyTorch run; the offered runs; an environment's check</td>
+<td><a href="inference/">Inference on Apple silicon</a></td>
 </tr>
 <tr>
 <td><code>cpp/neuralop_mlx_cpp</code></td>
@@ -2535,13 +2574,13 @@ in the venv) runs them as well; that is how they were checked on the GB10 (219 p
         
         
           
-          <a href="training/" class="md-footer__link md-footer__link--next" aria-label="Next: MLX training (test)">
+          <a href="inference/" class="md-footer__link md-footer__link--next" aria-label="Next: Inference on Apple silicon">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                MLX training (test)
+                Inference on Apple silicon
               </div>
             </div>
             <div class="md-footer__button md-icon">
@@ -2606,10 +2645,10 @@ in the venv) runs them as well; that is how they were checked on the GB10 (219 p
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      <script src="../assets/javascripts/bundle.d7400e89.min.js"></script>
       
         <script src="../assets/mathjax.js"></script>
       
