@@ -2379,6 +2379,10 @@ with no login, and <code>evaluate.py</code> scores the checkpoint on the held-ou
 <td>Mac (Apple Silicon), PyTorch on the CPU and MLX on the GPU</td>
 <td>a clone with <code>install.sh</code> on an MLX conda environment: <a href="install/">Install</a></td>
 </tr>
+<tr>
+<td>Mac (Apple Silicon), to run a trained model (the 3+1D FNO hydro in GLACIER), no PyTorch</td>
+<td>GLACIER's Mac wheel (1.3.0 on) installs glacierfno with MLX: <code>glacier-fetch-data fno MV_s2</code>, then glacier-contrib's <code>run_fno_live.py</code> (<a href="../mlx/inference/">Inference on Apple silicon</a>)</td>
+</tr>
 </tbody>
 </table>
 <table>
