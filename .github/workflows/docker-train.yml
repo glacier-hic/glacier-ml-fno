@@ -48,8 +48,8 @@ on:
         required: true
         type: string
       glacier_tag:
-        description: "The glacier-prod base: its tag after the variant (20261217-dd5887c -> glacier-prod:cu126-20261217-dd5887c)"
-        default: "20261217-dd5887c"
+        description: "The glacier-prod base: its tag after the variant (v1.3.0 -> glacier-prod:cu126-v1.3.0; or a date + commit, 20261217-dd5887c)"
+        default: "v1.3.0"
         required: true
         type: string
       variants:
