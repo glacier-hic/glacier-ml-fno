@@ -6,7 +6,8 @@
 #   experiments/larger_check/run_all.sh B0_s1          # data from the OSDF (downloaded once)
 #   N_EPOCHS=1 N_FILES=2 TAG=probe DATA=... experiments/larger_check/run_all.sh M_s1  # probe
 #
-# A run is <arm>_s<k>: arm B0, M, MP, MV, U, UG, UGT or UGN (the yaml files here), seed s1=1234, s2=5678,
+# A run is <arm>_s<k>: arm B0, M, MP, MV, U, UG, UGT, UGN, U400 or U800 (the yaml files here),
+# seed s1=1234, s2=5678,
 # s3=9012.  Environment:
 #   DATA       a local copy with train/ and test/ (data_source local); unset = the OSDF,
 #              osdf:///fno4hic/RHIC/hydro/AuAu_0_10_v1, downloaded into CACHE_DIR
@@ -94,10 +95,11 @@ p, n = sys.argv[1], int(sys.argv[2])
 nt = -(-n // 5)
 out, kept = [], {'train': 0, 'test': 0}
 for line in open(p):
-    m = re.match(r'\s+- AuAu_0_10_v1_(train|test)_\d+\.h5', line)
+    m = re.match(r'\s+- (?:train2?/)?AuAu_0_10_v1_(train2?|test)_\d+\.h5', line)  # train/, train2/: one count
     if m:
-        kept[m.group(1)] += 1
-        if kept[m.group(1)] > (n if m.group(1) == 'train' else nt):
+        kind = 'test' if m.group(1) == 'test' else 'train'
+        kept[kind] += 1
+        if kept[kind] > (n if kind == 'train' else nt):
             continue
     out.append(line)
 open(p, 'w').writelines(out)

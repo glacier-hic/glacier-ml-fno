@@ -18,7 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_ROOT = HERE.parents[1] / 'workflow_torch' / 'runs' / 'larger_check'
-ARMS = ('B0', 'M', 'MP', 'MV', 'U', 'UG', 'UGT', 'UGN')
+ARMS = ('B0', 'M', 'MP', 'MV', 'U', 'U400', 'U800', 'UG', 'UGT', 'UGN')
 
 # (key in the run row, column title, format); 'test.' and 'val.' read eval_test/eval_val
 COLS = [

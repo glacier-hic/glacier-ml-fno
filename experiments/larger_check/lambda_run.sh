@@ -89,16 +89,16 @@ elif [ -n "$UPLOAD" ]; then
     || { echo "upload check to $dest FAILED: no training started"; exit 1; }
   echo "upload check ok: $dest/instance.txt"
 fi
-for s in train test; do
+for s in train test ${EXTRA_DATA:-}; do   # EXTRA_DATA=train2: the 640 events of U400/U800
   [ -n "${LOCAL_DATA:-}" ] && break
   n=$(ls "$work/data/AuAu_0_10_v1/$s"/*.h5 2>/dev/null | wc -l || true)   # none yet: ls fails (pipefail)
-  want=$([ $s = train ] && echo 40 || echo 8)
+  case $s in train) want=40;; test) want=8;; train2) want=128;; *) want=1;; esac
   if [ "$n" -lt "$want" ]; then
     echo "downloading $s ($(date +%H:%M))"
     $DR "$IMG" glacier-osdf download "RHIC/hydro/AuAu_0_10_v1/$s" --what pair --to /work/data/AuAu_0_10_v1
   fi
 done
-ls "${LOCAL_DATA:-$work/data/AuAu_0_10_v1}"/{train,test}/*.h5 | wc -l
+ls "${LOCAL_DATA:-$work/data/AuAu_0_10_v1}"/train*/*.h5 "${LOCAL_DATA:-$work/data/AuAu_0_10_v1}"/test/*.h5 | wc -l
 
 nohup nvidia-smi --query-gpu=timestamp,index,utilization.gpu,memory.used,power.draw \
   --format=csv -l 30 > "$work/gpu.csv" 2>&1 &

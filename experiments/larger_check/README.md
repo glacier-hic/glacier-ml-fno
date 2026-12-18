@@ -20,6 +20,8 @@ Background and the reasoning are in the running note "Glacier FNO improvements".
 | UG | as U | | | `output_gate: all` | does a learned gate on the fireball support clean the vacuum and the edge? |
 | UGT | as UG | | | `factorization: tucker`, `rank: 0.15` | do 3× fewer parameters cost accuracy, or help generalization? |
 | UGN | as UG, without `vacuum_velocity_mask` | | | `output_gate: all` | does the gate replace the vacuum mask? |
+| U400 | U on 400 training events (v1 + `train2/`) | | | | learning curve: does more data help? |
+| U800 | U on 800 training events (v1 + `train2/`) | | | | learning curve; the late-τ flow anisotropy, v2 |
 
 The second group, U, UG, UGT and UGN, needs glacier-ml-fno 0.4.0 or later (the options
 `vz_target: four_velocity`, `output_gate`, `factorization`). It comes from the MV result and
@@ -37,6 +39,15 @@ lr 8e-3. Three things changed:
   2, the last epoch (59, at the lowest learning rate) would never be a candidate.
 - Checkpoints are written for resuming (`checkpoint_freq: 20`, `save_last: true`).
 
+The third group, U400 and U800, is a learning curve of U: 160 (U itself), 400 and 800
+training events. U is the best arm of the second group (test nRMSE 0.033); its remaining
+error is a 2–6 % shrinkage of the flow anisotropy after τ ≈ 6 fm/c, which shows as a low v2.
+The two files differ from `U.yaml` only in their data: `input_dir` is the production's root,
+`input_files` lists v1 files 1–32, then `train2/` files 1–48 (U400) or 1–128 (U800), then v1
+files 33–40 last, and `train_ratio` (0.90910, 0.95239) puts exactly those last 40 events in
+validation. Every size is therefore validated on the same 40 events as U and scored on the
+same 40 test events. Epochs stay at 60, so U800 takes 5× U's optimizer steps.
+
 The best checkpoint is still the lowest validation L2 from epoch 0 on (`best_metric: l2`,
 no `min_save_epoch`): in the smoke test, L2 and H1 picked checkpoints that differed by
 0–3.5 %.
@@ -52,6 +63,9 @@ in `~/prod/hydro/AuAu_0_10_v1/`. `PRODUCTION.md` there has the commands, seeds a
 | `train/` 1–32 | 32 | 160 | training |
 | `train/` 33–40 | 8 | 40 | validation: picks the best checkpoint (`train_ratio: 0.8`, file order) |
 | `test/` | 8 | 40 | the score (`eval_input_files`), its own seeds |
+
+`train2/` (`AuAu_0_10_v1_train2_0001.h5` … `_0128.h5`, 640 events, 77 GB; same XML, grid
+and seed registry as v1, made 2026-12-18) adds the events of U400 and U800.
 
 No collision appears twice: the seeds are all different, and `check_overlap.py` found no
 repeated event. `evaluate.py` checks again (`eval_overlap: exclude`) and records the
@@ -82,6 +96,9 @@ git clone https://github.com/glacier-hic/glacier-ml-fno.git    # main (the code 
 bash glacier-ml-fno/experiments/larger_check/lambda_run.sh "B0_s1 B0_s2" "M_s1 M_s2" "MP_s1 MP_s2" "MV_s1 MV_s2"
 # the second group, e.g. two GPUs with two jobs each:
 JOBS_PER_GPU=2 bash glacier-ml-fno/experiments/larger_check/lambda_run.sh "U_s1" "UG_s1 UG_s2" "UGT_s1 UGT_s2" "UGN_s1"
+# the learning curve, two queues of two on one GH200, with train2/ downloaded too:
+EXTRA_DATA=train2 JOBS_PER_GPU=2 IMAGE=ghcr.io/glacier-hic/glacier-ml-fno:cu126-glacier-v0.4.0 \
+  bash glacier-ml-fno/experiments/larger_check/lambda_run.sh "U400_s1 U800_s1" "U400_s2 U800_s2"
 ```
 
 Each run gets a fresh container, with the GPU's device files passed explicitly. On the
