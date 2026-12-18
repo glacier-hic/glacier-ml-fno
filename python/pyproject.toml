@@ -69,6 +69,10 @@ docs = ["mkdocs>=1.6", "mkdocs-material>=9.5,<9.8", "pymdown-extensions>=10.7,<1
 [project.scripts]
 # a PyTorch-trained run's weights for the MLX backend (best_model.safetensors next to the .pt)
 glacierfno-export-mlx = "glacierfno.export_mlx:main"
+# the offered runs for inference, from the OSDF (config, normalizer, MLX weights)
+glacierfno-fetch = "glacierfno.models:main"
+# the FNO inference of this environment, in seconds, without data (GLACIER's glacier-selftest)
+glacierfno-selftest = "glacierfno.selftest:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
