@@ -41,13 +41,27 @@ Velocity target (YAML key  normalization: {vz_target: ...})
                       energy normalisation, independent of ``name``; the inverse
                       adds tanh(eta_s) back and clips |vz| <= 1.  Needs the eta
                       grid (eta_min, deta) in grid_params.
+    four_velocity   — all three velocity channels become the four-velocity in Milne
+                      coordinates: (u^x, u^y, tau u^eta) = gamma (vx, vy,
+                      vz cosh(eta_s) - sinh(eta_s)).  Bjorken flow is (0, 0, 0), as
+                      with minus_tanh_eta, and the inverse
+                      u^tau = sqrt(1 + u^2), v = (u^x, u^y, u^z) / u^t with
+                      u^t = u^tau cosh(eta_s) + tau u^eta sinh(eta_s),
+                      u^z = u^tau sinh(eta_s) + tau u^eta cosh(eta_s)
+                      gives |v| < 1 for any network output.  Vacuum cells (e <= 0;
+                      GLACIER's files store them at rest in the lab, where
+                      tau u^eta = -sinh(eta_s) would reach about 60 at the eta edges)
+                      get the target (0, 0, 0), Bjorken flow; each component is
+                      clipped to |u| <= FOUR_VELOCITY_MAX.  The dilute edge still
+                      carries large u (u^x up to about 15 at e < 1e-3): train with
+                      the vacuum velocity mask.
 
 YAML example
 ------------
     normalization:
       name: none          # default; change to one of the names above
       alpha: 1.0          # only used by cosh_etau75_3d
-      vz_target: raw      # raw | minus_tanh_eta
+      vz_target: raw      # raw | minus_tanh_eta | four_velocity
 """
 
 import numpy as np
@@ -62,7 +76,14 @@ _VALID = frozenset({
 })
 
 #: vz target variants (YAML ``normalization.vz_target``)
-VZ_TARGETS = ('raw', 'minus_tanh_eta')
+VZ_TARGETS = ('raw', 'minus_tanh_eta', 'four_velocity')
+
+#: four_velocity: each target component is clipped to this magnitude (matter, e > 0.05
+#: GeV/fm^3, stays below about 3; the dilute edge reaches about 15)
+FOUR_VELOCITY_MAX = 10.0
+
+#: feature indices of the velocities (vx, vy, vz)
+V_SLICE = slice(1, 4)
 
 #: feature index of vz in the 4-channel layout (energy_density, vx, vy, vz)
 VZ_INDEX = 3
@@ -149,6 +170,42 @@ class Normalizer:
         return np.tanh(eta).astype(data.dtype if np.issubdtype(data.dtype, np.floating)
                                    else np.float64)[:, None]
 
+    def _eta_profiles(self, data: np.ndarray):
+        """(cosh, sinh) of eta_s per eta cell, float64, broadcasting over
+        ``(..., neta, ntau)``."""
+        n_eta = data.shape[-2]
+        eta = self.eta_min + self.deta * np.arange(n_eta, dtype=np.float64)
+        return np.cosh(eta)[:, None], np.sinh(eta)[:, None]
+
+    def _four_velocity_forward(self, data: np.ndarray) -> np.ndarray:
+        """In place on *data*: (vx, vy, vz) -> (u^x, u^y, tau u^eta); vacuum -> 0."""
+        self._vz_view(data)                      # the layout check
+        v = data[..., V_SLICE, :, :, :, :]
+        vx, vy, vz = (np.asarray(v[..., i, :, :, :, :], dtype=np.float64) for i in range(3))
+        ch, sh = self._eta_profiles(data)
+        v2 = np.minimum(vx * vx + vy * vy + vz * vz, 1.0 - 1e-12)
+        g = 1.0 / np.sqrt(1.0 - v2)
+        vac = np.asarray(data[..., 0, :, :, :, :]) <= 0
+        for i, u in enumerate((g * vx, g * vy, g * (vz * ch - sh))):
+            u = np.clip(u, -FOUR_VELOCITY_MAX, FOUR_VELOCITY_MAX)
+            u[vac] = 0.0
+            v[..., i, :, :, :, :] = u
+        return data
+
+    def _four_velocity_inverse(self, data: np.ndarray) -> np.ndarray:
+        """In place on *data*: (u^x, u^y, tau u^eta) -> (vx, vy, vz), |v| < 1."""
+        self._vz_view(data)
+        v = data[..., V_SLICE, :, :, :, :]
+        ux, uy, ue = (np.asarray(v[..., i, :, :, :, :], dtype=np.float64) for i in range(3))
+        ch, sh = self._eta_profiles(data)
+        utau = np.sqrt(1.0 + ux * ux + uy * uy + ue * ue)
+        ut = utau * ch + ue * sh
+        uz = utau * sh + ue * ch
+        v[..., 0, :, :, :, :] = ux / ut
+        v[..., 1, :, :, :, :] = uy / ut
+        v[..., 2, :, :, :, :] = uz / ut
+        return data
+
     def _vz_view(self, data: np.ndarray) -> np.ndarray:
         if data.ndim < 5 or data.shape[-5] <= VZ_INDEX:
             raise ValueError(
@@ -160,6 +217,8 @@ class Normalizer:
         """In place on *data* (the caller owns it): vz -> vz - tanh(eta_s)."""
         if self.vz_target == 'minus_tanh_eta':
             self._vz_view(data)[...] -= self._tanh_eta(data)
+        elif self.vz_target == 'four_velocity':
+            self._four_velocity_forward(data)
         return data
 
     def _vz_inverse(self, data: np.ndarray) -> np.ndarray:
@@ -168,6 +227,8 @@ class Normalizer:
             vz = self._vz_view(data)
             vz += self._tanh_eta(data)
             np.clip(vz, -1.0, 1.0, out=vz)
+        elif self.vz_target == 'four_velocity':
+            self._four_velocity_inverse(data)
         return data
 
     # ------------------------------------------------------------------

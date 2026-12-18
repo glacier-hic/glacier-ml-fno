@@ -88,7 +88,7 @@ with an empty default must be given.
 |---|---|---|
 | `normalization.name` | `none` | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](../norm/index.md)) |
 | `normalization.alpha` | `1.0` | exponent of `cosh_etau75_3d` |
-| `normalization.vz_target` | `raw` | `raw`, or `minus_tanh_eta`: train on vz − tanh(η<sub>s</sub>), the deviation from Bjorken flow ([Normalization](../norm/index.md)) |
+| `normalization.vz_target` | `raw` | `raw`; `minus_tanh_eta`: train on vz − tanh(η<sub>s</sub>), the deviation from Bjorken flow; or `four_velocity`: train on (u<sup>x</sup>, u<sup>y</sup>, τu<sup>η</sup>) ([Normalization](../norm/index.md)) |
 | `norm_chunk_size` | `64` | events per chunk when fitting a data-driven table from a non-lazy source |
 | `downsample` | off | `spatial_factor`, `tau_stride`, `reduce`: coarsen the grid before the slices ([Downsampling](../data/tools.md)) |
 | `train_ratio` | `0.8` | fraction of rows for training |

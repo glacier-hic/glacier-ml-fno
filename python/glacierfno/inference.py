@@ -116,6 +116,9 @@ def model_settings(train_cfg: dict) -> dict:
     return dict(model_type=model_type, n_modes=train_cfg['n_modes'],
                 hidden_channels=train_cfg['hidden_channels'], causal_cfg=causal_cfg,
                 loglo_cfg=loglo_cfg, domain_padding=train_cfg.get('domain_padding'),
+                output_gate=train_cfg.get('output_gate'),
+                factorization=train_cfg.get('factorization'),
+                rank=float(train_cfg.get('rank', 1.0) or 1.0),
                 windowing_mode=(windowing or {}).get('mode', 'trajectory'))
 
 
@@ -135,7 +138,8 @@ def load_run_model(train_cfg: dict, model_dir, *, sample_x_shape, grid_params, d
         s['model_type'], n_modes=s['n_modes'], hidden_channels=s['hidden_channels'],
         device=device, sample_x_shape=sample_x_shape, grid_params=grid_params,
         causal_cfg=s['causal_cfg'], loglo_cfg=s['loglo_cfg'],
-        domain_padding=s['domain_padding'], save_embedding=False, log=log,
+        domain_padding=s['domain_padding'], output_gate=s['output_gate'],
+        factorization=s['factorization'], rank=s['rank'], save_embedding=False, log=log,
         windowing_mode=s['windowing_mode'], recorded_grid=load_embedding_grid(model_dir))
     if s['model_type'] in ('causal_fno4d_tau_eta', 'loglo_tau_eta'):
         verify_embedding_grid(

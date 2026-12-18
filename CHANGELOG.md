@@ -8,12 +8,42 @@ FNO4d (`0.1` to `0.7.6`, `v0.6.1`) and `fno4d-final`, its last state, stay for i
 The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Rev. C 113,
 014904 (2026), arXiv:2507.23598.
 
-## Unreleased
+## 0.4.0 (2026-12-17), tag `glacier-v0.4.0`
 
-For 0.4.0, together with the next model improvements (four-velocity output, gate, Tucker).
-The image below is built and tested on the GB10 and on GitHub's runners, but not published
-before 0.4.0. Running a model in GLACIER needs glacier-contrib with PyFnoHydro3d (GLACIER
-`main` from `dd5887c`).
+**Trained models run in GLACIER, one image does it all, and three model options target the
+weak points of the 3+1D FNO.**
+- **The image:** GLACIER's production image plus PyTorch and glacierfno. It trains, and it
+  runs a model as the hydro of a GLACIER job, jets included (`glacier-fno-live`).
+- **`FnoPredictor`** runs a trained run from physical input to physical output;
+  `training_view` gives it the training's crops and grid. glacier-contrib's PyFnoHydro3d uses
+  both, in GLACIER since commit `dd5887c`.
+- **Validation tools:** `predict.py` writes prediction files, and the hadronic validation runs
+  MUSIC and the FNO through the same freeze-out.
+- **New model options**, all off by default:
+  - the four-velocity target (`vz_target: four_velocity`, so |v| < 1 by construction);
+  - the output gate (`output_gate`);
+  - factorized spectral weights (`factorization`, `rank`).
+- **Evaluation:** `evaluate.py` scores event by event (about 5 GB per event). There is a
+  causality check, a velocity cut in the viewers, and the site covers the Au+Au larger check.
+
+The training defaults are those of 0.2.0, and runs of 0.2.0 load unchanged. `neuralop_mlx` and
+the C++ library are unchanged; MLX refuses to train with `output_gate` or `factorization`.
+
+**Requires** pyglacier with `pyglacier.evolution_layout` (GLACIER `main` from `fdc8570`).
+Running a model in GLACIER also needs glacier-contrib with PyFnoHydro3d (GLACIER `main` from
+`dd5887c`).
+
+**Tests:** on the GB10, 601 passed, 49 skipped and 1 expected failure, without MLX. A one-epoch
+smoke test with the three new options ran in 37.8 s. The combined image (cu130) passed
+`glacier-fno-check`, one training epoch, and `glacier-fno-live` with and without jets on
+the GB10.
+
+**Images:** `ghcr.io/glacier-hic/glacier-ml-fno:cu126-glacier-v0.4.0` and
+`:cu130-glacier-v0.4.0`, for amd64 and arm64, built from this tag.
+- Each one is `ghcr.io/glacier-hic/glacier-prod:<variant>-20261217-dd5887c` (GLACIER `main` at
+  `dd5887c`, not a GLACIER release) plus PyTorch 2.11.0.
+- The moving tags `cu126` and `cu130` now point here. 0.2.0's images, which are training-only,
+  keep their own tags.
 
 ### Changed
 
@@ -55,6 +85,26 @@ before 0.4.0. Running a model in GLACIER needs glacier-contrib with PyFnoHydro3d
   came out 80% above the numpy value on 10 Au+Au test events. It now agrees to 2e-6.
 
 ### New
+
+- **The four-velocity target** (`normalization.vz_target: four_velocity`): the three velocity
+  channels become (u<sup>x</sup>, u<sup>y</sup>, τu<sup>η</sup>) = γ (v<sub>x</sub>,
+  v<sub>y</sub>, v<sub>z</sub> cosh η<sub>s</sub> − sinh η<sub>s</sub>).
+  - Bjorken flow is 0, and the inverse gives |v| < 1 for any network output.
+  - Vacuum cells (e = 0, which the files store at rest) get Bjorken flow; |u| is clipped at 10.
+- **The output gate** (`output_gate: all | velocity`, `model_type: fno`,
+  `glacierfno.gated_fno.GatedFNO`).
+  - One more output channel, through a sigmoid, multiplies the fields, so the network can switch
+    the vacuum off, against the Fourier modes' ringing at the fireball's edge.
+  - After TC-QGP's gated mask (S. Lee et al., AI4Physics workshop at ICML 2026).
+- **Factorized spectral weights** (`factorization: tucker | cp | tt`, `rank`, `model_type: fno`).
+  - Rank 0.15 gives 51 M parameters instead of 151 M and a 1.2 GB checkpoint instead of 6.8 GB,
+    but the same GPU peak (31.2 GB on the GB10), because the activations dominate.
+  - Trains in PyTorch only. MLX runs such a model (densified on loading) and refuses to train
+    it, as it refuses `output_gate`.
+
+  A one-epoch smoke test with all three, the vacuum mask and one-sided H1: 37.8 s on the GB10
+  (36.4 s plain). The model loads through `FnoPredictor`, and its predictions have no speed at
+  or past c.
 
 - **The site on the Au+Au larger check and GLACIER's 3+1D FNO hydro.**
   - *Choosing a model* recommends `fno` with the vz − tanh η target, one-sided H1 and the vacuum

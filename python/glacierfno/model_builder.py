@@ -175,7 +175,8 @@ def parse_domain_padding(value):
 def build_model(model_type, *, n_modes, hidden_channels, device,
                 sample_x_shape=None, grid_params=None, causal_cfg=None,
                 loglo_cfg=None, model_dir=None, save_embedding=False, log=print,
-                windowing_mode='trajectory', recorded_grid=None, domain_padding=None):
+                windowing_mode='trajectory', recorded_grid=None, domain_padding=None,
+                output_gate=None, factorization=None, rank=1.0):
     """Build the selected model and move it to ``device``.
 
     Parameters
@@ -201,6 +202,13 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
         [x, y, eta, tau] zero-padded on both sides inside the network (after lifting,
         cropped before projection), so the periodic wrap of the Fourier layers falls in
         cells that are not scored; see ``parse_domain_padding``.
+    output_gate  : None | 'all' | 'velocity'   fno only: a learned gate on the fireball's
+        support (``glacierfno.gated_fno.GatedFNO``): one extra output channel, through a
+        sigmoid, multiplies all fields or the velocities only.  None: the plain FNO.
+    factorization : None | 'tucker' | 'cp' | 'tt'   fno only: a factorized spectral weight
+        (tltorch) of relative ``rank`` (e.g. 0.15), instead of the dense one.  Trains in
+        PyTorch only: MLX runs such a model (densified on loading) but cannot train it.
+    rank         : float                the factorization's rank (fraction of the dense size).
     windowing_mode : str                'trajectory' (default) | 'autoregressive' |
         'window' | 'pair'.  Selects the tau-grid labeling — see the module
         docstring.  Must match the collate the loaders were built with, or the
@@ -218,15 +226,28 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
     if padding is not None and model_type != 'fno':
         raise ValueError(f'domain_padding is implemented for model_type fno only; '
                          f'got {model_type!r} with domain_padding={padding}')
+    output_gate = None if output_gate in (None, False, 'none', 'None') else str(output_gate)
+    factorization = (None if factorization in (None, False, 'dense', 'none', 'None')
+                     else str(factorization).lower())
+    if (output_gate is not None or factorization is not None) and model_type != 'fno':
+        raise ValueError(f'output_gate and factorization are implemented for model_type fno '
+                         f'only; got {model_type!r} with output_gate={output_gate!r}, '
+                         f'factorization={factorization!r}')
 
     if model_type == 'fno':
         if padding is not None:
             log(f'domain_padding:   {dict(zip(PADDING_AXES, padding))} (fraction per side)')
-        return FNO(
-            in_channels=4, out_channels=4,
-            n_modes=n_modes, hidden_channels=hidden_channels,
-            projection_channel_ratio=2, domain_padding=padding,
-        ).to(device)
+        kw = dict(in_channels=4, out_channels=4,
+                  n_modes=n_modes, hidden_channels=hidden_channels,
+                  projection_channel_ratio=2, domain_padding=padding)
+        if factorization is not None:
+            log(f'factorization:    {factorization}, rank {float(rank):g}')
+            kw.update(factorization=factorization, rank=float(rank))
+        if output_gate is not None:
+            from .gated_fno import GatedFNO
+            log(f'output_gate:      {output_gate} (a sigmoid gate on the fireball support)')
+            return GatedFNO(gate=output_gate, **kw).to(device)
+        return FNO(**kw).to(device)
 
     if model_type == 'causal_fno4d':
         from neuralop.models import CausalFNO4D

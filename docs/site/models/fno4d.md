@@ -98,6 +98,36 @@ same; `evaluate.py` and `resume.py` take the key from the training config. Memor
 grow with the padded grid (the example above: about +40 % of the activations). Only
 `model_type: fno`; the causal and LOGLO models refuse it.
 
+## The output gate
+
+A Fourier layer represents the steep edge of the fireball with a few smooth global modes, so
+it rings, and the ringing spills into the vacuum. That's the halo and the corner structure of
+the predicted velocities.
+
+With `output_gate: all` the FNO predicts one channel more. That channel, through a sigmoid,
+multiplies the fields cell by cell, so the network can switch a cell off. Zero in the
+normalized space is the vacuum: e = 0, since the energy normalizations only rescale, and
+Bjorken flow for the `minus_tanh_eta` and `four_velocity` targets. A closed gate therefore
+writes what `fill_vacuum` writes by hand afterwards.
+
+`output_gate: velocity` gates the three velocity channels only. The gate has no loss of its
+own and is learned with the fields; the idea follows the gated spatial mask of TC-QGP
+(S. Lee et al., AI4Physics workshop at ICML 2026).
+
+```yaml
+output_gate: all          # all | velocity | null
+factorization: tucker     # optional: Tucker-factorized spectral weights
+rank: 0.15
+```
+
+The model is `glacierfno.gated_fno.GatedFNO`, a subclass of `FNO`, so checkpoints save and
+load as for `fno`; its projection has one output channel more.
+
+`factorization: tucker` with `rank: 0.15` cuts the parameters from 151 M to 51 M and the
+checkpoint from 6.8 to 1.2 GB. It does not cut the GPU memory: 31.2 GB on the GB10 for one
+epoch of the test production, the same as dense, because the activations dominate. MLX runs
+such a model (densified on loading) but cannot train it.
+
 ## What it costs in memory
 
 The spectral weights dominate. `glacierfno.model_builder` (re-exported by `workflow_torch/_model.py`) builds the plain FNO with dense weights
