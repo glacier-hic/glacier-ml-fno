@@ -28,8 +28,8 @@ on a fixed `glacier-prod` tag that `BUILD_INFO.txt` names.
 Both are multi-arch (amd64 and arm64: x86 nodes, GH200, the GB10). The image is about 10 GB,
 4–5 GB more than `glacier-prod`, for PyTorch and its CUDA libraries. PyTorch's arm64 wheels
 are built for fewer GPUs: `cu126` for sm_80 and sm_90 (A100, GH200), `cu130` for sm_80 to sm_120. `cu126` and `cu130` move to
-the latest build; `cu126-<YYYYMMDD>-<commit>` stays, and `cu126-glacier-v0.2.0` is a release.
-Up to 0.2.0 the image was for training only, and the 0.2.0 tags still are (no X-SCAPE, pyglacier without its compiled core).
+the latest build; `cu126-<YYYYMMDD>-<commit>` stays, and `cu126-glacier-v0.4.0` is a release.
+Up to 0.2.0 the image was for training only, and the 0.2.0 tags still are; there is no 0.3.0 (no X-SCAPE, pyglacier without its compiled core).
 Pin a dated or release tag for a campaign, so every job runs the same code.
 `glacier-fno-check` says if the GPU needs the other variant.
 
