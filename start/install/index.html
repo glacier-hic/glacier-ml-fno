@@ -2504,10 +2504,11 @@
 
 <h1 id="install">Install<a class="headerlink" href="#install" title="Permanent link">¶</a></h1>
 <div class="admonition tip">
-<p class="admonition-title">Linux with an NVIDIA GPU: the training image needs no install</p>
+<p class="admonition-title">Linux with an NVIDIA GPU: the image needs no install</p>
 <p>To train and evaluate on Linux with an NVIDIA GPU (a workstation, a cluster, a cloud
 instance, the GB10), pull <code>ghcr.io/glacier-hic/glacier-ml-fno:cu126</code> or <code>:cu130</code>; PyTorch with
-CUDA, <code>glacierfno</code>, the neuraloperator fork and the OSDF tools are in it:
+CUDA, <code>glacierfno</code>, the neuraloperator fork, the OSDF tools and GLACIER (to run a model in a
+job) are in it:
 <a href="../container/">Container</a>. Install from a clone, as on this page, to change the code, to
 work next to a GLACIER checkout in <code>js_fno</code>, or on a Mac.</p>
 <div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-it<span class="w"> </span>--gpus<span class="w"> </span>all<span class="w"> </span>--ipc<span class="o">=</span>host<span class="w"> </span>--user<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="s2">:</span><span class="k">$(</span>id<span class="w"> </span>-g<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>

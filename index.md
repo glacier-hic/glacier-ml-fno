@@ -64,7 +64,7 @@ The repository extends the 4D FNO of a minimal fork of [neuraloperator](https://
 
 **Linux + NVIDIA GPU: the container:**
 
-The training image has PyTorch with CUDA, `glacierfno` and the OSDF tools; nothing to install. `:cu126` for V100 … H100 and GH200, `:cu130` also for Blackwell and the GB10 (amd64 and arm64):
+The image has PyTorch with CUDA, `glacierfno`, the OSDF tools and GLACIER itself (a trained model runs as a job's hydro); nothing to install. `:cu126` for V100 … H100 and GH200, `:cu130` also for Blackwell and the GB10 (amd64 and arm64):
 
 ```bash
 mkdir -p ~/fno-runs/test01 && cd ~/fno-runs/test01

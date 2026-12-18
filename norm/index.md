@@ -82,10 +82,11 @@ The two data-driven names reach exactly 1 because the table was fitted on these 
 
 `normalization: vz_target:` sets what the model learns for the velocity channel 3, after whichever energy normalization `name` selects:
 
-| `vz_target`      | channel 3 becomes                                      |
-| ---------------- | ------------------------------------------------------ |
-| `raw` (default)  | `$v_z$`, the Cartesian lab-frame velocity              |
-| `minus_tanh_eta` | `$v_z - \tanh\eta_s$`, the deviation from Bjorken flow |
+| `vz_target`      | channel 3 becomes                                                                       |
+| ---------------- | --------------------------------------------------------------------------------------- |
+| `raw` (default)  | `$v_z$`, the Cartesian lab-frame velocity                                               |
+| `minus_tanh_eta` | `$v_z - \tanh\eta_s$`, the deviation from Bjorken flow                                  |
+| `four_velocity`  | channels 1–3 become the four-velocity in Milne coordinates, `$(u^x, u^y, \tau u^\eta)$` |
 
 The files carry the Cartesian `$v_z$` (MUSIC boosts its Milne `$u^\eta$` to the lab frame). With Bjorken-like flow `$v_z \approx \tanh\eta_s$`, which runs from about −1 to +1 across the `$\eta_s$` grid. The spectral layers treat `$\eta_s$` as periodic, so they see a jump of about 2 where the two edges meet; the modes they keep cannot represent it, and the error rings across the whole `$\eta_s$` range, odd in `$\eta_s$`. The difference `$v_z - \tanh\eta_s$` is small and has no jump: keeping half of the `$\eta_s$` modes of the 64 × 64 × 32 test grid leaves an rms error of 0.068 for `$v_z$` and 0.0006 for the difference (cells with `$e > 0.1$` GeV/fm³). Since `$\tanh$` is odd, the difference changes sign under `$\eta_s \to -\eta_s$` like `$v_z$` does, so `$\eta$`-mirror augmentation stays valid.
 
@@ -94,8 +95,19 @@ The inverse adds `$\tanh\eta_s$` back and caps `$|v_z|$` at 1. The setting is sa
 ```yaml
 normalization:
   name: etau75_3d
-  vz_target: minus_tanh_eta   # raw | minus_tanh_eta
+  vz_target: minus_tanh_eta   # raw | minus_tanh_eta | four_velocity
 ```
+
+### The four-velocity target
+
+`four_velocity` replaces all three velocity channels:
+
+`$u^x = \gamma v_x,\qquad u^y = \gamma v_y,\qquad \tau u^\eta = \gamma\,(v_z\cosh\eta_s - \sinh\eta_s), \qquad \gamma = (1 - v^2)^{-1/2}.$`
+
+- **Bjorken flow is 0,** as with `minus_tanh_eta`, so there is no jump at the periodic `$\eta_s$` wrap either.
+- **The inverse keeps every speed below c.** It computes `$u^\tau = \sqrt{1 + u^2}$`, then `$u^t = u^\tau\cosh\eta_s + \tau u^\eta\sinh\eta_s$` and `$u^z = u^\tau\sinh\eta_s + \tau u^\eta\cosh\eta_s$`, and `$v = (u^x, u^y, u^z)/u^t$`. That gives `$|v| < 1$` for any network output. With `$v$` as the target, the larger-check models put a few percent of the dilute edge's cells at or past c.
+- **Vacuum cells get Bjorken flow.** GLACIER's files store cells with `$e = 0$` at rest in the lab, where `$\tau u^\eta = -\sinh\eta_s$` would reach about 60 at the `$\eta_s$` edges. Their target is 0, which is also what `fill_vacuum` writes and what a closed output gate gives.
+- **Each component is clipped** to `$|u| \le 10$`. In matter (`$e > 0.05$` GeV/fm³) `$|u^x|$` stays below about 3. The dilute edge (`$e < 10^{-3}$`) reaches 15, so train with the vacuum velocity mask.
 
 ## How a run uses it
 

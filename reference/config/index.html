@@ -2890,7 +2890,7 @@ configs, <code>local</code> if missing) and <code>test_batch_sizes</code> (<code
 <td><code>normalization.vz_target</code></td>
 <td><em>commented</em> (<code>raw</code>)</td>
 <td><code>raw</code></td>
-<td><code>raw</code>, or <code>minus_tanh_eta</code>: train on vz − tanh(η<sub>s</sub>); undone, with |vz| capped at 1, wherever the normalizer is inverted</td>
+<td><code>raw</code>; <code>minus_tanh_eta</code>: train on vz − tanh(η<sub>s</sub>), undone with |vz| capped at 1; or <code>four_velocity</code>: train on (u<sup>x</sup>, u<sup>y</sup>, τu<sup>η</sup>), undone with |v| &lt; 1 for any output (<a href="../../norm/#the-four-velocity-target">The four-velocity target</a>)</td>
 </tr>
 <tr>
 <td><code>norm_chunk_size</code></td>
@@ -3072,6 +3072,18 @@ the target from its input. A causal model at a window of 1 (<code>pair</code>) i
 <td><code>[32, 32, 16, 16]</code></td>
 <td><em>required</em></td>
 <td>Fourier modes <code>[x, y, eta, tau]</code>, one key for every model type; <code>fno</code> uses all four, the causal and LOGLO models the first three</td>
+</tr>
+<tr>
+<td><code>output_gate</code></td>
+<td><em>commented</em></td>
+<td>none</td>
+<td><code>fno</code> only: <code>all</code> or <code>velocity</code>. A learned gate on the fireball's support: one more output channel, through a sigmoid, multiplies the fields (<a href="../../models/fno4d/#the-output-gate">The output gate</a>)</td>
+</tr>
+<tr>
+<td><code>factorization</code>, <code>rank</code></td>
+<td><em>commented</em></td>
+<td>dense</td>
+<td><code>fno</code> only: <code>tucker</code>, <code>cp</code> or <code>tt</code> spectral weights of relative <code>rank</code> (e.g. 0.15) instead of dense ones; trains in PyTorch only</td>
 </tr>
 <tr>
 <td><code>domain_padding</code></td>

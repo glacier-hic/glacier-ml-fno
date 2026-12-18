@@ -1,8 +1,8 @@
 # Install
 
-Linux with an NVIDIA GPU: the training image needs no install
+Linux with an NVIDIA GPU: the image needs no install
 
-To train and evaluate on Linux with an NVIDIA GPU (a workstation, a cluster, a cloud instance, the GB10), pull `ghcr.io/glacier-hic/glacier-ml-fno:cu126` or `:cu130`; PyTorch with CUDA, `glacierfno`, the neuraloperator fork and the OSDF tools are in it: [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md). Install from a clone, as on this page, to change the code, to work next to a GLACIER checkout in `js_fno`, or on a Mac.
+To train and evaluate on Linux with an NVIDIA GPU (a workstation, a cluster, a cloud instance, the GB10), pull `ghcr.io/glacier-hic/glacier-ml-fno:cu126` or `:cu130`; PyTorch with CUDA, `glacierfno`, the neuraloperator fork, the OSDF tools and GLACIER (to run a model in a job) are in it: [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md). Install from a clone, as on this page, to change the code, to work next to a GLACIER checkout in `js_fno`, or on a Mac.
 
 ```bash
 docker run --rm -it --gpus all --ipc=host --user "$(id -u):$(id -g)" \

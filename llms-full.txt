@@ -89,7 +89,7 @@ The repository extends the 4D FNO of a minimal fork of [neuraloperator](https://
 
 **Linux + NVIDIA GPU: the container:**
 
-The training image has PyTorch with CUDA, `glacierfno` and the OSDF tools; nothing to install. `:cu126` for V100 … H100 and GH200, `:cu130` also for Blackwell and the GB10 (amd64 and arm64):
+The image has PyTorch with CUDA, `glacierfno`, the OSDF tools and GLACIER itself (a trained model runs as a job's hydro); nothing to install. `:cu126` for V100 … H100 and GH200, `:cu130` also for Blackwell and the GB10 (amd64 and arm64):
 
 ```bash
 mkdir -p ~/fno-runs/test01 && cd ~/fno-runs/test01
@@ -139,7 +139,7 @@ glacier-ml-fno is the former FNO4d; its last state is the tag `fno4d-final` ([hi
 
 # Get started
 
-There are two ways to run glacier-ml-fno. On **Linux with an NVIDIA GPU** (a workstation, a cluster, a cloud instance, the GB10) the training image has everything installed: pull it, copy the configs, train. **From a clone**, `tools/install/install.sh` installs the packages into a conda environment: the way to change the code, and the way on a Mac. Either way the default config trains on GLACIER's public test production, which it downloads from the OSDF by itself, with no login, and `evaluate.py` scores the checkpoint on the held-out events.
+There are two ways to run glacier-ml-fno. On **Linux with an NVIDIA GPU** (a workstation, a cluster, a cloud instance, the GB10) the glacier-ml-fno image has everything installed, GLACIER included: pull it, copy the configs, train, and run a model in a GLACIER job. **From a clone**, `tools/install/install.sh` installs the packages into a conda environment: the way to change the code, and the way on a Mac. Either way the default config trains on GLACIER's public test production, which it downloads from the OSDF by itself, with no login, and `evaluate.py` scores the checkpoint on the held-out events.
 
 ```mermaid
 flowchart LR
@@ -151,11 +151,11 @@ flowchart LR
   C2 --> D2["evaluate.py --config config_eval.yaml"]
 ```
 
-| Your machine and aim                                       | Route                                                                                                                                                                                                                                                                                     |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Linux with an NVIDIA GPU, to train and evaluate            | the training image, `:cu126` (V100 … H100, GH200) or `:cu130` (also Blackwell and the GB10), with Docker or Apptainer: [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md)                                                                                 |
-| Linux with an NVIDIA GPU, to change the code               | a clone with `install.sh` on GLACIER's `js_fno`, or a clone mounted into the image ([Developing with the image](https://glacier-hic.github.io/glacier-ml-fno/start/container/#developing-with-the-image)): [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md) |
-| Mac (Apple Silicon), PyTorch on the CPU and MLX on the GPU | a clone with `install.sh` on an MLX conda environment: [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md)                                                                                                                                                     |
+| Your machine and aim                                                    | Route                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Linux with an NVIDIA GPU, to train, evaluate and run a model in GLACIER | the image, `:cu126` (V100 … H100, GH200) or `:cu130` (also Blackwell and the GB10), with Docker or Apptainer: [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md)                                                                                          |
+| Linux with an NVIDIA GPU, to change the code                            | a clone with `install.sh` on GLACIER's `js_fno`, or a clone mounted into the image ([Developing with the image](https://glacier-hic.github.io/glacier-ml-fno/start/container/#developing-with-the-image)): [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md) |
+| Mac (Apple Silicon), PyTorch on the CPU and MLX on the GPU              | a clone with `install.sh` on an MLX conda environment: [Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md)                                                                                                                                                     |
 
 | You need                                                                                                                             | For                                                             |
 | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
@@ -169,7 +169,7 @@ flowchart LR
 
   ______________________________________________________________________
 
-  Linux with an NVIDIA GPU: the training image with Docker or Apptainer, a first run step by step, SLURM, the OSDF from inside.
+  Linux with an NVIDIA GPU: the image (training and GLACIER) with Docker or Apptainer, a first run step by step, a model in a GLACIER job, SLURM, the OSDF from inside.
 
   [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md)
 
@@ -199,9 +199,9 @@ flowchart LR
 
 # Install
 
-Linux with an NVIDIA GPU: the training image needs no install
+Linux with an NVIDIA GPU: the image needs no install
 
-To train and evaluate on Linux with an NVIDIA GPU (a workstation, a cluster, a cloud instance, the GB10), pull `ghcr.io/glacier-hic/glacier-ml-fno:cu126` or `:cu130`; PyTorch with CUDA, `glacierfno`, the neuraloperator fork and the OSDF tools are in it: [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md). Install from a clone, as on this page, to change the code, to work next to a GLACIER checkout in `js_fno`, or on a Mac.
+To train and evaluate on Linux with an NVIDIA GPU (a workstation, a cluster, a cloud instance, the GB10), pull `ghcr.io/glacier-hic/glacier-ml-fno:cu126` or `:cu130`; PyTorch with CUDA, `glacierfno`, the neuraloperator fork, the OSDF tools and GLACIER (to run a model in a job) are in it: [Container](https://glacier-hic.github.io/glacier-ml-fno/start/container/index.md). Install from a clone, as on this page, to change the code, to work next to a GLACIER checkout in `js_fno`, or on a Mac.
 
 ```bash
 docker run --rm -it --gpus all --ipc=host --user "$(id -u):$(id -g)" \
@@ -339,29 +339,42 @@ mkdocs build --strict                  # into _site/
 
 # Container: clusters and cloud GPUs
 
-`ghcr.io/glacier-hic/glacier-ml-fno` trains glacier-ml-fno's models on a cluster or a cloud GPU instance with no setup beyond pulling the image: PyTorch with CUDA, `glacierfno` and the neuraloperator fork at a fixed commit, pyglacier's Python parts, the OSDF tools (pelicanfs, the `pelican` CLI and `glacier-osdf`) and Google Cloud Storage for Python. It is built by the manual workflow [`docker-train.yml`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/.github/workflows/docker-train.yml) from [`Dockerfile.train`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/packaging/container/Dockerfile.train).
+`ghcr.io/glacier-hic/glacier-ml-fno` is one image to train glacier-ml-fno's models and to run them in GLACIER, on a cluster or a cloud GPU instance, with no setup beyond pulling it. From 0.4.0 on it is GLACIER's production image ([`glacier-prod`](https://glacier-hic.github.io/glacier/install/container/)) with three additions: PyTorch with CUDA, and `glacierfno` and the neuraloperator fork at a fixed commit.
+
+GLACIER's production image provides:
+
+- X-SCAPE with MUSIC4GPU, iSS, 3dMCGlauber, MATTER + LBT and the LBT tables;
+- pyglacier with its compiled core;
+- glacier-contrib with PyFnoHydro3d, the FNO as a job's hydro;
+- the analysis packages and Jupyter;
+- the OSDF tools: pelicanfs, the `pelican` CLI and `glacier-osdf`.
+
+The same container trains a model, runs it as the hydro of a GLACIER job (jets included) and runs GLACIER's own productions. It is built by the manual workflow [`docker-train.yml`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/.github/workflows/docker-train.yml) from [`Dockerfile.train`](https://github.com/glacier-hic/glacier-ml-fno/blob/main/packaging/container/Dockerfile.train), on a fixed `glacier-prod` tag that `BUILD_INFO.txt` names.
 
 | tag     | GPUs                                                    | host driver   |
 | ------- | ------------------------------------------------------- | ------------- |
 | `cu126` | V100, A100, A10, L40S, H100, GH200 (sm_70–sm_90)        | R560 or later |
 | `cu130` | the same and Blackwell: B200, GB200, RTX 50xx, the GB10 | R580 or later |
 
-Both are multi-arch (amd64 and arm64: x86 nodes, GH200, the GB10). PyTorch's arm64 wheels are built for fewer GPUs: `cu126` for sm_80 and sm_90 (A100, GH200), `cu130` for sm_80 to sm_120. `cu126` and `cu130` move to the latest build; `cu126-<YYYYMMDD>-<commit>` stays, and `cu126-glacier-v0.1.0` is a release. Pin a dated or release tag for a campaign, so every job runs the same code. `glacier-fno-check` says if the GPU needs the other variant.
+Both are multi-arch (amd64 and arm64: x86 nodes, GH200, the GB10). The image is about 10 GB, 4–5 GB more than `glacier-prod`, for PyTorch and its CUDA libraries. PyTorch's arm64 wheels are built for fewer GPUs: `cu126` for sm_80 and sm_90 (A100, GH200), `cu130` for sm_80 to sm_120. `cu126` and `cu130` move to the latest build; `cu126-<YYYYMMDD>-<commit>` stays, and `cu126-glacier-v0.4.0` is a release. Up to 0.2.0 the image was for training only, and the 0.2.0 tags still are; there is no 0.3.0 (no X-SCAPE, pyglacier without its compiled core). Pin a dated or release tag for a campaign, so every job runs the same code. `glacier-fno-check` says if the GPU needs the other variant.
 
 The 3+1D models are work in progress, not validated or published. On your own machine, the conda install ([Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md)) is the alternative; data in and out of the OSDF from Python and the configs: [Remote data](https://glacier-hic.github.io/glacier-ml-fno/data/remote/index.md).
 
 ## In the image
 
-| path or command                           | what                                                                                                                                                                                  |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/opt/glacier-ml-fno`                     | the repository at the build's commit, installed editable; `BUILD_INFO.txt` names the commits                                                                                          |
-| `/opt/venv`                               | Python 3.12 with torch, on the `PATH`                                                                                                                                                 |
-| `/work`                                   | the working directory: mount yours here                                                                                                                                               |
-| `glacier-fno-init [DIR]`                  | copy `config.yaml`, `config_resume.yaml`, `config_eval.yaml` into DIR (the data cache set to `./data/cache`)                                                                          |
-| `glacier-fno-check`                       | the build, the GPU, `/dev/shm`, a read from the public OSDF namespace                                                                                                                 |
-| `fno-train`, `fno-resume`, `fno-evaluate` | `workflow_torch/train.py`, `resume.py`, `evaluate.py`, run in the current directory                                                                                                   |
-| `glacier-osdf`                            | glacier's `js_osdf.py`: `login`, `ls`, `download`, `upload`, `du`, `rm` on the OSDF; also as `js_osdf` and `js_osdf.py`, so GLACIER's instructions work as written (without the `./`) |
-| `pelican`                                 | the Pelican CLI: `pelican object get/put`, the last resort                                                                                                                            |
+| path or command                                                 | what                                                                                                                                                                                  |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/opt/glacier-ml-fno`                                           | the repository at the build's commit, installed editable; `BUILD_INFO.txt` names the commits, the `glacier-prod` base and its GLACIER and glacier-contrib commits                     |
+| `/opt/glacier`, `/opt/X-SCAPE`                                  | GLACIER at the base's commit and its X-SCAPE build (`BUILD_INFO.txt` there lists every component)                                                                                     |
+| `/opt/miniforge3/envs/xscape`                                   | Python 3.12 with pyglacier (compiled core), PyTorch and glacierfno, on the `PATH`                                                                                                     |
+| `/work`                                                         | the working directory: mount yours here                                                                                                                                               |
+| `glacier-fno-init [DIR]`                                        | copy `config.yaml`, `config_resume.yaml`, `config_eval.yaml` into DIR (the data cache set to `./data/cache`)                                                                          |
+| `glacier-fno-check`                                             | the build, GLACIER (the compiled core, PyFnoHydro3d), the GPU, `/dev/shm`, a read from the public OSDF namespace                                                                      |
+| `glacier-fno-live`                                              | a GLACIER job with a trained run as the hydro (glacier-contrib's `run_fno_live.py`); `--jets` adds MATTER + LBT ([below](#running-a-model-in-glacier))                                |
+| `glacier-hadronize`, `glacier-examples`, `glacier-jupyter`, ... | GLACIER's commands, as in `glacier-prod`                                                                                                                                              |
+| `fno-train`, `fno-resume`, `fno-evaluate`                       | `workflow_torch/train.py`, `resume.py`, `evaluate.py`, run in the current directory                                                                                                   |
+| `glacier-osdf`                                                  | glacier's `js_osdf.py`: `login`, `ls`, `download`, `upload`, `du`, `rm` on the OSDF; also as `js_osdf` and `js_osdf.py`, so GLACIER's instructions work as written (without the `./`) |
+| `pelican`                                                       | the Pelican CLI: `pelican object get/put`, the last resort                                                                                                                            |
 
 ## How it works
 
@@ -378,11 +391,12 @@ IMAGE=ghcr.io/glacier-hic/glacier-ml-fno:cu130     # or :cu126
 docker pull "$IMAGE"
 ```
 
-Before the images are published, or to test a branch, build one instead (a few minutes; from a clone of the repository, in `packaging/container`):
+Before the images are published, or to test a branch, build one instead (about 10 minutes; from a clone of the repository, in `packaging/container`):
 
 ```bash
 docker build -t glacier-ml-fno:cu130-local -f Dockerfile.train \
-    --build-arg CUDA_VERSION=13.0.2 --build-arg TORCH_CUDA=cu130 --build-arg FNO_REF=main .
+    --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-20261217-dd5887c \
+    --build-arg TORCH_CUDA=cu130 --build-arg FNO_REF=main .
 IMAGE=glacier-ml-fno:cu130-local
 ```
 
@@ -470,6 +484,35 @@ docker run -d --name test01 --gpus all --ipc=host --user "$(id -u):$(id -g)" \
 docker logs -f test01
 ```
 
+## Running a model in GLACIER
+
+`glacier-fno-live` runs a GLACIER job with a trained run as the hydro, glacier-contrib's PyFnoHydro3d:
+
+- 3D MC-Glauber strings, deposited by MUSIC to τ = 0.5 fm/c;
+- the FNO's evolution, predicted on the GPU;
+- SurfaceFinder and iSS, which give the bulk hadrons;
+- with `--jets`, also PythiaGun with MATTER + LBT in the FNO's medium, and Colorless on the final partons, which give the jet hadrons.
+
+What it does, its options and its limits are on GLACIER's [3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/) page. A run needs three files of its `checkpoints/`; the trained runs are public on the OSDF ([Trained runs on the OSDF](https://glacier-hic.github.io/glacier-ml-fno/data/remote/#trained-runs-on-the-osdf)):
+
+```bash
+RUN=MV_s2                                  # the best run of the Au+Au larger check
+mkdir -p models/$RUN/checkpoints
+for f in config.yaml normalizer.npz best_model_state_dict.pt; do
+    pelican object get osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check/$RUN/checkpoints/$f \
+        models/$RUN/checkpoints/
+done
+export OMP_NUM_THREADS=5 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+glacier-fno-live --run models/$RUN --events 5 --string-gpu --out-dir fno_live
+glacier-fno-live --run models/$RUN --jets --pthat 30 40 --events 5 --string-gpu --out-dir fno_jet
+```
+
+The first writes `fno_live/…_hadrons.h5` (bulk). The second writes that and `fno_jet/…_hadrons_jet_frag.h5` (jets). An event takes about 6 s on the GB10, and the FNO's GPU peak is about 10 GB.
+
+Work in progress
+
+The models cover Au+Au 0–10 % at 200 GeV only. The freeze-out is ideal, and the medium does not respond to the jet.
+
 ## Docker: a cloud instance (Lambda, ...)
 
 The NVIDIA container toolkit must be on the host (Lambda's images have it).
@@ -534,7 +577,7 @@ glacier-osdf download runs/run01/checkpoints --to restore             # a run ba
 glacier-osdf status                                                   # who is logged in, for how long
 ```
 
-`glacier-osdf` checks every file it moves (CRC32C manifest), skips files already there, and retries; `glacier-osdf --help` and `/opt/glacier-osdf/README.md` have all options. On a cluster where the browser login is awkward, a bearer token works instead: `--token-file FILE` or `JS_OSDF_TOKEN_FILE=FILE`.
+`glacier-osdf` checks every file it moves (CRC32C manifest), skips files already there, and retries; `glacier-osdf --help` and `/opt/glacier/tools/remote_transfer/README.md` have all options. On a cluster where the browser login is awkward, a bearer token works instead: `--token-file FILE` or `JS_OSDF_TOKEN_FILE=FILE`.
 
 **The Pelican CLI,** if `glacier-osdf` fails:
 
@@ -551,7 +594,7 @@ The image can run code you are changing, not only the code it was built with. Th
 
 For real development, use a conda environment
 
-The image is lean, made for running. For day-to-day development, install from a clone into a conda environment ([Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md)): the same code and the same PyTorch, plus compilers, MLX on a Mac, Jupyter and an environment you can change. Use the mount below to try a branch or a fix on a machine that has only Docker or Apptainer (a cloud instance, a cluster), and a published image tag for the long runs, so their code is fixed and named in `BUILD_INFO.txt`.
+The image is made for running. For day-to-day development, install from a clone into a conda environment ([Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md)): the same code and the same PyTorch, plus compilers, MLX on a Mac, Jupyter and an environment you can change. Use the mount below to try a branch or a fix on a machine that has only Docker or Apptainer (a cloud instance, a cluster), and a published image tag for the long runs, so their code is fixed and named in `BUILD_INFO.txt`.
 
 ```bash
 cd ~/fno-runs/dev01                       # the run directory, mounted at /work as before
@@ -564,12 +607,12 @@ cd /work && fno-train                             # a run with your code
 
 With Apptainer: `apptainer exec --nv --bind ~/glacier-ml-fno:/opt/glacier-ml-fno,"$PWD:/work" --pwd /work IMAGE.sif fno-train`.
 
-| Works inside                                            | Needs the conda environment or a new image                                                                                     |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| edited Python code, configs, new scripts                | a new dependency or a changed `pyproject.toml` (the image's venv is read-only for your user; what you install is gone at exit) |
-| `pytest`, `git status` / `git diff`, `nano`, `less`     | compiling (the C++ library, packages with C extensions): no compilers in the image                                             |
-| the GPU, the OSDF tools                                 | MLX, Jupyter                                                                                                                   |
-| VS Code's Dev Containers, "Attach to Running Container" | `git commit`: HOME is `/work` inside, so your git identity and credentials are on the host; commit there                       |
+| Works inside                                            | Needs the conda environment or a new image                                                                                       |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| edited Python code, configs, new scripts                | a new dependency or a changed `pyproject.toml` (the image's Python is read-only for your user; what you install is gone at exit) |
+| `pytest`, `git status` / `git diff`, `nano`, `less`     | compiling (the C++ library, packages with C extensions): no compilers in the image                                               |
+| the GPU, the OSDF tools, Jupyter (`glacier-jupyter`)    | MLX                                                                                                                              |
+| VS Code's Dev Containers, "Attach to Running Container" | `git commit`: HOME is `/work` inside, so your git identity and credentials are on the host; commit there                         |
 
 The mounted clone must keep the repository's layout (`python/`, `external/`, `workflow_torch/`), and needs no install of its own.
 
@@ -577,7 +620,8 @@ The mounted clone must keep the repository's layout (`python/`, `external/`, `wo
 
 ```bash
 gh workflow run docker-train.yml                                   # cu126 + cu130, amd64 + arm64
-gh workflow run docker-train.yml -f fno_ref=glacier-v0.1.0         # a release: + cu126-glacier-v0.1.0
+gh workflow run docker-train.yml -f fno_ref=glacier-v0.4.0         # a release: + cu126-glacier-v0.4.0
+gh workflow run docker-train.yml -f glacier_tag=v1.3.0             # on another glacier-prod build
 gh workflow run docker-train.yml -f variants=cu130 -f platforms=arm64 -f push=false   # a test
 ```
 
@@ -586,10 +630,17 @@ Locally, from this folder (the code is cloned at `FNO_REF`):
 ```bash
 docker build -t glacier-ml-fno:cu126 -f Dockerfile.train .
 docker build -t glacier-ml-fno:cu130 -f Dockerfile.train \
-    --build-arg CUDA_VERSION=13.0.2 --build-arg TORCH_CUDA=cu130 --build-arg FNO_REF=my-branch .
+    --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-20261217-dd5887c \
+    --build-arg TORCH_CUDA=cu130 --build-arg FNO_REF=my-branch .
 ```
 
-Build arguments: `TORCH_VERSION` (2.11.0), `TORCH_CUDA` (cu126), `CUDA_VERSION` (of the `nvidia/cuda` base: 12.6.3), `FNO_REPO`, `FNO_REF` (main), `PELICAN_VERSION`. pyglacier and `glacier-osdf` come from the glacier commit `tools/install/install.sh` pins (`PYGLACIER_PIN`).
+Build arguments:
+
+- `GLACIER_IMAGE`: the `glacier-prod` base, a fixed tag of the same CUDA variant; default `cu126-20261217-dd5887c`, GLACIER `main` with glacier-contrib's PyFnoHydro3d;
+- `TORCH_VERSION` (2.11.0) and `TORCH_CUDA` (cu126);
+- `FNO_REPO` and `FNO_REF` (main).
+
+pyglacier, the X-SCAPE build, glacier-contrib, `glacier-osdf` and the Pelican CLI come from the base. The base's numpy, h5py, hdf5plugin, PyYAML and pelicanfs are kept: pyglacier's core is compiled against that numpy.
 
 # Quick start: train on the test production
 
@@ -1248,6 +1299,24 @@ domain_padding: {eta: 0.125, tau: 0.0625}   # 32 -> 40 eta cells, 111 -> 125 tau
 ```
 
 It is a number (every axis), a list `[x, y, eta, tau]` or a dict; x and y need none, since the transverse edges are vacuum. The padding has no weights, so the checkpoint is the same; `evaluate.py` and `resume.py` take the key from the training config. Memory and time grow with the padded grid (the example above: about +40 % of the activations). Only `model_type: fno`; the causal and LOGLO models refuse it.
+
+## The output gate
+
+A Fourier layer represents the steep edge of the fireball with a few smooth global modes, so it rings, and the ringing spills into the vacuum. That's the halo and the corner structure of the predicted velocities.
+
+With `output_gate: all` the FNO predicts one channel more. That channel, through a sigmoid, multiplies the fields cell by cell, so the network can switch a cell off. Zero in the normalized space is the vacuum: e = 0, since the energy normalizations only rescale, and Bjorken flow for the `minus_tanh_eta` and `four_velocity` targets. A closed gate therefore writes what `fill_vacuum` writes by hand afterwards.
+
+`output_gate: velocity` gates the three velocity channels only. The gate has no loss of its own and is learned with the fields; the idea follows the gated spatial mask of TC-QGP (S. Lee et al., AI4Physics workshop at ICML 2026).
+
+```yaml
+output_gate: all          # all | velocity | null
+factorization: tucker     # optional: Tucker-factorized spectral weights
+rank: 0.15
+```
+
+The model is `glacierfno.gated_fno.GatedFNO`, a subclass of `FNO`, so checkpoints save and load as for `fno`; its projection has one output channel more.
+
+`factorization: tucker` with `rank: 0.15` cuts the parameters from 151 M to 51 M and the checkpoint from 6.8 to 1.2 GB. It does not cut the GPU memory: 31.2 GB on the GB10 for one epoch of the test production, the same as dense, because the activations dominate. MLX runs such a model (densified on loading) but cannot train it.
 
 ## What it costs in memory
 
@@ -1947,10 +2016,11 @@ The two data-driven names reach exactly 1 because the table was fitted on these 
 
 `normalization: vz_target:` sets what the model learns for the velocity channel 3, after whichever energy normalization `name` selects:
 
-| `vz_target`      | channel 3 becomes                                      |
-| ---------------- | ------------------------------------------------------ |
-| `raw` (default)  | `$v_z$`, the Cartesian lab-frame velocity              |
-| `minus_tanh_eta` | `$v_z - \tanh\eta_s$`, the deviation from Bjorken flow |
+| `vz_target`      | channel 3 becomes                                                                       |
+| ---------------- | --------------------------------------------------------------------------------------- |
+| `raw` (default)  | `$v_z$`, the Cartesian lab-frame velocity                                               |
+| `minus_tanh_eta` | `$v_z - \tanh\eta_s$`, the deviation from Bjorken flow                                  |
+| `four_velocity`  | channels 1–3 become the four-velocity in Milne coordinates, `$(u^x, u^y, \tau u^\eta)$` |
 
 The files carry the Cartesian `$v_z$` (MUSIC boosts its Milne `$u^\eta$` to the lab frame). With Bjorken-like flow `$v_z \approx \tanh\eta_s$`, which runs from about −1 to +1 across the `$\eta_s$` grid. The spectral layers treat `$\eta_s$` as periodic, so they see a jump of about 2 where the two edges meet; the modes they keep cannot represent it, and the error rings across the whole `$\eta_s$` range, odd in `$\eta_s$`. The difference `$v_z - \tanh\eta_s$` is small and has no jump: keeping half of the `$\eta_s$` modes of the 64 × 64 × 32 test grid leaves an rms error of 0.068 for `$v_z$` and 0.0006 for the difference (cells with `$e > 0.1$` GeV/fm³). Since `$\tanh$` is odd, the difference changes sign under `$\eta_s \to -\eta_s$` like `$v_z$` does, so `$\eta$`-mirror augmentation stays valid.
 
@@ -1959,8 +2029,19 @@ The inverse adds `$\tanh\eta_s$` back and caps `$|v_z|$` at 1. The setting is sa
 ```yaml
 normalization:
   name: etau75_3d
-  vz_target: minus_tanh_eta   # raw | minus_tanh_eta
+  vz_target: minus_tanh_eta   # raw | minus_tanh_eta | four_velocity
 ```
+
+### The four-velocity target
+
+`four_velocity` replaces all three velocity channels:
+
+`$u^x = \gamma v_x,\qquad u^y = \gamma v_y,\qquad \tau u^\eta = \gamma\,(v_z\cosh\eta_s - \sinh\eta_s), \qquad \gamma = (1 - v^2)^{-1/2}.$`
+
+- **Bjorken flow is 0,** as with `minus_tanh_eta`, so there is no jump at the periodic `$\eta_s$` wrap either.
+- **The inverse keeps every speed below c.** It computes `$u^\tau = \sqrt{1 + u^2}$`, then `$u^t = u^\tau\cosh\eta_s + \tau u^\eta\sinh\eta_s$` and `$u^z = u^\tau\sinh\eta_s + \tau u^\eta\cosh\eta_s$`, and `$v = (u^x, u^y, u^z)/u^t$`. That gives `$|v| < 1$` for any network output. With `$v$` as the target, the larger-check models put a few percent of the dilute edge's cells at or past c.
+- **Vacuum cells get Bjorken flow.** GLACIER's files store cells with `$e = 0$` at rest in the lab, where `$\tau u^\eta = -\sinh\eta_s$` would reach about 60 at the `$\eta_s$` edges. Their target is 0, which is also what `fill_vacuum` writes and what a closed output gate gives.
+- **Each component is clipped** to `$|u| \le 10$`. In matter (`$e > 0.05$` GeV/fm³) `$|u^x|$` stays below about 3. The dilute edge (`$e < 10^{-3}$`) reaches 15, so train with the vacuum velocity mask.
 
 ## How a run uses it
 
@@ -2381,16 +2462,16 @@ total time: 50.2s
 
 ### Normalization, grid and windowing
 
-| key                               | default        | meaning                                                                                                                                                           |
-| --------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `normalization.name`              | `none`         | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md))       |
-| `normalization.alpha`             | `1.0`          | exponent of `cosh_etau75_3d`                                                                                                                                      |
-| `normalization.vz_target`         | `raw`          | `raw`, or `minus_tanh_eta`: train on vz − tanh(ηs), the deviation from Bjorken flow ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md)) |
-| `norm_chunk_size`                 | `64`           | events per chunk when fitting a data-driven table from a non-lazy source                                                                                          |
-| `downsample`                      | off            | `spatial_factor`, `tau_stride`, `reduce`: coarsen the grid before the slices ([Downsampling](https://glacier-hic.github.io/glacier-ml-fno/data/tools/index.md))   |
-| `train_ratio`                     | `0.8`          | fraction of rows for training                                                                                                                                     |
-| `xyslice`, `etaslice`, `tauslice` | `[null, null]` | Python slices `[start, stop]` of the grid; `[null, -1]` drops the last bin                                                                                        |
-| `windowing`                       | `trajectory`   | how `x`/`y` are cut from an event ([Windowing](https://glacier-hic.github.io/glacier-ml-fno/train/windowing/index.md))                                            |
+| key                               | default        | meaning                                                                                                                                                                                                    |
+| --------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `normalization.name`              | `none`         | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md))                                                |
+| `normalization.alpha`             | `1.0`          | exponent of `cosh_etau75_3d`                                                                                                                                                                               |
+| `normalization.vz_target`         | `raw`          | `raw`; `minus_tanh_eta`: train on vz − tanh(ηs), the deviation from Bjorken flow; or `four_velocity`: train on (ux, uy, τuη) ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md)) |
+| `norm_chunk_size`                 | `64`           | events per chunk when fitting a data-driven table from a non-lazy source                                                                                                                                   |
+| `downsample`                      | off            | `spatial_factor`, `tau_stride`, `reduce`: coarsen the grid before the slices ([Downsampling](https://glacier-hic.github.io/glacier-ml-fno/data/tools/index.md))                                            |
+| `train_ratio`                     | `0.8`          | fraction of rows for training                                                                                                                                                                              |
+| `xyslice`, `etaslice`, `tauslice` | `[null, null]` | Python slices `[start, stop]` of the grid; `[null, -1]` drops the last bin                                                                                                                                 |
+| `windowing`                       | `trajectory`   | how `x`/`y` are cut from an event ([Windowing](https://glacier-hic.github.io/glacier-ml-fno/train/windowing/index.md))                                                                                     |
 
 ### Model
 
@@ -5321,6 +5402,20 @@ minus_tanh_eta  — vz - tanh(eta_s): the deviation from Bjorken flow.  Cartesia
                   energy normalisation, independent of ``name``; the inverse
                   adds tanh(eta_s) back and clips |vz| <= 1.  Needs the eta
                   grid (eta_min, deta) in grid_params.
+four_velocity   — all three velocity channels become the four-velocity in Milne
+                  coordinates: (u^x, u^y, tau u^eta) = gamma (vx, vy,
+                  vz cosh(eta_s) - sinh(eta_s)).  Bjorken flow is (0, 0, 0), as
+                  with minus_tanh_eta, and the inverse
+                  u^tau = sqrt(1 + u^2), v = (u^x, u^y, u^z) / u^t with
+                  u^t = u^tau cosh(eta_s) + tau u^eta sinh(eta_s),
+                  u^z = u^tau sinh(eta_s) + tau u^eta cosh(eta_s)
+                  gives |v| < 1 for any network output.  Vacuum cells (e <= 0;
+                  GLACIER's files store them at rest in the lab, where
+                  tau u^eta = -sinh(eta_s) would reach about 60 at the eta edges)
+                  get the target (0, 0, 0), Bjorken flow; each component is
+                  clipped to |u| <= FOUR_VELOCITY_MAX.  The dilute edge still
+                  carries large u (u^x up to about 15 at e < 1e-3): train with
+                  the vacuum velocity mask.
 ```
 
 YAML example
@@ -5329,7 +5424,7 @@ YAML example
 normalization:
   name: none          # default; change to one of the names above
   alpha: 1.0          # only used by cosh_etau75_3d
-  vz_target: raw      # raw | minus_tanh_eta
+  vz_target: raw      # raw | minus_tanh_eta | four_velocity
 ```
 
 #### `Normalizer(name: str, grid_params: dict, norm_cfg: dict)`
@@ -6917,7 +7012,7 @@ Read by `train.py`. `resume.py` reads the same keys ([below](#workflow_torchconf
 | ------------------------- | ------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `normalization.name`      | `none`              | `none`     | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md)) |
 | `normalization.alpha`     |                     | `1.0`      | exponent of cosh(η), read by `cosh_etau75_3d` only                                                                                                          |
-| `normalization.vz_target` | *commented* (`raw`) | `raw`      | `raw`, or `minus_tanh_eta`: train on vz − tanh(ηs); undone, with                                                                                            |
+| `normalization.vz_target` | *commented* (`raw`) | `raw`      | `raw`; `minus_tanh_eta`: train on vz − tanh(ηs), undone with                                                                                                |
 | `norm_chunk_size`         | `64`                | `64`       | events per chunk when the data-driven reference is fitted                                                                                                   |
 
 ### Downsampling
@@ -6962,14 +7057,16 @@ A mode other than `trajectory` with `loss_positions: all` needs a τ-safe `model
 
 ### Model
 
-| key               | in the config      | if missing | meaning                                                                                                                                                                                                                                                                                                                                                             |
-| ----------------- | ------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `model_type`      | `fno`              | `fno`      | `fno`, `causal_fno4d`, `causal_fno4d_tau_eta`, `loglo_tau_eta` ([Models](https://glacier-hic.github.io/glacier-ml-fno/models/index.md))                                                                                                                                                                                                                             |
-| `hidden_channels` | `16`               | *required* | width of the FNO layers                                                                                                                                                                                                                                                                                                                                             |
-| `n_modes`         | `[32, 32, 16, 16]` | *required* | Fourier modes `[x, y, eta, tau]`, one key for every model type; `fno` uses all four, the causal and LOGLO models the first three                                                                                                                                                                                                                                    |
-| `domain_padding`  | *commented*        | none       | `fno` only: fraction of each axis `[x, y, eta, tau]` zero-padded on both sides inside the network (after lifting, cropped before projection), so the periodic wrap lands in unscored cells; a number, a list or `{eta: 0.125, tau: 0.0625}` ([Domain padding](https://glacier-hic.github.io/glacier-ml-fno/models/fno4d/#domain-padding-against-the-periodic-wrap)) |
-| `causal_fno4d`    | *commented*        | `{}`       | keyword arguments of `CausalFNO4D` / `CausalFNO4DTauEta`, below                                                                                                                                                                                                                                                                                                     |
-| `loglo_tau_eta`   | *commented*        | `{}`       | keyword arguments of `LogLoTauEta`, below                                                                                                                                                                                                                                                                                                                           |
+| key                     | in the config      | if missing | meaning                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------------- | ------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model_type`            | `fno`              | `fno`      | `fno`, `causal_fno4d`, `causal_fno4d_tau_eta`, `loglo_tau_eta` ([Models](https://glacier-hic.github.io/glacier-ml-fno/models/index.md))                                                                                                                                                                                                                             |
+| `hidden_channels`       | `16`               | *required* | width of the FNO layers                                                                                                                                                                                                                                                                                                                                             |
+| `n_modes`               | `[32, 32, 16, 16]` | *required* | Fourier modes `[x, y, eta, tau]`, one key for every model type; `fno` uses all four, the causal and LOGLO models the first three                                                                                                                                                                                                                                    |
+| `output_gate`           | *commented*        | none       | `fno` only: `all` or `velocity`. A learned gate on the fireball's support: one more output channel, through a sigmoid, multiplies the fields ([The output gate](https://glacier-hic.github.io/glacier-ml-fno/models/fno4d/#the-output-gate))                                                                                                                        |
+| `factorization`, `rank` | *commented*        | dense      | `fno` only: `tucker`, `cp` or `tt` spectral weights of relative `rank` (e.g. 0.15) instead of dense ones; trains in PyTorch only                                                                                                                                                                                                                                    |
+| `domain_padding`        | *commented*        | none       | `fno` only: fraction of each axis `[x, y, eta, tau]` zero-padded on both sides inside the network (after lifting, cropped before projection), so the periodic wrap lands in unscored cells; a number, a list or `{eta: 0.125, tau: 0.0625}` ([Domain padding](https://glacier-hic.github.io/glacier-ml-fno/models/fno4d/#domain-padding-against-the-periodic-wrap)) |
+| `causal_fno4d`          | *commented*        | `{}`       | keyword arguments of `CausalFNO4D` / `CausalFNO4DTauEta`, below                                                                                                                                                                                                                                                                                                     |
+| `loglo_tau_eta`         | *commented*        | `{}`       | keyword arguments of `LogLoTauEta`, below                                                                                                                                                                                                                                                                                                                           |
 
 `causal_fno4d:` (the config's commented example sets `n_layers: 7`, `tau_max: 12.4`, `eta_max: 5.0`); the defaults are the constructor's, except `eta_max`:
 
@@ -7224,17 +7321,18 @@ glacier-ml-fno was **FNO4d**. On 2026-12-14 the repository moved to the glacier-
 
 ## Timeline
 
-| date            | where                                                 | what                                                                                                                                                                                                                                                                                                                      |
-| --------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-05-10      | Codeberg, `jhputschke/FNO4d`                          | first commit: the 4D fork of neuraloperator, the MLX port, training scripts                                                                                                                                                                                                                                               |
-| 2026-05 – 06    | Codeberg                                              | tags `0.1` to `0.7.6`: install scripts, training refactored into `loc_libs` with YAML configs and normalization, GCS data, evaluation metrics, the C++/MLX inference library (#12), τ/η embedding (#15, `0.7`), `CausalFNO4D` (#16), the embedding grid stored with the model (#17, `0.7.5`), downsampling (#18, `0.7.6`) |
-| 2026-06 – 07    | Codeberg                                              | DataLoader fork safety (#19), the unified data pipeline (#20)                                                                                                                                                                                                                                                             |
-| 2026-09         | Codeberg                                              | iterative rollout and the `LogLoTauEta` trunk, ported to MLX (#21); `fast_data`, a standalone 3+1D hydro generator, and its comparison with MUSIC (#22, #23, #24); the HDF5 pair files of js-contrib (#25), Blosc-zstd compression (#26), repeated-collision checks (#27)                                                 |
-| 2026-10 – 11    | Codeberg                                              | shared-background pair files, training on `arr`, `arr_bg` or both legs (#28); the `fast_data` liquefier in the Bjorken frame (#29, #30)                                                                                                                                                                                   |
-| 2026-11-07      | Codeberg and the private GitHub repository `FNO4dDev` | the last FNO4d commit, tagged `fno4d-final`                                                                                                                                                                                                                                                                               |
-| 2026-12-14      | GitHub, `glacier-hic/glacier-ml-fno`                  | the private repository transferred to glacier-hic; cleanup, the `glacierfno` package, the reader on `pyglacier.evolution_layout`; public                                                                                                                                                                                  |
-| 2026-12-15      |                                                       | training on the full grid by default; fixes found while writing this site (below); the first release, `glacier-v0.1.0` ([CHANGELOG](https://github.com/glacier-hic/glacier-ml-fno/blob/main/CHANGELOG.md))                                                                                                                |
-| 2026-12-15 – 16 |                                                       | the training image (#8); the vz target, the one-sided H1 loss and other training options, field diagnostics and the evaluation viewers (#9); release `glacier-v0.2.0`                                                                                                                                                     |
+| date            | where                                                 | what                                                                                                                                                                                                                                                                                                                                                                                               |
+| --------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-05-10      | Codeberg, `jhputschke/FNO4d`                          | first commit: the 4D fork of neuraloperator, the MLX port, training scripts                                                                                                                                                                                                                                                                                                                        |
+| 2026-05 – 06    | Codeberg                                              | tags `0.1` to `0.7.6`: install scripts, training refactored into `loc_libs` with YAML configs and normalization, GCS data, evaluation metrics, the C++/MLX inference library (#12), τ/η embedding (#15, `0.7`), `CausalFNO4D` (#16), the embedding grid stored with the model (#17, `0.7.5`), downsampling (#18, `0.7.6`)                                                                          |
+| 2026-06 – 07    | Codeberg                                              | DataLoader fork safety (#19), the unified data pipeline (#20)                                                                                                                                                                                                                                                                                                                                      |
+| 2026-09         | Codeberg                                              | iterative rollout and the `LogLoTauEta` trunk, ported to MLX (#21); `fast_data`, a standalone 3+1D hydro generator, and its comparison with MUSIC (#22, #23, #24); the HDF5 pair files of js-contrib (#25), Blosc-zstd compression (#26), repeated-collision checks (#27)                                                                                                                          |
+| 2026-10 – 11    | Codeberg                                              | shared-background pair files, training on `arr`, `arr_bg` or both legs (#28); the `fast_data` liquefier in the Bjorken frame (#29, #30)                                                                                                                                                                                                                                                            |
+| 2026-11-07      | Codeberg and the private GitHub repository `FNO4dDev` | the last FNO4d commit, tagged `fno4d-final`                                                                                                                                                                                                                                                                                                                                                        |
+| 2026-12-14      | GitHub, `glacier-hic/glacier-ml-fno`                  | the private repository transferred to glacier-hic; cleanup, the `glacierfno` package, the reader on `pyglacier.evolution_layout`; public                                                                                                                                                                                                                                                           |
+| 2026-12-15      |                                                       | training on the full grid by default; fixes found while writing this site (below); the first release, `glacier-v0.1.0` ([CHANGELOG](https://github.com/glacier-hic/glacier-ml-fno/blob/main/CHANGELOG.md))                                                                                                                                                                                         |
+| 2026-12-15 – 16 |                                                       | the training image (#8); the vz target, the one-sided H1 loss and other training options, field diagnostics and the evaluation viewers (#9); release `glacier-v0.2.0`                                                                                                                                                                                                                              |
+| 2026-12-16 – 17 |                                                       | the larger check on Au+Au (#11); `FnoPredictor`, `predict.py` and the hadronic validation (#12); `training_view`, for glacier-contrib's PyFnoHydro3d, which runs a model as the hydro of a GLACIER job (#13); one image to train and to run in GLACIER, on GLACIER's production image (#14); the four-velocity target, the output gate and factorized weights; release `glacier-v0.4.0` (no 0.3.0) |
 
 ## What changed in the move
 

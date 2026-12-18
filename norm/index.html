@@ -2357,6 +2357,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="The vz target">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-four-velocity-target" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The four-velocity target
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2660,6 +2677,10 @@ whichever energy normalization <code>name</code> selects:</p>
 <td><code>minus_tanh_eta</code></td>
 <td><span class="arithmatex">\(v_z - \tanh\eta_s\)</span>, the deviation from Bjorken flow</td>
 </tr>
+<tr>
+<td><code>four_velocity</code></td>
+<td>channels 1–3 become the four-velocity in Milne coordinates, <span class="arithmatex">\((u^x, u^y, \tau u^\eta)\)</span></td>
+</tr>
 </tbody>
 </table>
 <p>The files carry the Cartesian <span class="arithmatex">\(v_z\)</span> (MUSIC boosts its Milne <span class="arithmatex">\(u^\eta\)</span> to the lab frame). With
@@ -2676,8 +2697,27 @@ augmentation stays valid.</p>
 existed loads as <code>raw</code>. It needs the <span class="arithmatex">\(\eta_s\)</span> grid (<code>eta_min</code>, <code>deta</code>), which every run has.</p>
 <div class="language-yaml highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nt">normalization</span><span class="p">:</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">etau75_3d</span>
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span><span class="nt">vz_target</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">minus_tanh_eta</span><span class="w">   </span><span class="c1"># raw | minus_tanh_eta</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span><span class="nt">vz_target</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">minus_tanh_eta</span><span class="w">   </span><span class="c1"># raw | minus_tanh_eta | four_velocity</span>
 </code></pre></div>
+<h3 id="the-four-velocity-target">The four-velocity target<a class="headerlink" href="#the-four-velocity-target" title="Permanent link">¶</a></h3>
+<p><code>four_velocity</code> replaces all three velocity channels:</p>
+<div class="arithmatex">\[u^x = \gamma v_x,\qquad u^y = \gamma v_y,\qquad \tau u^\eta = \gamma\,(v_z\cosh\eta_s - \sinh\eta_s),
+\qquad \gamma = (1 - v^2)^{-1/2}.\]</div>
+<ul>
+<li><strong>Bjorken flow is 0,</strong> as with <code>minus_tanh_eta</code>, so there is no jump at the periodic
+  <span class="arithmatex">\(\eta_s\)</span> wrap either.</li>
+<li><strong>The inverse keeps every speed below c.</strong> It computes <span class="arithmatex">\(u^\tau = \sqrt{1 + u^2}\)</span>, then
+  <span class="arithmatex">\(u^t = u^\tau\cosh\eta_s + \tau u^\eta\sinh\eta_s\)</span> and
+  <span class="arithmatex">\(u^z = u^\tau\sinh\eta_s + \tau u^\eta\cosh\eta_s\)</span>, and <span class="arithmatex">\(v = (u^x, u^y, u^z)/u^t\)</span>. That
+  gives <span class="arithmatex">\(|v| &lt; 1\)</span> for any network output. With <span class="arithmatex">\(v\)</span> as the target, the larger-check models put
+  a few percent of the dilute edge's cells at or past c.</li>
+<li><strong>Vacuum cells get Bjorken flow.</strong> GLACIER's files store cells with <span class="arithmatex">\(e = 0\)</span> at rest in the
+  lab, where <span class="arithmatex">\(\tau u^\eta = -\sinh\eta_s\)</span> would reach about 60 at the <span class="arithmatex">\(\eta_s\)</span> edges. Their
+  target is 0, which is also what <code>fill_vacuum</code> writes and what a closed output gate gives.</li>
+<li><strong>Each component is clipped</strong> to <span class="arithmatex">\(|u| \le 10\)</span>. In matter (<span class="arithmatex">\(e &gt; 0.05\)</span> GeV/fm³) <span class="arithmatex">\(|u^x|\)</span> stays
+  below about 3. The dilute edge (<span class="arithmatex">\(e &lt; 10^{-3}\)</span>) reaches 15, so train with the vacuum velocity
+  mask.</li>
+</ul>
 <h2 id="how-a-run-uses-it">How a run uses it<a class="headerlink" href="#how-a-run-uses-it" title="Permanent link">¶</a></h2>
 <pre class="mermaid"><code>flowchart LR
   CFG["config.yaml&lt;br/&gt;normalization: name"] --&gt; BN["build_normalizer"]

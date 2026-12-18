@@ -2493,8 +2493,8 @@ trains on them, glacier-contrib runs the models in X-SCAPE.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio"><input id="__tabbed_1_2" name="__tabbed_1" type="radio"><div class="tabbed-labels"><label for="__tabbed_1_1">Linux + NVIDIA GPU: the container</label><label for="__tabbed_1_2">From a clone (conda)</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
-<p>The training image has PyTorch with CUDA, <code>glacierfno</code> and the OSDF tools; nothing to
-install. <code>:cu126</code> for V100 … H100 and GH200, <code>:cu130</code> also for Blackwell and the GB10
+<p>The image has PyTorch with CUDA, <code>glacierfno</code>, the OSDF tools and GLACIER itself (a trained
+model runs as a job's hydro); nothing to install. <code>:cu126</code> for V100 … H100 and GH200, <code>:cu130</code> also for Blackwell and the GB10
 (amd64 and arm64):</p>
 <div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>~/fno-runs/test01<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">cd</span><span class="w"> </span>~/fno-runs/test01
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-it<span class="w"> </span>--gpus<span class="w"> </span>all<span class="w"> </span>--ipc<span class="o">=</span>host<span class="w"> </span>--user<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="s2">:</span><span class="k">$(</span>id<span class="w"> </span>-g<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>

@@ -893,6 +893,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#running-a-model-in-glacier" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Running a model in GLACIER
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#docker-a-cloud-instance-lambda" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2467,6 +2478,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#running-a-model-in-glacier" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Running a model in GLACIER
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#docker-a-cloud-instance-lambda" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2547,12 +2569,24 @@
 
 
 <h1 id="container-clusters-and-cloud-gpus">Container: clusters and cloud GPUs<a class="headerlink" href="#container-clusters-and-cloud-gpus" title="Permanent link">¶</a></h1>
-<p><code>ghcr.io/glacier-hic/glacier-ml-fno</code> trains glacier-ml-fno's models on a cluster or a cloud GPU
-instance with no setup beyond pulling the image: PyTorch with CUDA, <code>glacierfno</code> and the
-neuraloperator fork at a fixed commit, pyglacier's Python parts, the OSDF tools (pelicanfs,
-the <code>pelican</code> CLI and <code>glacier-osdf</code>) and Google Cloud Storage for Python. It is built by the
-manual workflow <a href="https://github.com/glacier-hic/glacier-ml-fno/blob/main/.github/workflows/docker-train.yml"><code>docker-train.yml</code></a> from
-<a href="https://github.com/glacier-hic/glacier-ml-fno/blob/main/packaging/container/Dockerfile.train"><code>Dockerfile.train</code></a>.</p>
+<p><code>ghcr.io/glacier-hic/glacier-ml-fno</code> is one image to train glacier-ml-fno's models and to run
+them in GLACIER, on a cluster or a cloud GPU instance, with no setup beyond pulling it. From
+0.4.0 on it is GLACIER's production image
+(<a href="https://glacier-hic.github.io/glacier/install/container/"><code>glacier-prod</code></a>) with three
+additions: PyTorch with CUDA, and <code>glacierfno</code> and the neuraloperator fork at a fixed commit.</p>
+<p>GLACIER's production image provides:</p>
+<ul>
+<li>X-SCAPE with MUSIC4GPU, iSS, 3dMCGlauber, MATTER + LBT and the LBT tables;</li>
+<li>pyglacier with its compiled core;</li>
+<li>glacier-contrib with PyFnoHydro3d, the FNO as a job's hydro;</li>
+<li>the analysis packages and Jupyter;</li>
+<li>the OSDF tools: pelicanfs, the <code>pelican</code> CLI and <code>glacier-osdf</code>.</li>
+</ul>
+<p>The same container trains a model, runs it as the hydro of a GLACIER job (jets included) and
+runs GLACIER's own productions. It is built by the manual workflow
+<a href="https://github.com/glacier-hic/glacier-ml-fno/blob/main/.github/workflows/docker-train.yml"><code>docker-train.yml</code></a> from
+<a href="https://github.com/glacier-hic/glacier-ml-fno/blob/main/packaging/container/Dockerfile.train"><code>Dockerfile.train</code></a>,
+on a fixed <code>glacier-prod</code> tag that <code>BUILD_INFO.txt</code> names.</p>
 <table>
 <thead>
 <tr>
@@ -2574,9 +2608,11 @@ manual workflow <a href="https://github.com/glacier-hic/glacier-ml-fno/blob/main
 </tr>
 </tbody>
 </table>
-<p>Both are multi-arch (amd64 and arm64: x86 nodes, GH200, the GB10). PyTorch's arm64 wheels
+<p>Both are multi-arch (amd64 and arm64: x86 nodes, GH200, the GB10). The image is about 10 GB,
+4–5 GB more than <code>glacier-prod</code>, for PyTorch and its CUDA libraries. PyTorch's arm64 wheels
 are built for fewer GPUs: <code>cu126</code> for sm_80 and sm_90 (A100, GH200), <code>cu130</code> for sm_80 to sm_120. <code>cu126</code> and <code>cu130</code> move to
-the latest build; <code>cu126-&lt;YYYYMMDD&gt;-&lt;commit&gt;</code> stays, and <code>cu126-glacier-v0.1.0</code> is a release.
+the latest build; <code>cu126-&lt;YYYYMMDD&gt;-&lt;commit&gt;</code> stays, and <code>cu126-glacier-v0.4.0</code> is a release.
+Up to 0.2.0 the image was for training only, and the 0.2.0 tags still are; there is no 0.3.0 (no X-SCAPE, pyglacier without its compiled core).
 Pin a dated or release tag for a campaign, so every job runs the same code.
 <code>glacier-fno-check</code> says if the GPU needs the other variant.</p>
 <p>The 3+1D models are work in progress, not validated or published. On your own machine, the
@@ -2593,11 +2629,15 @@ Python and the configs: <a href="../../data/remote/">Remote data</a>.</p>
 <tbody>
 <tr>
 <td><code>/opt/glacier-ml-fno</code></td>
-<td>the repository at the build's commit, installed editable; <code>BUILD_INFO.txt</code> names the commits</td>
+<td>the repository at the build's commit, installed editable; <code>BUILD_INFO.txt</code> names the commits, the <code>glacier-prod</code> base and its GLACIER and glacier-contrib commits</td>
 </tr>
 <tr>
-<td><code>/opt/venv</code></td>
-<td>Python 3.12 with torch, on the <code>PATH</code></td>
+<td><code>/opt/glacier</code>, <code>/opt/X-SCAPE</code></td>
+<td>GLACIER at the base's commit and its X-SCAPE build (<code>BUILD_INFO.txt</code> there lists every component)</td>
+</tr>
+<tr>
+<td><code>/opt/miniforge3/envs/xscape</code></td>
+<td>Python 3.12 with pyglacier (compiled core), PyTorch and glacierfno, on the <code>PATH</code></td>
 </tr>
 <tr>
 <td><code>/work</code></td>
@@ -2609,7 +2649,15 @@ Python and the configs: <a href="../../data/remote/">Remote data</a>.</p>
 </tr>
 <tr>
 <td><code>glacier-fno-check</code></td>
-<td>the build, the GPU, <code>/dev/shm</code>, a read from the public OSDF namespace</td>
+<td>the build, GLACIER (the compiled core, PyFnoHydro3d), the GPU, <code>/dev/shm</code>, a read from the public OSDF namespace</td>
+</tr>
+<tr>
+<td><code>glacier-fno-live</code></td>
+<td>a GLACIER job with a trained run as the hydro (glacier-contrib's <code>run_fno_live.py</code>); <code>--jets</code> adds MATTER + LBT (<a href="#running-a-model-in-glacier">below</a>)</td>
+</tr>
+<tr>
+<td><code>glacier-hadronize</code>, <code>glacier-examples</code>, <code>glacier-jupyter</code>, ...</td>
+<td>GLACIER's commands, as in <code>glacier-prod</code></td>
 </tr>
 <tr>
 <td><code>fno-train</code>, <code>fno-resume</code>, <code>fno-evaluate</code></td>
@@ -2638,11 +2686,12 @@ GB200, RTX 50xx) and the GB10. On the host:</p>
 <div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nv">IMAGE</span><span class="o">=</span>ghcr.io/glacier-hic/glacier-ml-fno:cu130<span class="w">     </span><span class="c1"># or :cu126</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>docker<span class="w"> </span>pull<span class="w"> </span><span class="s2">"</span><span class="nv">$IMAGE</span><span class="s2">"</span>
 </code></pre></div>
-<p>Before the images are published, or to test a branch, build one instead (a few minutes; from a
+<p>Before the images are published, or to test a branch, build one instead (about 10 minutes; from a
 clone of the repository, in <code>packaging/container</code>):</p>
 <div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span>glacier-ml-fno:cu130-local<span class="w"> </span>-f<span class="w"> </span>Dockerfile.train<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">    </span>--build-arg<span class="w"> </span><span class="nv">CUDA_VERSION</span><span class="o">=</span><span class="m">13</span>.0.2<span class="w"> </span>--build-arg<span class="w"> </span><span class="nv">TORCH_CUDA</span><span class="o">=</span>cu130<span class="w"> </span>--build-arg<span class="w"> </span><span class="nv">FNO_REF</span><span class="o">=</span>main<span class="w"> </span>.
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="nv">IMAGE</span><span class="o">=</span>glacier-ml-fno:cu130-local
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">    </span>--build-arg<span class="w"> </span><span class="nv">GLACIER_IMAGE</span><span class="o">=</span>ghcr.io/glacier-hic/glacier-prod:cu130-20261217-dd5887c<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span>--build-arg<span class="w"> </span><span class="nv">TORCH_CUDA</span><span class="o">=</span>cu130<span class="w"> </span>--build-arg<span class="w"> </span><span class="nv">FNO_REF</span><span class="o">=</span>main<span class="w"> </span>.
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="nv">IMAGE</span><span class="o">=</span>glacier-ml-fno:cu130-local
 </code></pre></div>
 <p><strong>2. Make a run directory</strong> and, to reuse an OSDF login the host already has, the folder for it:</p>
 <div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>~/fno-runs/test01/.config<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">cd</span><span class="w"> </span>~/fno-runs/test01
@@ -2708,16 +2757,48 @@ it detached so it outlives the shell:</p>
 <a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="w">    </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$HOME</span><span class="s2">/.config/js_osdf:/work/.config/js_osdf"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$IMAGE</span><span class="s2">"</span><span class="w"> </span>fno-train
 <a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>docker<span class="w"> </span>logs<span class="w"> </span>-f<span class="w"> </span>test01
 </code></pre></div>
+<h2 id="running-a-model-in-glacier">Running a model in GLACIER<a class="headerlink" href="#running-a-model-in-glacier" title="Permanent link">¶</a></h2>
+<p><code>glacier-fno-live</code> runs a GLACIER job with a trained run as the hydro, glacier-contrib's
+PyFnoHydro3d:</p>
+<ul>
+<li>3D MC-Glauber strings, deposited by MUSIC to τ = 0.5 fm/c;</li>
+<li>the FNO's evolution, predicted on the GPU;</li>
+<li>SurfaceFinder and iSS, which give the bulk hadrons;</li>
+<li>with <code>--jets</code>, also PythiaGun with MATTER + LBT in the FNO's medium, and Colorless on the final
+  partons, which give the jet hadrons.</li>
+</ul>
+<p>What it does, its options and its limits are on GLACIER's
+<a href="https://glacier-hic.github.io/glacier/contribs/fno3d/">3+1D FNO hydro</a> page. A run needs three
+files of its <code>checkpoints/</code>; the trained runs are public on the OSDF
+(<a href="../../data/remote/#trained-runs-on-the-osdf">Trained runs on the OSDF</a>):</p>
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="nv">RUN</span><span class="o">=</span>MV_s2<span class="w">                                  </span><span class="c1"># the best run of the Au+Au larger check</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>models/<span class="nv">$RUN</span>/checkpoints
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="k">for</span><span class="w"> </span>f<span class="w"> </span><span class="k">in</span><span class="w"> </span>config.yaml<span class="w"> </span>normalizer.npz<span class="w"> </span>best_model_state_dict.pt<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="w">    </span>pelican<span class="w"> </span>object<span class="w"> </span>get<span class="w"> </span>osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check/<span class="nv">$RUN</span>/checkpoints/<span class="nv">$f</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="w">        </span>models/<span class="nv">$RUN</span>/checkpoints/
+<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="k">done</span>
+<a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a><span class="nb">export</span><span class="w"> </span><span class="nv">OMP_NUM_THREADS</span><span class="o">=</span><span class="m">5</span><span class="w"> </span><span class="nv">PYTORCH_CUDA_ALLOC_CONF</span><span class="o">=</span>expandable_segments:True
+<a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a>glacier-fno-live<span class="w"> </span>--run<span class="w"> </span>models/<span class="nv">$RUN</span><span class="w"> </span>--events<span class="w"> </span><span class="m">5</span><span class="w"> </span>--string-gpu<span class="w"> </span>--out-dir<span class="w"> </span>fno_live
+<a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a>glacier-fno-live<span class="w"> </span>--run<span class="w"> </span>models/<span class="nv">$RUN</span><span class="w"> </span>--jets<span class="w"> </span>--pthat<span class="w"> </span><span class="m">30</span><span class="w"> </span><span class="m">40</span><span class="w"> </span>--events<span class="w"> </span><span class="m">5</span><span class="w"> </span>--string-gpu<span class="w"> </span>--out-dir<span class="w"> </span>fno_jet
+</code></pre></div>
+<p>The first writes <code>fno_live/…_hadrons.h5</code> (bulk). The second writes that and
+<code>fno_jet/…_hadrons_jet_frag.h5</code> (jets). An event takes about 6 s on the GB10, and the FNO's GPU
+peak is about 10 GB.</p>
+<div class="admonition warning">
+<p class="admonition-title">Work in progress</p>
+<p>The models cover Au+Au 0–10 % at 200 GeV only. The freeze-out is ideal, and the medium does
+not respond to the jet.</p>
+</div>
 <h2 id="docker-a-cloud-instance-lambda">Docker: a cloud instance (Lambda, ...)<a class="headerlink" href="#docker-a-cloud-instance-lambda" title="Permanent link">¶</a></h2>
 <p>The NVIDIA container toolkit must be on the host (Lambda's images have it).</p>
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>docker<span class="w"> </span>pull<span class="w"> </span>ghcr.io/glacier-hic/glacier-ml-fno:cu126<span class="w">      </span><span class="c1"># cu130 on B200 / GB200 / GB10</span>
-<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>~/runs/run01<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">cd</span><span class="w"> </span>~/runs/run01
-<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-it<span class="w"> </span>--gpus<span class="w"> </span>all<span class="w"> </span>--ipc<span class="o">=</span>host<span class="w"> </span>--user<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="s2">:</span><span class="k">$(</span>id<span class="w"> </span>-g<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="w">    </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>ghcr.io/glacier-hic/glacier-ml-fno:cu126
-<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="c1"># inside:</span>
-<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a>glacier-fno-init<span class="w">            </span><span class="c1"># the configs, here</span>
-<a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a>glacier-fno-check<span class="w">           </span><span class="c1"># GPU, versions, shared memory, the OSDF</span>
-<a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a>fno-train<span class="w">                   </span><span class="c1"># one epoch on GLACIER's public Au+Au test production</span>
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>docker<span class="w"> </span>pull<span class="w"> </span>ghcr.io/glacier-hic/glacier-ml-fno:cu126<span class="w">      </span><span class="c1"># cu130 on B200 / GB200 / GB10</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>~/runs/run01<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">cd</span><span class="w"> </span>~/runs/run01
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-it<span class="w"> </span>--gpus<span class="w"> </span>all<span class="w"> </span>--ipc<span class="o">=</span>host<span class="w"> </span>--user<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="s2">:</span><span class="k">$(</span>id<span class="w"> </span>-g<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="w">    </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>ghcr.io/glacier-hic/glacier-ml-fno:cu126
+<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="c1"># inside:</span>
+<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a>glacier-fno-init<span class="w">            </span><span class="c1"># the configs, here</span>
+<a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a>glacier-fno-check<span class="w">           </span><span class="c1"># GPU, versions, shared memory, the OSDF</span>
+<a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a>fno-train<span class="w">                   </span><span class="c1"># one epoch on GLACIER's public Au+Au test production</span>
 </code></pre></div>
 <ul>
 <li><strong><code>--ipc=host</code></strong> (or <code>--shm-size=16g</code>): DataLoader workers hand batches over through
@@ -2731,23 +2812,23 @@ it detached so it outlives the shell:</p>
   directory: <code>--gpus device=0</code>, <code>--gpus device=1</code>, ...</li>
 </ul>
 <h2 id="apptainer-a-cluster">Apptainer: a cluster<a class="headerlink" href="#apptainer-a-cluster" title="Permanent link">¶</a></h2>
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>apptainer<span class="w"> </span>pull<span class="w"> </span>glacier_ml_fno_cu126.sif<span class="w"> </span>docker://ghcr.io/glacier-hic/glacier-ml-fno:cu126
-<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="nb">cd</span><span class="w"> </span>/scratch/<span class="nv">$USER</span>/run01
-<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>apptainer<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>--nv<span class="w"> </span>--bind<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>--pwd<span class="w"> </span>/work<span class="w"> </span>glacier_ml_fno_cu126.sif<span class="w"> </span>glacier-fno-init
-<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>apptainer<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>--nv<span class="w"> </span>--bind<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>--pwd<span class="w"> </span>/work<span class="w"> </span>glacier_ml_fno_cu126.sif<span class="w"> </span>glacier-fno-check
-<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a>apptainer<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>--nv<span class="w"> </span>--bind<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>--pwd<span class="w"> </span>/work<span class="w"> </span>glacier_ml_fno_cu126.sif<span class="w"> </span>fno-train
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>apptainer<span class="w"> </span>pull<span class="w"> </span>glacier_ml_fno_cu126.sif<span class="w"> </span>docker://ghcr.io/glacier-hic/glacier-ml-fno:cu126
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="nb">cd</span><span class="w"> </span>/scratch/<span class="nv">$USER</span>/run01
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>apptainer<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>--nv<span class="w"> </span>--bind<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>--pwd<span class="w"> </span>/work<span class="w"> </span>glacier_ml_fno_cu126.sif<span class="w"> </span>glacier-fno-init
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a>apptainer<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>--nv<span class="w"> </span>--bind<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>--pwd<span class="w"> </span>/work<span class="w"> </span>glacier_ml_fno_cu126.sif<span class="w"> </span>glacier-fno-check
+<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>apptainer<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>--nv<span class="w"> </span>--bind<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>--pwd<span class="w"> </span>/work<span class="w"> </span>glacier_ml_fno_cu126.sif<span class="w"> </span>fno-train
 </code></pre></div>
 <p>Apptainer keeps your home directory (the OSDF login stays in <code>~/.config/js_osdf</code>) and has no
 <code>/dev/shm</code> limit. A SLURM job:</p>
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="ch">#!/bin/bash</span>
-<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="c1">#SBATCH --job-name=fno-run01</span>
-<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="c1">#SBATCH --gres=gpu:1</span>
-<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="c1">#SBATCH --cpus-per-task=8</span>
-<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a><span class="c1">#SBATCH --mem=64G</span>
-<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a><span class="c1">#SBATCH --time=24:00:00</span>
-<a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a><span class="nb">cd</span><span class="w"> </span>/scratch/<span class="nv">$USER</span>/run01
-<a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a>apptainer<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>--nv<span class="w"> </span>--bind<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>--pwd<span class="w"> </span>/work<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a><span class="w">    </span><span class="nv">$HOME</span>/containers/glacier_ml_fno_cu126.sif<span class="w"> </span>fno-train<span class="w"> </span>--config<span class="w"> </span>config.yaml
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="ch">#!/bin/bash</span>
+<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="c1">#SBATCH --job-name=fno-run01</span>
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="c1">#SBATCH --gres=gpu:1</span>
+<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="c1">#SBATCH --cpus-per-task=8</span>
+<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a><span class="c1">#SBATCH --mem=64G</span>
+<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a><span class="c1">#SBATCH --time=24:00:00</span>
+<a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a><span class="nb">cd</span><span class="w"> </span>/scratch/<span class="nv">$USER</span>/run01
+<a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a>apptainer<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>--nv<span class="w"> </span>--bind<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>--pwd<span class="w"> </span>/work<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a><span class="w">    </span><span class="nv">$HOME</span>/containers/glacier_ml_fno_cu126.sif<span class="w"> </span>fno-train<span class="w"> </span>--config<span class="w"> </span>config.yaml
 </code></pre></div>
 <p><code>loader.num_workers</code> in <code>config.yaml</code> should not exceed <code>--cpus-per-task</code>.</p>
 <h2 id="data-in-and-out-the-osdf">Data in and out: the OSDF<a class="headerlink" href="#data-in-and-out-the-osdf" title="Permanent link">¶</a></h2>
@@ -2755,23 +2836,23 @@ it detached so it outlives the shell:</p>
 <code>cache_dir</code> (<code>./data/cache</code>) once; <code>output_prefix: osdf:///&lt;namespace&gt;/&lt;folder&gt;</code> uploads
 <code>odir</code> and <code>model_dir</code> at the end of a run, through <code>glacier-osdf</code> (a login is needed to write).</p>
 <p><strong>By hand,</strong> as a backup or for files the workflow does not handle:</p>
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>glacier-osdf<span class="w"> </span>ls<span class="w"> </span>test/glacierfno/AuAu_0_10_hydro<span class="w">                       </span><span class="c1"># /fno4hic is public</span>
-<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>glacier-osdf<span class="w"> </span>download<span class="w"> </span>test/glacierfno/AuAu_0_10_hydro<span class="w"> </span>--to<span class="w"> </span>data<span class="w">       </span><span class="c1"># -&gt; data/AuAu_0_10_hydro/</span>
-<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>glacier-osdf<span class="w"> </span>login<span class="w">                     </span><span class="c1"># once, to write: open the link it prints, in any browser</span>
-<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="c1"># the layout output_prefix uses: odir -&gt; logs/, model_dir -&gt; checkpoints/</span>
-<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a>glacier-osdf<span class="w"> </span>upload<span class="w"> </span>out<span class="w"> </span>--prefix<span class="w"> </span>runs/run01<span class="w"> </span>--as<span class="w"> </span>logs<span class="w"> </span>--dry-run<span class="w">       </span><span class="c1"># what it would do</span>
-<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a>glacier-osdf<span class="w"> </span>upload<span class="w"> </span>out<span class="w"> </span>--prefix<span class="w"> </span>runs/run01<span class="w"> </span>--as<span class="w"> </span>logs<span class="w">                 </span><span class="c1"># -&gt; osdf:///fno4hic/runs/run01/logs/</span>
-<a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a>glacier-osdf<span class="w"> </span>upload<span class="w"> </span>checkpoints<span class="w"> </span>--prefix<span class="w"> </span>runs/run01<span class="w">                   </span><span class="c1"># -&gt; .../runs/run01/checkpoints/</span>
-<a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a>glacier-osdf<span class="w"> </span>download<span class="w"> </span>runs/run01/checkpoints<span class="w"> </span>--to<span class="w"> </span>restore<span class="w">             </span><span class="c1"># a run back, e.g. to resume</span>
-<a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a>glacier-osdf<span class="w"> </span>status<span class="w">                                                   </span><span class="c1"># who is logged in, for how long</span>
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>glacier-osdf<span class="w"> </span>ls<span class="w"> </span>test/glacierfno/AuAu_0_10_hydro<span class="w">                       </span><span class="c1"># /fno4hic is public</span>
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>glacier-osdf<span class="w"> </span>download<span class="w"> </span>test/glacierfno/AuAu_0_10_hydro<span class="w"> </span>--to<span class="w"> </span>data<span class="w">       </span><span class="c1"># -&gt; data/AuAu_0_10_hydro/</span>
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a>glacier-osdf<span class="w"> </span>login<span class="w">                     </span><span class="c1"># once, to write: open the link it prints, in any browser</span>
+<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="c1"># the layout output_prefix uses: odir -&gt; logs/, model_dir -&gt; checkpoints/</span>
+<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a>glacier-osdf<span class="w"> </span>upload<span class="w"> </span>out<span class="w"> </span>--prefix<span class="w"> </span>runs/run01<span class="w"> </span>--as<span class="w"> </span>logs<span class="w"> </span>--dry-run<span class="w">       </span><span class="c1"># what it would do</span>
+<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a>glacier-osdf<span class="w"> </span>upload<span class="w"> </span>out<span class="w"> </span>--prefix<span class="w"> </span>runs/run01<span class="w"> </span>--as<span class="w"> </span>logs<span class="w">                 </span><span class="c1"># -&gt; osdf:///fno4hic/runs/run01/logs/</span>
+<a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a>glacier-osdf<span class="w"> </span>upload<span class="w"> </span>checkpoints<span class="w"> </span>--prefix<span class="w"> </span>runs/run01<span class="w">                   </span><span class="c1"># -&gt; .../runs/run01/checkpoints/</span>
+<a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a>glacier-osdf<span class="w"> </span>download<span class="w"> </span>runs/run01/checkpoints<span class="w"> </span>--to<span class="w"> </span>restore<span class="w">             </span><span class="c1"># a run back, e.g. to resume</span>
+<a id="__codelineno-16-9" name="__codelineno-16-9" href="#__codelineno-16-9"></a>glacier-osdf<span class="w"> </span>status<span class="w">                                                   </span><span class="c1"># who is logged in, for how long</span>
 </code></pre></div>
 <p><code>glacier-osdf</code> checks every file it moves (CRC32C manifest), skips files already there, and
-retries; <code>glacier-osdf --help</code> and <code>/opt/glacier-osdf/README.md</code> have all options. On a cluster
+retries; <code>glacier-osdf --help</code> and <code>/opt/glacier/tools/remote_transfer/README.md</code> have all options. On a cluster
 where the browser login is awkward, a bearer token works instead: <code>--token-file FILE</code> or
 <code>JS_OSDF_TOKEN_FILE=FILE</code>.</p>
 <p><strong>The Pelican CLI,</strong> if <code>glacier-osdf</code> fails:</p>
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>pelican<span class="w"> </span>object<span class="w"> </span>get<span class="w"> </span>osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro/AuAu_0_10_glacierfno_test_0001.h5<span class="w"> </span>data/
-<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>pelican<span class="w"> </span>object<span class="w"> </span>put<span class="w"> </span>out/metrics.json<span class="w"> </span>osdf:///fno4hic/runs/run01/out/metrics.json<span class="w">    </span><span class="c1"># needs a token</span>
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>pelican<span class="w"> </span>object<span class="w"> </span>get<span class="w"> </span>osdf:///fno4hic/test/glacierfno/AuAu_0_10_hydro/AuAu_0_10_glacierfno_test_0001.h5<span class="w"> </span>data/
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>pelican<span class="w"> </span>object<span class="w"> </span>put<span class="w"> </span>out/metrics.json<span class="w"> </span>osdf:///fno4hic/runs/run01/out/metrics.json<span class="w">    </span><span class="c1"># needs a token</span>
 </code></pre></div>
 <p><strong>Google Cloud Storage:</strong> <code>data_source: gcs</code> and <code>output_prefix: gs://...</code> with <code>gcs_key_file</code>
 pointing to a service-account key in the mounted directory.</p>
@@ -2782,18 +2863,18 @@ image's environment: every command (<code>fno-train</code>, <code>pytest</code>,
 copy, and an edit on the host counts at the next run, without a rebuild.</p>
 <div class="admonition tip">
 <p class="admonition-title">For real development, use a conda environment</p>
-<p>The image is lean, made for running. For day-to-day development, install from a clone into a
+<p>The image is made for running. For day-to-day development, install from a clone into a
 conda environment (<a href="../install/">Install</a>): the same code and the same PyTorch, plus compilers,
 MLX on a Mac, Jupyter and an environment you can change. Use the mount below to try a branch
 or a fix on a machine that has only Docker or Apptainer (a cloud instance, a cluster), and a
 published image tag for the long runs, so their code is fixed and named in <code>BUILD_INFO.txt</code>.</p>
 </div>
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="nb">cd</span><span class="w"> </span>~/fno-runs/dev01<span class="w">                       </span><span class="c1"># the run directory, mounted at /work as before</span>
-<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-it<span class="w"> </span>--gpus<span class="w"> </span>all<span class="w"> </span>--ipc<span class="o">=</span>host<span class="w"> </span>--user<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="s2">:</span><span class="k">$(</span>id<span class="w"> </span>-g<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="w">    </span>-v<span class="w"> </span>~/glacier-ml-fno:/opt/glacier-ml-fno<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>ghcr.io/glacier-hic/glacier-ml-fno:cu126
-<a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a><span class="c1"># inside:</span>
-<a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a><span class="nb">cd</span><span class="w"> </span>/opt/glacier-ml-fno<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>-q<span class="w">     </span><span class="c1"># the tests, against your clone</span>
-<a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a><span class="nb">cd</span><span class="w"> </span>/work<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>fno-train<span class="w">                             </span><span class="c1"># a run with your code</span>
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="nb">cd</span><span class="w"> </span>~/fno-runs/dev01<span class="w">                       </span><span class="c1"># the run directory, mounted at /work as before</span>
+<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>docker<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-it<span class="w"> </span>--gpus<span class="w"> </span>all<span class="w"> </span>--ipc<span class="o">=</span>host<span class="w"> </span>--user<span class="w"> </span><span class="s2">"</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="s2">:</span><span class="k">$(</span>id<span class="w"> </span>-g<span class="k">)</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="w">    </span>-v<span class="w"> </span>~/glacier-ml-fno:/opt/glacier-ml-fno<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">:/work"</span><span class="w"> </span>ghcr.io/glacier-hic/glacier-ml-fno:cu126
+<a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a><span class="c1"># inside:</span>
+<a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a><span class="nb">cd</span><span class="w"> </span>/opt/glacier-ml-fno<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>-q<span class="w">     </span><span class="c1"># the tests, against your clone</span>
+<a id="__codelineno-18-6" name="__codelineno-18-6" href="#__codelineno-18-6"></a><span class="nb">cd</span><span class="w"> </span>/work<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>fno-train<span class="w">                             </span><span class="c1"># a run with your code</span>
 </code></pre></div>
 <p>With Apptainer: <code>apptainer exec --nv --bind ~/glacier-ml-fno:/opt/glacier-ml-fno,"$PWD:/work" --pwd /work IMAGE.sif fno-train</code>.</p>
 <table>
@@ -2806,15 +2887,15 @@ published image tag for the long runs, so their code is fixed and named in <code
 <tbody>
 <tr>
 <td>edited Python code, configs, new scripts</td>
-<td>a new dependency or a changed <code>pyproject.toml</code> (the image's venv is read-only for your user; what you install is gone at exit)</td>
+<td>a new dependency or a changed <code>pyproject.toml</code> (the image's Python is read-only for your user; what you install is gone at exit)</td>
 </tr>
 <tr>
 <td><code>pytest</code>, <code>git status</code> / <code>git diff</code>, <code>nano</code>, <code>less</code></td>
 <td>compiling (the C++ library, packages with C extensions): no compilers in the image</td>
 </tr>
 <tr>
-<td>the GPU, the OSDF tools</td>
-<td>MLX, Jupyter</td>
+<td>the GPU, the OSDF tools, Jupyter (<code>glacier-jupyter</code>)</td>
+<td>MLX</td>
 </tr>
 <tr>
 <td>VS Code's Dev Containers, "Attach to Running Container"</td>
@@ -2825,18 +2906,27 @@ published image tag for the long runs, so their code is fixed and named in <code
 <p>The mounted clone must keep the repository's layout (<code>python/</code>, <code>external/</code>, <code>workflow_torch/</code>),
 and needs no install of its own.</p>
 <h2 id="build">Build<a class="headerlink" href="#build" title="Permanent link">¶</a></h2>
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>docker-train.yml<span class="w">                                   </span><span class="c1"># cu126 + cu130, amd64 + arm64</span>
-<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>docker-train.yml<span class="w"> </span>-f<span class="w"> </span><span class="nv">fno_ref</span><span class="o">=</span>glacier-v0.1.0<span class="w">         </span><span class="c1"># a release: + cu126-glacier-v0.1.0</span>
-<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>docker-train.yml<span class="w"> </span>-f<span class="w"> </span><span class="nv">variants</span><span class="o">=</span>cu130<span class="w"> </span>-f<span class="w"> </span><span class="nv">platforms</span><span class="o">=</span>arm64<span class="w"> </span>-f<span class="w"> </span><span class="nv">push</span><span class="o">=</span><span class="nb">false</span><span class="w">   </span><span class="c1"># a test</span>
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>docker-train.yml<span class="w">                                   </span><span class="c1"># cu126 + cu130, amd64 + arm64</span>
+<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>docker-train.yml<span class="w"> </span>-f<span class="w"> </span><span class="nv">fno_ref</span><span class="o">=</span>glacier-v0.4.0<span class="w">         </span><span class="c1"># a release: + cu126-glacier-v0.4.0</span>
+<a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>docker-train.yml<span class="w"> </span>-f<span class="w"> </span><span class="nv">glacier_tag</span><span class="o">=</span>v1.3.0<span class="w">             </span><span class="c1"># on another glacier-prod build</span>
+<a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>docker-train.yml<span class="w"> </span>-f<span class="w"> </span><span class="nv">variants</span><span class="o">=</span>cu130<span class="w"> </span>-f<span class="w"> </span><span class="nv">platforms</span><span class="o">=</span>arm64<span class="w"> </span>-f<span class="w"> </span><span class="nv">push</span><span class="o">=</span><span class="nb">false</span><span class="w">   </span><span class="c1"># a test</span>
 </code></pre></div>
 <p>Locally, from this folder (the code is cloned at <code>FNO_REF</code>):</p>
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span>glacier-ml-fno:cu126<span class="w"> </span>-f<span class="w"> </span>Dockerfile.train<span class="w"> </span>.
-<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span>glacier-ml-fno:cu130<span class="w"> </span>-f<span class="w"> </span>Dockerfile.train<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a><span class="w">    </span>--build-arg<span class="w"> </span><span class="nv">CUDA_VERSION</span><span class="o">=</span><span class="m">13</span>.0.2<span class="w"> </span>--build-arg<span class="w"> </span><span class="nv">TORCH_CUDA</span><span class="o">=</span>cu130<span class="w"> </span>--build-arg<span class="w"> </span><span class="nv">FNO_REF</span><span class="o">=</span>my-branch<span class="w"> </span>.
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span>glacier-ml-fno:cu126<span class="w"> </span>-f<span class="w"> </span>Dockerfile.train<span class="w"> </span>.
+<a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>docker<span class="w"> </span>build<span class="w"> </span>-t<span class="w"> </span>glacier-ml-fno:cu130<span class="w"> </span>-f<span class="w"> </span>Dockerfile.train<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a><span class="w">    </span>--build-arg<span class="w"> </span><span class="nv">GLACIER_IMAGE</span><span class="o">=</span>ghcr.io/glacier-hic/glacier-prod:cu130-20261217-dd5887c<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a><span class="w">    </span>--build-arg<span class="w"> </span><span class="nv">TORCH_CUDA</span><span class="o">=</span>cu130<span class="w"> </span>--build-arg<span class="w"> </span><span class="nv">FNO_REF</span><span class="o">=</span>my-branch<span class="w"> </span>.
 </code></pre></div>
-<p>Build arguments: <code>TORCH_VERSION</code> (2.11.0), <code>TORCH_CUDA</code> (cu126), <code>CUDA_VERSION</code> (of the
-<code>nvidia/cuda</code> base: 12.6.3), <code>FNO_REPO</code>, <code>FNO_REF</code> (main), <code>PELICAN_VERSION</code>. pyglacier and
-<code>glacier-osdf</code> come from the glacier commit <code>tools/install/install.sh</code> pins (<code>PYGLACIER_PIN</code>).</p>
+<p>Build arguments:</p>
+<ul>
+<li><code>GLACIER_IMAGE</code>: the <code>glacier-prod</code> base, a fixed tag of the same CUDA variant; default
+  <code>cu126-20261217-dd5887c</code>, GLACIER <code>main</code> with glacier-contrib's PyFnoHydro3d;</li>
+<li><code>TORCH_VERSION</code> (2.11.0) and <code>TORCH_CUDA</code> (cu126);</li>
+<li><code>FNO_REPO</code> and <code>FNO_REF</code> (main).</li>
+</ul>
+<p>pyglacier, the X-SCAPE build, glacier-contrib, <code>glacier-osdf</code> and the Pelican CLI come from the
+base. The base's numpy, h5py, hdf5plugin, PyYAML and pelicanfs are kept: pyglacier's core is
+compiled against that numpy.</p>
 
 
 

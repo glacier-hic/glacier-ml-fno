@@ -56,16 +56,16 @@ total time: 50.2s
 
 ### Normalization, grid and windowing
 
-| key                               | default        | meaning                                                                                                                                                           |
-| --------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `normalization.name`              | `none`         | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md))       |
-| `normalization.alpha`             | `1.0`          | exponent of `cosh_etau75_3d`                                                                                                                                      |
-| `normalization.vz_target`         | `raw`          | `raw`, or `minus_tanh_eta`: train on vz − tanh(ηs), the deviation from Bjorken flow ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md)) |
-| `norm_chunk_size`                 | `64`           | events per chunk when fitting a data-driven table from a non-lazy source                                                                                          |
-| `downsample`                      | off            | `spatial_factor`, `tau_stride`, `reduce`: coarsen the grid before the slices ([Downsampling](https://glacier-hic.github.io/glacier-ml-fno/data/tools/index.md))   |
-| `train_ratio`                     | `0.8`          | fraction of rows for training                                                                                                                                     |
-| `xyslice`, `etaslice`, `tauslice` | `[null, null]` | Python slices `[start, stop]` of the grid; `[null, -1]` drops the last bin                                                                                        |
-| `windowing`                       | `trajectory`   | how `x`/`y` are cut from an event ([Windowing](https://glacier-hic.github.io/glacier-ml-fno/train/windowing/index.md))                                            |
+| key                               | default        | meaning                                                                                                                                                                                                    |
+| --------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `normalization.name`              | `none`         | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md))                                                |
+| `normalization.alpha`             | `1.0`          | exponent of `cosh_etau75_3d`                                                                                                                                                                               |
+| `normalization.vz_target`         | `raw`          | `raw`; `minus_tanh_eta`: train on vz − tanh(ηs), the deviation from Bjorken flow; or `four_velocity`: train on (ux, uy, τuη) ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md)) |
+| `norm_chunk_size`                 | `64`           | events per chunk when fitting a data-driven table from a non-lazy source                                                                                                                                   |
+| `downsample`                      | off            | `spatial_factor`, `tau_stride`, `reduce`: coarsen the grid before the slices ([Downsampling](https://glacier-hic.github.io/glacier-ml-fno/data/tools/index.md))                                            |
+| `train_ratio`                     | `0.8`          | fraction of rows for training                                                                                                                                                                              |
+| `xyslice`, `etaslice`, `tauslice` | `[null, null]` | Python slices `[start, stop]` of the grid; `[null, -1]` drops the last bin                                                                                                                                 |
+| `windowing`                       | `trajectory`   | how `x`/`y` are cut from an event ([Windowing](https://glacier-hic.github.io/glacier-ml-fno/train/windowing/index.md))                                                                                     |
 
 ### Model
 

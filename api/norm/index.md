@@ -98,6 +98,20 @@ minus_tanh_eta  — vz - tanh(eta_s): the deviation from Bjorken flow.  Cartesia
                   energy normalisation, independent of ``name``; the inverse
                   adds tanh(eta_s) back and clips |vz| <= 1.  Needs the eta
                   grid (eta_min, deta) in grid_params.
+four_velocity   — all three velocity channels become the four-velocity in Milne
+                  coordinates: (u^x, u^y, tau u^eta) = gamma (vx, vy,
+                  vz cosh(eta_s) - sinh(eta_s)).  Bjorken flow is (0, 0, 0), as
+                  with minus_tanh_eta, and the inverse
+                  u^tau = sqrt(1 + u^2), v = (u^x, u^y, u^z) / u^t with
+                  u^t = u^tau cosh(eta_s) + tau u^eta sinh(eta_s),
+                  u^z = u^tau sinh(eta_s) + tau u^eta cosh(eta_s)
+                  gives |v| < 1 for any network output.  Vacuum cells (e <= 0;
+                  GLACIER's files store them at rest in the lab, where
+                  tau u^eta = -sinh(eta_s) would reach about 60 at the eta edges)
+                  get the target (0, 0, 0), Bjorken flow; each component is
+                  clipped to |u| <= FOUR_VELOCITY_MAX.  The dilute edge still
+                  carries large u (u^x up to about 15 at e < 1e-3): train with
+                  the vacuum velocity mask.
 ```
 
 YAML example
@@ -106,7 +120,7 @@ YAML example
 normalization:
   name: none          # default; change to one of the names above
   alpha: 1.0          # only used by cosh_etau75_3d
-  vz_target: raw      # raw | minus_tanh_eta
+  vz_target: raw      # raw | minus_tanh_eta | four_velocity
 ```
 
 #### `Normalizer(name: str, grid_params: dict, norm_cfg: dict)`
