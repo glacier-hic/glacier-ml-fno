@@ -11,7 +11,12 @@ array copies.
 """
 
 import numpy as np
-from torch.utils.data import Dataset
+
+try:                       # a torch Dataset when PyTorch is there; the inference path
+    from torch.utils.data import Dataset   # (FnoPredictor's MLX backend) runs without it
+except ImportError:
+    class Dataset:
+        """Stand-in base class without PyTorch (map-style: __len__, __getitem__)."""
 
 
 class BatchRows(list):
@@ -29,7 +34,10 @@ def _shared_buffer(shape):
     The worker hands tensors to the main process through shared memory and copies any
     that are not there yet (``share_memory_``), which held each batch twice; read into
     one that is, the hand-over copies nothing. None outside a worker (no hand-over)."""
-    import torch
+    try:
+        import torch
+    except ImportError:          # no PyTorch, no DataLoader workers
+        return None
     if torch.utils.data.get_worker_info() is None:
         return None
     return torch.empty(shape, dtype=torch.float32).share_memory_()

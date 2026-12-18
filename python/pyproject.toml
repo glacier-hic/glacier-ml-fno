@@ -1,9 +1,11 @@
 # glacier-ml-fno's Python distribution: the glacierfno package and the neuralop_mlx port.
 #
-#     pip install -e "python[osdf]"           # from the repository root; what
+#     pip install -e "python[osdf,train]"     # from the repository root; what
 #                                             #   tools/install/install.sh does
-#     pip install -e "python[osdf,gcs]"       # + Google Cloud Storage
-#     pip install -e "python[osdf,mlx]"       # macOS: + MLX
+#     pip install -e "python[osdf,train,gcs]" # + Google Cloud Storage
+#     pip install -e "python[osdf,train,mlx]" # macOS: + MLX
+#     pip install "python[mlx]"               # inference only, on a Mac (FnoPredictor's MLX
+#                                             #   backend; no PyTorch): GLACIER's Mac wheel
 #
 # torch is not listed: its CUDA build depends on the machine, so tools/install/install.sh
 # picks it before installing this. The vendored neuraloperator fork is a package of its own
@@ -18,25 +20,16 @@ version = "0.4.0"
 description = "glacier-ml-fno (formerly FNO4d): Fourier neural operators for glacier's hydro evolutions -- data I/O, normalisation, training and evaluation"
 requires-python = ">=3.9"
 license = { text = "GPL-3.0-or-later" }
+# The base is what inference needs (FnoPredictor, prediction files): data I/O, the
+# normalization, the run's config. Training, evaluation and the PyTorch models: the `train`
+# extra (and torch itself, see the header).
 dependencies = [
     # data I/O: glacier / FNO4d evolution HDF5 files
     "numpy>=1.25",
     "scipy>=1.10",
     "h5py",
     "hdf5plugin",        # Blosc filters: the default HDF5 compression (docs/README_h5_optim.md)
-    # models and training (torch itself: see the header)
-    "opt-einsum",
-    "tensorly",
-    "tensorly-torch",
-    "scikit-image",
-    "matplotlib",
-    "psutil",
-    # config and experiment tracking
-    "pyyaml",
-    "wandb",
-    "ruamel-yaml",
-    "zencfg>=0.3.0",
-    "configmypy",
+    "pyyaml",            # the run's config.yaml
     # glacier's Python package: the file layout (pyglacier.evolution_layout) the reader
     # uses. Not on PyPI; from a glacier checkout (pip install -e <glacier>/python) or,
     # until a glacier release carries evolution_layout, the commit tools/install/install.sh
@@ -45,6 +38,19 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# training, evaluation, the PyTorch models and experiment tracking (torch itself: see the header)
+train = [
+    "opt-einsum",
+    "tensorly",
+    "tensorly-torch",
+    "scikit-image",
+    "matplotlib",
+    "psutil",
+    "wandb",
+    "ruamel-yaml",
+    "zencfg>=0.3.0",
+    "configmypy",
+]
 # the OSDF: osdf:// training data (the default remote source; glacierfno.remote) and
 # uploads through glacier's js_osdf.py; aiowebdav2 1.0 breaks pelicanfs 1.5's listing
 osdf = ["pelicanfs>=1.4", "aiowebdav2<1"]
@@ -59,6 +65,10 @@ viewer = ["marimo>=0.9"]
 docs = ["mkdocs>=1.6", "mkdocs-material>=9.5,<9.8", "pymdown-extensions>=10.7,<11",  # marimo needs pymdown <11
         "mkdocs-glightbox>=0.4", "mkdocstrings[python]>=0.26",
         "mkdocs-llmstxt>=0.5"]   # llms.txt, llms-full.txt and the pages as Markdown
+
+[project.scripts]
+# a PyTorch-trained run's weights for the MLX backend (best_model.safetensors next to the .pt)
+glacierfno-export-mlx = "glacierfno.export_mlx:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

@@ -21,8 +21,20 @@ from .dataset import FluidDataset, WindowIndexDataset
 from .collate import (make_collate, resolve_windowing, validate_windowing,
                       MODES, AR_MODES, TAU_SAFE_MODEL_TYPES,
                       ALWAYS_CAUSAL_MODEL_TYPES)
-from .loader import build_dataloaders, BlockBatchSampler, worker_init_fn
 from .split import train_split
+
+_LOADER_NAMES = ('build_dataloaders', 'BlockBatchSampler', 'worker_init_fn')
+
+
+def __getattr__(name):
+    # The DataLoader stack needs PyTorch; imported on first use, so that the inference path
+    # (FnoPredictor's MLX backend: build_source, FluidDataset, validate_windowing) imports
+    # glacierfno.data without it.
+    if name in _LOADER_NAMES:
+        from . import loader
+        return getattr(loader, name)
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+
 
 __all__ = [
     'ArraySource', 'DownsampledArrayView', 'build_source',

@@ -209,11 +209,11 @@ pip_install() { $PIP install ${_FSSPEC_CONSTRAINTS:+-c "$_FSSPEC_CONSTRAINTS"} "
 # ── main install ──────────────────────────────────────────────────────────────
 # torch first (the CUDA build is chosen here; pyproject.toml cannot express it), then
 # glacierfno with its dependencies from python/pyproject.toml (extras: osdf, mlx, gcs).
-EXTRAS="osdf"
+EXTRAS="osdf,train"
 if [[ "$PLATFORM" == "mac" ]]; then
     log "Installing torch (Mac Silicon) ..."
     pip_install torch torchvision
-    EXTRAS="osdf,mlx"
+    EXTRAS="osdf,train,mlx"
 elif [[ "$PLATFORM" == "linux" ]]; then
     install_torch_linux
 fi

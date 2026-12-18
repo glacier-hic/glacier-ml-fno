@@ -76,7 +76,7 @@ RUN git clone -q "$FNO_REPO" /opt/glacier-ml-fno && cd /opt/glacier-ml-fno \
   && git checkout -q "$FNO_REF" && git log --oneline -1 \
   && python -c "import tomllib; p = tomllib.load(open('python/pyproject.toml', 'rb'))['project']; \
 x = p['optional-dependencies']; \
-reqs = p['dependencies'] + x['osdf'] + x['gcs'] + x['test']; \
+reqs = p['dependencies'] + x['train'] + x['osdf'] + x['gcs'] + x['test']; \
 print('\n'.join(r for r in reqs if not r.replace(' ', '').lower().startswith('pyglacier')))" \
        > /tmp/glacierfno-requirements.txt \
   && cat /tmp/glacierfno-requirements.txt \

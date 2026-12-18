@@ -374,8 +374,8 @@ elif [[ "$PLATFORM" == "linux" ]]; then
     install_torch_linux
 fi
 # glacierfno's dependencies come from python/pyproject.toml (installed below)
-EXTRAS="osdf"
-[[ "$PLATFORM" == "mac" ]] && EXTRAS="osdf,mlx"
+EXTRAS="osdf,train"
+[[ "$PLATFORM" == "mac" ]] && EXTRAS="osdf,train,mlx"
 
 # ── cloud storage (opt-in) ────────────────────────────────────────────────────
 # In a fresh env there is no pre-existing fsspec conflict, so we pre-install

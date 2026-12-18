@@ -321,8 +321,8 @@ fi
 hdr "glacierfno and its dependencies (python/pyproject.toml)"
 # ══════════════════════════════════════════════════════════════════════════════
 
-_EXTRAS="osdf"
-[[ "$PLATFORM" == "mac" ]] && _EXTRAS="osdf,mlx"
+_EXTRAS="osdf,train"
+[[ "$PLATFORM" == "mac" ]] && _EXTRAS="osdf,train,mlx"
 probe_pkg "python/[$_EXTRAS]" "$REPO_ROOT/python[$_EXTRAS]" \
     "${_FSSPEC_ARGS[@]+"${_FSSPEC_ARGS[@]}"}"
 
