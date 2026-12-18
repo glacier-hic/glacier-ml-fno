@@ -31,8 +31,9 @@ name: Build & push training images
 # Tags pushed to ghcr.io/<owner>/glacier-ml-fno:
 #   cu126, cu130                        moving: the latest build (not with moving_tag=false)
 #   cu126-<YYYYMMDD>-<commit7>          date + glacier-ml-fno commit of this run
-#   cu126-<release>                     when fno_ref's commit carries a glacier-v* tag, and the
-#                                       release_tag input if given
+#   cu126-v<X.Y.Z>                      when fno_ref's commit carries the release tag glacier-vX.Y.Z
+#                                       (up to 0.4.0 the tag kept the prefix: cu126-glacier-v0.4.0)
+#   cu126-<release_tag>                 the release_tag input, if given
 # Each tag is a multi-arch manifest (amd64 + arm64): docker and apptainer pull the host's.
 # The push uses the workflow's GITHUB_TOKEN (packages: write). A new package is private: make
 # it public once in the package's settings. The workflow file must be on the default branch
@@ -257,7 +258,7 @@ jobs:
           set -euo pipefail
           names=("$IMAGE:$V-$DATE-${SHA:0:7}")
           [ "$MOVING" = true ] && names+=("$IMAGE:$V")
-          [ -n "$VERSION" ] && names+=("$IMAGE:$V-$VERSION")
+          [ -n "$VERSION" ] && names+=("$IMAGE:$V-${VERSION#glacier-}")   # glacier-v0.5.0 -> cu126-v0.5.0
           [ -n "$RELEASE" ] && names+=("$IMAGE:$V-$RELEASE")
           tags=(); for n in "${names[@]}"; do tags+=(-t "$n"); done
           srcs=$(cd /tmp/digests && printf "$IMAGE@sha256:%s " *)

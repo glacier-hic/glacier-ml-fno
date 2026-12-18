@@ -8,6 +8,14 @@ FNO4d (`0.1` to `0.7.6`, `v0.6.1`) and `fno4d-final`, its last state, stay for i
 The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Rev. C 113,
 014904 (2026), arXiv:2507.23598.
 
+## Unreleased
+
+### Changed
+
+- **Release image tags without `glacier-`:** the next release's images are `cu126-v0.5.0` and
+  `cu130-v0.5.0` (the git tag stays `glacier-v0.5.0`; the image name already says glacier-ml-fno).
+  The tags up to 0.4.0 (`cu126-glacier-v0.4.0`, ...) stay as they are.
+
 ## 0.4.0 (2026-12-17), tag `glacier-v0.4.0`
 
 **Trained models run in GLACIER, one image does it all, and three model options target the
