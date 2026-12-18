@@ -73,3 +73,33 @@ def test_selftest_passes_here():
     from glacierfno.selftest import check
     assert check(log=lines.append), "\n".join(lines)
     assert any("a tiny run" in ln and ln.startswith("ok") for ln in lines)
+
+
+def _without_mlx(monkeypatch, platform):
+    """As in glacier-ml-fno's Linux image: mlx does not import; sys.platform is ``platform``."""
+    import sys
+    for name in [m for m in sys.modules if m == "mlx" or m.startswith("mlx.")]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setitem(sys.modules, "mlx", None)
+    monkeypatch.setitem(sys.modules, "mlx.core", None)
+    monkeypatch.setattr(sys, "platform", platform)
+
+
+def test_selftest_linux_image_runs_torch_not_mlx(monkeypatch):
+    pytest.importorskip("torch")
+    _without_mlx(monkeypatch, "linux")
+    lines = []
+    from glacierfno.selftest import check
+    assert check(log=lines.append), "\n".join(lines)
+    assert any(ln.startswith("note") and "mlx is not installed" in ln for ln in lines)
+    assert any(ln.startswith("ok") and "torch" in ln and "a tiny run" in ln for ln in lines)
+    assert "ok    FNO: backend 'auto' -> torch" in lines
+    assert not any(ln.startswith("FAIL") for ln in lines)
+
+
+def test_selftest_mac_without_mlx_fails(monkeypatch):
+    _without_mlx(monkeypatch, "darwin")
+    lines = []
+    from glacierfno.selftest import check
+    assert not check(log=lines.append)
+    assert lines[0].startswith("FAIL") and "mlx does not import" in lines[0]

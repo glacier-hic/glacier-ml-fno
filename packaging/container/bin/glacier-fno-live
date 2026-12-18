@@ -8,7 +8,10 @@
 #   glacier-fno-live --run runs/MV_s2 --jets --pthat 30 40 --events 5 --string-gpu --out-dir fno_jet
 #   glacier-fno-live --help
 # --jets is short for --user-xml <PyFnoHydro3d>/config/AuAu_0_10_fno_live_jet.xml.
-P3D=/opt/X-SCAPE/external_packages/js-contrib/contribs/PyFnoHydro3d
+# GLACIER 1.3 on: glacier-contrib at /opt/glacier/external/glacier-contrib; older bases: X-SCAPE's
+# external_packages/js-contrib (in 1.3 a link to the same tree, kept until 2.0).
+P3D=/opt/glacier/external/glacier-contrib/contribs/PyFnoHydro3d
+[ -d "$P3D" ] || P3D=/opt/X-SCAPE/external_packages/js-contrib/contribs/PyFnoHydro3d
 args=()
 for a in "$@"; do
     if [ "$a" = "--jets" ]; then

@@ -103,14 +103,16 @@ RUN chmod 755 /usr/local/bin/glacier-fno-* /usr/local/bin/glacier-osdf /usr/loca
   && cd /tmp && python -c "import torch, neuralop, glacierfno.data, glacierfno.remote, glacierfno.inference, \
 pyglacier.evolution_layout, pyglacier.pyjetscape_core, pyfnohydro3d.framework, pyfnohydro3d.job, \
 pelicanfs, gcsfs; print('imports ok', torch.__version__, glacierfno.__version__)" \
-  && test -f /opt/X-SCAPE/external_packages/js-contrib/contribs/PyFnoHydro3d/config/AuAu_0_10_fno_live_jet.xml \
+  && J=contribs/PyFnoHydro3d/config/AuAu_0_10_fno_live_jet.xml \
+  && { test -f /opt/glacier/external/glacier-contrib/$J \
+       || test -f /opt/X-SCAPE/external_packages/js-contrib/$J; } \
   && glacier-osdf --help > /dev/null \
   && cd /opt/glacier-ml-fno \
   && { echo "# glacier-ml-fno image build $(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
        echo "glacier-ml-fno $(git rev-parse HEAD) ($(git describe --tags --always 2>/dev/null))"; \
        echo "torch $(python -c 'import torch; print(torch.__version__, "CUDA", torch.version.cuda, " ".join(torch.cuda.get_arch_list()))')"; \
        echo "base ${GLACIER_IMAGE}, $(uname -m)"; \
-       grep -E "^glacier |js-contrib|^glacier release|^CUDA " /opt/X-SCAPE/BUILD_INFO.txt | sed 's/^/base: /'; \
+       grep -E "^glacier |glacier-contrib|js-contrib|^glacier release|^CUDA " /opt/X-SCAPE/BUILD_INFO.txt | sed 's/^/base: /'; \
      } > /opt/glacier-ml-fno/BUILD_INFO.txt \
   && pip freeze > /opt/glacier-ml-fno/pip-freeze.txt \
   && cat /opt/glacier-ml-fno/BUILD_INFO.txt \
