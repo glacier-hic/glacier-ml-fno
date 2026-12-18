@@ -1,0 +1,238 @@
+# ---------------------------------------------------------------------------
+# Larger check, arm U800_30_40 (README.md in this directory; glacier-ml-fno 0.4.0):
+# U800 on Au+Au 30-40% (AuAu_30_40_v1) instead of 0-10%: the first other centrality.
+# A template: run_all.sh fills RUNDIR, DATA_SOURCE, DATADIR, CACHEDIR and the seed
+# and writes the result to <runs>/<arm>_s<k>/train.yaml.
+# The four arms differ only in the block at the end; check with  diff B0.yaml M.yaml
+# ---------------------------------------------------------------------------
+data_source: DATA_SOURCE      # local (GB10: ~/prod/hydro/AuAu_30_40_v1) | osdf
+remote_mode: download
+odir:      RUNDIR/out
+model_dir: RUNDIR/checkpoints
+
+# GLACIER Au+Au 30-40% hydro, AuAu_30_40_v1 train+val set: 168 files x 5 events, 64x64x32x112,
+# the grid and tune of AuAu_0_10_v1, b in [8.14, 9.40] fm
+# (osdf:///fno4hic/RHIC/hydro/AuAu_30_40_v1/train; PRODUCTION.md next to it).  DATA must be
+# the AuAu_30_40_v1 folder (train/, test/): run_all.sh has no OSDF default for it.
+input_dir: DATADIR
+# files 1-160 train (800 events), files 161-168 validate (40 events); keep this order
+input_files:
+  - train/AuAu_30_40_v1_train_0001.h5
+  - train/AuAu_30_40_v1_train_0002.h5
+  - train/AuAu_30_40_v1_train_0003.h5
+  - train/AuAu_30_40_v1_train_0004.h5
+  - train/AuAu_30_40_v1_train_0005.h5
+  - train/AuAu_30_40_v1_train_0006.h5
+  - train/AuAu_30_40_v1_train_0007.h5
+  - train/AuAu_30_40_v1_train_0008.h5
+  - train/AuAu_30_40_v1_train_0009.h5
+  - train/AuAu_30_40_v1_train_0010.h5
+  - train/AuAu_30_40_v1_train_0011.h5
+  - train/AuAu_30_40_v1_train_0012.h5
+  - train/AuAu_30_40_v1_train_0013.h5
+  - train/AuAu_30_40_v1_train_0014.h5
+  - train/AuAu_30_40_v1_train_0015.h5
+  - train/AuAu_30_40_v1_train_0016.h5
+  - train/AuAu_30_40_v1_train_0017.h5
+  - train/AuAu_30_40_v1_train_0018.h5
+  - train/AuAu_30_40_v1_train_0019.h5
+  - train/AuAu_30_40_v1_train_0020.h5
+  - train/AuAu_30_40_v1_train_0021.h5
+  - train/AuAu_30_40_v1_train_0022.h5
+  - train/AuAu_30_40_v1_train_0023.h5
+  - train/AuAu_30_40_v1_train_0024.h5
+  - train/AuAu_30_40_v1_train_0025.h5
+  - train/AuAu_30_40_v1_train_0026.h5
+  - train/AuAu_30_40_v1_train_0027.h5
+  - train/AuAu_30_40_v1_train_0028.h5
+  - train/AuAu_30_40_v1_train_0029.h5
+  - train/AuAu_30_40_v1_train_0030.h5
+  - train/AuAu_30_40_v1_train_0031.h5
+  - train/AuAu_30_40_v1_train_0032.h5
+  - train/AuAu_30_40_v1_train_0033.h5
+  - train/AuAu_30_40_v1_train_0034.h5
+  - train/AuAu_30_40_v1_train_0035.h5
+  - train/AuAu_30_40_v1_train_0036.h5
+  - train/AuAu_30_40_v1_train_0037.h5
+  - train/AuAu_30_40_v1_train_0038.h5
+  - train/AuAu_30_40_v1_train_0039.h5
+  - train/AuAu_30_40_v1_train_0040.h5
+  - train/AuAu_30_40_v1_train_0041.h5
+  - train/AuAu_30_40_v1_train_0042.h5
+  - train/AuAu_30_40_v1_train_0043.h5
+  - train/AuAu_30_40_v1_train_0044.h5
+  - train/AuAu_30_40_v1_train_0045.h5
+  - train/AuAu_30_40_v1_train_0046.h5
+  - train/AuAu_30_40_v1_train_0047.h5
+  - train/AuAu_30_40_v1_train_0048.h5
+  - train/AuAu_30_40_v1_train_0049.h5
+  - train/AuAu_30_40_v1_train_0050.h5
+  - train/AuAu_30_40_v1_train_0051.h5
+  - train/AuAu_30_40_v1_train_0052.h5
+  - train/AuAu_30_40_v1_train_0053.h5
+  - train/AuAu_30_40_v1_train_0054.h5
+  - train/AuAu_30_40_v1_train_0055.h5
+  - train/AuAu_30_40_v1_train_0056.h5
+  - train/AuAu_30_40_v1_train_0057.h5
+  - train/AuAu_30_40_v1_train_0058.h5
+  - train/AuAu_30_40_v1_train_0059.h5
+  - train/AuAu_30_40_v1_train_0060.h5
+  - train/AuAu_30_40_v1_train_0061.h5
+  - train/AuAu_30_40_v1_train_0062.h5
+  - train/AuAu_30_40_v1_train_0063.h5
+  - train/AuAu_30_40_v1_train_0064.h5
+  - train/AuAu_30_40_v1_train_0065.h5
+  - train/AuAu_30_40_v1_train_0066.h5
+  - train/AuAu_30_40_v1_train_0067.h5
+  - train/AuAu_30_40_v1_train_0068.h5
+  - train/AuAu_30_40_v1_train_0069.h5
+  - train/AuAu_30_40_v1_train_0070.h5
+  - train/AuAu_30_40_v1_train_0071.h5
+  - train/AuAu_30_40_v1_train_0072.h5
+  - train/AuAu_30_40_v1_train_0073.h5
+  - train/AuAu_30_40_v1_train_0074.h5
+  - train/AuAu_30_40_v1_train_0075.h5
+  - train/AuAu_30_40_v1_train_0076.h5
+  - train/AuAu_30_40_v1_train_0077.h5
+  - train/AuAu_30_40_v1_train_0078.h5
+  - train/AuAu_30_40_v1_train_0079.h5
+  - train/AuAu_30_40_v1_train_0080.h5
+  - train/AuAu_30_40_v1_train_0081.h5
+  - train/AuAu_30_40_v1_train_0082.h5
+  - train/AuAu_30_40_v1_train_0083.h5
+  - train/AuAu_30_40_v1_train_0084.h5
+  - train/AuAu_30_40_v1_train_0085.h5
+  - train/AuAu_30_40_v1_train_0086.h5
+  - train/AuAu_30_40_v1_train_0087.h5
+  - train/AuAu_30_40_v1_train_0088.h5
+  - train/AuAu_30_40_v1_train_0089.h5
+  - train/AuAu_30_40_v1_train_0090.h5
+  - train/AuAu_30_40_v1_train_0091.h5
+  - train/AuAu_30_40_v1_train_0092.h5
+  - train/AuAu_30_40_v1_train_0093.h5
+  - train/AuAu_30_40_v1_train_0094.h5
+  - train/AuAu_30_40_v1_train_0095.h5
+  - train/AuAu_30_40_v1_train_0096.h5
+  - train/AuAu_30_40_v1_train_0097.h5
+  - train/AuAu_30_40_v1_train_0098.h5
+  - train/AuAu_30_40_v1_train_0099.h5
+  - train/AuAu_30_40_v1_train_0100.h5
+  - train/AuAu_30_40_v1_train_0101.h5
+  - train/AuAu_30_40_v1_train_0102.h5
+  - train/AuAu_30_40_v1_train_0103.h5
+  - train/AuAu_30_40_v1_train_0104.h5
+  - train/AuAu_30_40_v1_train_0105.h5
+  - train/AuAu_30_40_v1_train_0106.h5
+  - train/AuAu_30_40_v1_train_0107.h5
+  - train/AuAu_30_40_v1_train_0108.h5
+  - train/AuAu_30_40_v1_train_0109.h5
+  - train/AuAu_30_40_v1_train_0110.h5
+  - train/AuAu_30_40_v1_train_0111.h5
+  - train/AuAu_30_40_v1_train_0112.h5
+  - train/AuAu_30_40_v1_train_0113.h5
+  - train/AuAu_30_40_v1_train_0114.h5
+  - train/AuAu_30_40_v1_train_0115.h5
+  - train/AuAu_30_40_v1_train_0116.h5
+  - train/AuAu_30_40_v1_train_0117.h5
+  - train/AuAu_30_40_v1_train_0118.h5
+  - train/AuAu_30_40_v1_train_0119.h5
+  - train/AuAu_30_40_v1_train_0120.h5
+  - train/AuAu_30_40_v1_train_0121.h5
+  - train/AuAu_30_40_v1_train_0122.h5
+  - train/AuAu_30_40_v1_train_0123.h5
+  - train/AuAu_30_40_v1_train_0124.h5
+  - train/AuAu_30_40_v1_train_0125.h5
+  - train/AuAu_30_40_v1_train_0126.h5
+  - train/AuAu_30_40_v1_train_0127.h5
+  - train/AuAu_30_40_v1_train_0128.h5
+  - train/AuAu_30_40_v1_train_0129.h5
+  - train/AuAu_30_40_v1_train_0130.h5
+  - train/AuAu_30_40_v1_train_0131.h5
+  - train/AuAu_30_40_v1_train_0132.h5
+  - train/AuAu_30_40_v1_train_0133.h5
+  - train/AuAu_30_40_v1_train_0134.h5
+  - train/AuAu_30_40_v1_train_0135.h5
+  - train/AuAu_30_40_v1_train_0136.h5
+  - train/AuAu_30_40_v1_train_0137.h5
+  - train/AuAu_30_40_v1_train_0138.h5
+  - train/AuAu_30_40_v1_train_0139.h5
+  - train/AuAu_30_40_v1_train_0140.h5
+  - train/AuAu_30_40_v1_train_0141.h5
+  - train/AuAu_30_40_v1_train_0142.h5
+  - train/AuAu_30_40_v1_train_0143.h5
+  - train/AuAu_30_40_v1_train_0144.h5
+  - train/AuAu_30_40_v1_train_0145.h5
+  - train/AuAu_30_40_v1_train_0146.h5
+  - train/AuAu_30_40_v1_train_0147.h5
+  - train/AuAu_30_40_v1_train_0148.h5
+  - train/AuAu_30_40_v1_train_0149.h5
+  - train/AuAu_30_40_v1_train_0150.h5
+  - train/AuAu_30_40_v1_train_0151.h5
+  - train/AuAu_30_40_v1_train_0152.h5
+  - train/AuAu_30_40_v1_train_0153.h5
+  - train/AuAu_30_40_v1_train_0154.h5
+  - train/AuAu_30_40_v1_train_0155.h5
+  - train/AuAu_30_40_v1_train_0156.h5
+  - train/AuAu_30_40_v1_train_0157.h5
+  - train/AuAu_30_40_v1_train_0158.h5
+  - train/AuAu_30_40_v1_train_0159.h5
+  - train/AuAu_30_40_v1_train_0160.h5
+  - train/AuAu_30_40_v1_train_0161.h5
+  - train/AuAu_30_40_v1_train_0162.h5
+  - train/AuAu_30_40_v1_train_0163.h5
+  - train/AuAu_30_40_v1_train_0164.h5
+  - train/AuAu_30_40_v1_train_0165.h5
+  - train/AuAu_30_40_v1_train_0166.h5
+  - train/AuAu_30_40_v1_train_0167.h5
+  - train/AuAu_30_40_v1_train_0168.h5
+cache_dir: CACHEDIR
+nevents_in: -1
+start_event: 0
+lazy: true
+reader: pyglacier
+duplicate_check: warn
+
+normalization:
+  name: etau75_3d
+  vz_target: four_velocity     # raw | minus_tanh_eta | four_velocity
+norm_chunk_size: 64
+
+train_ratio: 0.95239          # int(840 * 0.95239) = 800 train events; the last 40 (files 161-168) validate
+xyslice:  [null, null]
+etaslice: [null, null]
+tauslice: [null, null]
+# windowing: absent = trajectory (one shot from tau_0)
+
+model_type: fno
+hidden_channels: 16
+n_modes: [32, 32, 16, 16]
+
+seed: SEED
+n_epochs: 60
+lr_schedule: {name: cosine}   # one decay over the 60 epochs
+batch_size: 1
+checkpoint_freq: 20           # checkpoint_20/, checkpoint_40/ (with optimizer): resume after a crash
+min_save_epoch: null
+save_last: true               # last_model.pt at the end
+best_metric: l2
+eval_interval: 1              # every epoch: the last (lowest lr) can be the best
+test_batch_sizes: [2]
+
+loader:
+  num_workers: 4              # one event read is ~2.4 s on one core
+  prefetch_factor: 2
+
+lr: 8.0e-3
+weight_decay: 1.0e-4
+log_directly: true
+
+# --- arm ---------------------------------------------------------------------
+# M: the main arm. vz - tanh(eta_s) and one-sided H1-loss differences at all four edges
+# (the P1hxy setup of the smoke test).
+h1_periodic: false
+# MV: M plus vx, vy, vz left out of the losses where the true e < 0.05 GeV/fm^3.
+vacuum_velocity_mask: {e_min: 0.05}
+# U: MV with the four-velocity target (u^x, u^y, tau u^eta): |v| < 1 by construction.
+# U800: U trained on 800 events instead of 160 (learning curve 160 / 400 / 800;
+# the 160 point is U itself).  Everything else is U's.
+# U800_30_40: U800's setup on 800 events of 30-40% (its own validation and test sets).

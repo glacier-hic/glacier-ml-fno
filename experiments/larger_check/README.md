@@ -22,6 +22,7 @@ Background and the reasoning are in the running note "Glacier FNO improvements".
 | UGN | as UG, without `vacuum_velocity_mask` | | | `output_gate: all` | does the gate replace the vacuum mask? |
 | U400 | U on 400 training events (v1 + `train2/`) | | | | learning curve: does more data help? |
 | U800 | U on 800 training events (v1 + `train2/`) | | | | learning curve; the late-τ flow anisotropy, v2 |
+| U800_30_40 | U800's setup on 800 events of Au+Au 30–40 % (`AuAu_30_40_v1`) | | | | another centrality, trained on its own: larger v2, earlier freeze-out |
 
 The second group, U, UG, UGT and UGN, needs glacier-ml-fno 0.4.0 or later (the options
 `vz_target: four_velocity`, `output_gate`, `factorization`). It comes from the MV result and
@@ -47,6 +48,12 @@ The two files differ from `U.yaml` only in their data: `input_dir` is the produc
 files 33–40 last, and `train_ratio` (0.90910, 0.95239) puts exactly those last 40 events in
 validation. Every size is therefore validated on the same 40 events as U and scored on the
 same 40 test events. Epochs stay at 60, so U800 takes 5× U's optimizer steps.
+
+U800_30_40 is U800 on another centrality, Au+Au 30–40 % (`AuAu_30_40_v1`: 840 train + validation
+and 40 test events, the grid and tune of `AuAu_0_10_v1`, b in [8.14, 9.40] fm), trained on its
+own: files 1–160 train, 161–168 validate, and `U800_30_40.eval_test.yaml` scores its own test
+set (`run_all.sh` takes `<arm>.eval_test.yaml` when it exists). Its `DATA` must be that
+production's folder; the OSDF default of `run_all.sh` is 0–10 %.
 
 The best checkpoint is still the lowest validation L2 from epoch 0 on (`best_metric: l2`,
 no `min_save_epoch`): in the smoke test, L2 and H1 picked checkpoints that differed by
@@ -99,6 +106,10 @@ JOBS_PER_GPU=2 bash glacier-ml-fno/experiments/larger_check/lambda_run.sh "U_s1"
 # the learning curve, two queues of two on one GH200, with train2/ downloaded too:
 EXTRA_DATA=train2 JOBS_PER_GPU=2 IMAGE=ghcr.io/glacier-hic/glacier-ml-fno:cu126-glacier-v0.4.0 \
   bash glacier-ml-fno/experiments/larger_check/lambda_run.sh "U400_s1 U800_s1" "U400_s2 U800_s2"
+# 30-40 %: its data downloaded first into work/data/AuAu_30_40_v1 (train/, test/), mounted:
+LOCAL_DATA=work/data/AuAu_30_40_v1 UPLOAD=osdf:///fno4hic/RHIC/models/AuAu_30_40_v1/larger_check \
+  JOBS_PER_GPU=2 IMAGE=ghcr.io/glacier-hic/glacier-ml-fno:cu126-glacier-v0.4.0 \
+  bash glacier-ml-fno/experiments/larger_check/lambda_run.sh "U800_30_40_s1" "U800_30_40_s2"
 ```
 
 Each run gets a fresh container, with the GPU's device files passed explicitly. On the

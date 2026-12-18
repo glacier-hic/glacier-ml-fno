@@ -6,7 +6,9 @@
 #   experiments/larger_check/run_all.sh B0_s1          # data from the OSDF (downloaded once)
 #   N_EPOCHS=1 N_FILES=2 TAG=probe DATA=... experiments/larger_check/run_all.sh M_s1  # probe
 #
-# A run is <arm>_s<k>: arm B0, M, MP, MV, U, UG, UGT, UGN, U400 or U800 (the yaml files here),
+# A run is <arm>_s<k>: arm B0, M, MP, MV, U, UG, UGT, UGN, U400, U800 or U800_30_40 (the yaml
+# files here; an arm's own <arm>.eval_test.yaml replaces eval_test.yaml, e.g. another
+# centrality's test set),
 # seed s1=1234, s2=5678,
 # s3=9012.  Environment:
 #   DATA       a local copy with train/ and test/ (data_source local); unset = the OSDF,
@@ -95,7 +97,7 @@ p, n = sys.argv[1], int(sys.argv[2])
 nt = -(-n // 5)
 out, kept = [], {'train': 0, 'test': 0}
 for line in open(p):
-    m = re.match(r'\s+- (?:train2?/)?AuAu_0_10_v1_(train2?|test)_\d+\.h5', line)  # train/, train2/: one count
+    m = re.match(r'\s+- (?:train2?/)?AuAu_\d+_\d+_v1_(train2?|test)_\d+\.h5', line)  # train/, train2/: one count
     if m:
         kind = 'test' if m.group(1) == 'test' else 'train'
         kept[kind] += 1
@@ -111,6 +113,8 @@ for r in "${runs[@]}"; do
   arm=${r%_s*}; k=${r##*_s}
   case $k in 1) seed=1234;; 2) seed=5678;; 3) seed=9012;; *) echo "[$r] unknown seed index"; failed+=("$r"); continue;; esac
   if [ ! -f "$here/$arm.yaml" ] || [ "$arm" = "$r" ]; then echo "[$r] no arm $arm"; failed+=("$r"); continue; fi
+  if [ "$src" = osdf ] && ! grep -q "AuAu_0_10_v1" "$here/$arm.yaml"; then  # the OSDF default is 0-10 %
+    echo "[$r] arm $arm is not AuAu_0_10_v1: set DATA to its data"; failed+=("$r"); continue; fi
   name="$r$tag"; rd="$runs_root/$name"
   if [ -f "$rd/DONE" ]; then
     echo "[$name] done, skipped"
@@ -155,7 +159,8 @@ for r in "${runs[@]}"; do
   cd "$repo/workflow_torch"
   ok=1
   for e in test val; do
-    fill "$here/eval_$e.yaml" "$rd/eval_$e.yaml"
+    ev="$here/eval_$e.yaml"; [ -f "$here/$arm.eval_$e.yaml" ] && ev="$here/$arm.eval_$e.yaml"
+    fill "$ev" "$rd/eval_$e.yaml"
     echo "[$name] evaluating on $e ($(date '+%m-%d %H:%M'))"
     "$PY" evaluate.py --config "$rd/eval_$e.yaml" > "$rd/eval_$e.stdout" 2>&1 \
       || { echo "[$name] evaluation on $e FAILED: $rd/eval_$e.stdout"; ok=0; }
