@@ -2611,7 +2611,8 @@ on a fixed <code>glacier-prod</code> tag that <code>BUILD_INFO.txt</code> names.
 <p>Both are multi-arch (amd64 and arm64: x86 nodes, GH200, the GB10). The image is about 10 GB,
 4–5 GB more than <code>glacier-prod</code>, for PyTorch and its CUDA libraries. PyTorch's arm64 wheels
 are built for fewer GPUs: <code>cu126</code> for sm_80 and sm_90 (A100, GH200), <code>cu130</code> for sm_80 to sm_120. <code>cu126</code> and <code>cu130</code> move to
-the latest build; <code>cu126-&lt;YYYYMMDD&gt;-&lt;commit&gt;</code> stays, and <code>cu126-glacier-v0.4.0</code> is a release.
+the latest build; <code>cu126-&lt;YYYYMMDD&gt;-&lt;commit&gt;</code> stays, and <code>cu126-v&lt;X.Y.Z&gt;</code> is a release (the git
+tag <code>glacier-v&lt;X.Y.Z&gt;</code> without its prefix; up to 0.4.0 the image tag kept it: <code>cu126-glacier-v0.4.0</code>).
 Up to 0.2.0 the image was for training only, and the 0.2.0 tags still are; there is no 0.3.0 (no X-SCAPE, pyglacier without its compiled core).
 Pin a dated or release tag for a campaign, so every job runs the same code.
 <code>glacier-fno-check</code> says if the GPU needs the other variant.</p>
@@ -2907,7 +2908,7 @@ published image tag for the long runs, so their code is fixed and named in <code
 and needs no install of its own.</p>
 <h2 id="build">Build<a class="headerlink" href="#build" title="Permanent link">¶</a></h2>
 <div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>docker-train.yml<span class="w">                                   </span><span class="c1"># cu126 + cu130, amd64 + arm64</span>
-<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>docker-train.yml<span class="w"> </span>-f<span class="w"> </span><span class="nv">fno_ref</span><span class="o">=</span>glacier-v0.4.0<span class="w">         </span><span class="c1"># a release: + cu126-glacier-v0.4.0</span>
+<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>docker-train.yml<span class="w"> </span>-f<span class="w"> </span><span class="nv">fno_ref</span><span class="o">=</span>glacier-v0.5.0<span class="w">         </span><span class="c1"># a release: + cu126-v0.5.0</span>
 <a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>docker-train.yml<span class="w"> </span>-f<span class="w"> </span><span class="nv">glacier_tag</span><span class="o">=</span>v1.3.0<span class="w">             </span><span class="c1"># on another glacier-prod build</span>
 <a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>docker-train.yml<span class="w"> </span>-f<span class="w"> </span><span class="nv">variants</span><span class="o">=</span>cu130<span class="w"> </span>-f<span class="w"> </span><span class="nv">platforms</span><span class="o">=</span>arm64<span class="w"> </span>-f<span class="w"> </span><span class="nv">push</span><span class="o">=</span><span class="nb">false</span><span class="w">   </span><span class="c1"># a test</span>
 </code></pre></div>

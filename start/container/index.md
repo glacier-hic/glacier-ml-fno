@@ -17,7 +17,7 @@ The same container trains a model, runs it as the hydro of a GLACIER job (jets i
 | `cu126` | V100, A100, A10, L40S, H100, GH200 (sm_70–sm_90)        | R560 or later |
 | `cu130` | the same and Blackwell: B200, GB200, RTX 50xx, the GB10 | R580 or later |
 
-Both are multi-arch (amd64 and arm64: x86 nodes, GH200, the GB10). The image is about 10 GB, 4–5 GB more than `glacier-prod`, for PyTorch and its CUDA libraries. PyTorch's arm64 wheels are built for fewer GPUs: `cu126` for sm_80 and sm_90 (A100, GH200), `cu130` for sm_80 to sm_120. `cu126` and `cu130` move to the latest build; `cu126-<YYYYMMDD>-<commit>` stays, and `cu126-glacier-v0.4.0` is a release. Up to 0.2.0 the image was for training only, and the 0.2.0 tags still are; there is no 0.3.0 (no X-SCAPE, pyglacier without its compiled core). Pin a dated or release tag for a campaign, so every job runs the same code. `glacier-fno-check` says if the GPU needs the other variant.
+Both are multi-arch (amd64 and arm64: x86 nodes, GH200, the GB10). The image is about 10 GB, 4–5 GB more than `glacier-prod`, for PyTorch and its CUDA libraries. PyTorch's arm64 wheels are built for fewer GPUs: `cu126` for sm_80 and sm_90 (A100, GH200), `cu130` for sm_80 to sm_120. `cu126` and `cu130` move to the latest build; `cu126-<YYYYMMDD>-<commit>` stays, and `cu126-v<X.Y.Z>` is a release (the git tag `glacier-v<X.Y.Z>` without its prefix; up to 0.4.0 the image tag kept it: `cu126-glacier-v0.4.0`). Up to 0.2.0 the image was for training only, and the 0.2.0 tags still are; there is no 0.3.0 (no X-SCAPE, pyglacier without its compiled core). Pin a dated or release tag for a campaign, so every job runs the same code. `glacier-fno-check` says if the GPU needs the other variant.
 
 The 3+1D models are work in progress, not validated or published. On your own machine, the conda install ([Install](https://glacier-hic.github.io/glacier-ml-fno/start/install/index.md)) is the alternative; data in and out of the OSDF from Python and the configs: [Remote data](https://glacier-hic.github.io/glacier-ml-fno/data/remote/index.md).
 
@@ -281,7 +281,7 @@ The mounted clone must keep the repository's layout (`python/`, `external/`, `wo
 
 ```bash
 gh workflow run docker-train.yml                                   # cu126 + cu130, amd64 + arm64
-gh workflow run docker-train.yml -f fno_ref=glacier-v0.4.0         # a release: + cu126-glacier-v0.4.0
+gh workflow run docker-train.yml -f fno_ref=glacier-v0.5.0         # a release: + cu126-v0.5.0
 gh workflow run docker-train.yml -f glacier_tag=v1.3.0             # on another glacier-prod build
 gh workflow run docker-train.yml -f variants=cu130 -f platforms=arm64 -f push=false   # a test
 ```
