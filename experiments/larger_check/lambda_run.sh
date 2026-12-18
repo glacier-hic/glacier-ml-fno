@@ -84,7 +84,7 @@ elif [ -n "$UPLOAD" ]; then
     echo "clone $(git -C "$clone" rev-parse HEAD 2>/dev/null) ($(git -C "$clone" rev-parse --abbrev-ref HEAD 2>/dev/null))"
     nvidia-smi; } > "$chk/instance.txt"
   dest="$UPLOAD/instances/$(hostname)_$(date +%Y%m%d-%H%M)"
-  $DR "$IMG" /opt/venv/bin/python -c "import sys; from glacierfno.remote import upload_dir; upload_dir(sys.argv[1], sys.argv[2])" \
+  $DR "$IMG" python -c "import sys; from glacierfno.remote import upload_dir; upload_dir(sys.argv[1], sys.argv[2])" \
     /work/upload_check/instance "$dest" \
     || { echo "upload check to $dest FAILED: no training started"; exit 1; }
   echo "upload check ok: $dest/instance.txt"
@@ -124,7 +124,7 @@ run_group() {  # $1 = GPU index, then the group's runs: one fresh container per 
       -e HOME=/work -e PYTHONUNBUFFERED=1 \
       -v "$clone:/opt/glacier-ml-fno" -v "$work:/work" "${DATA_MOUNT[@]}" \
       -e DATA="$DATA_IN" -e RUNS_ROOT=/work/runs -e CACHE_DIR=/work/cache \
-      -e PYTHON=/opt/venv/bin/python -e UPLOAD="$UPLOAD" \
+      -e PYTHON=python -e UPLOAD="$UPLOAD" \
       -e PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
       -e N_EPOCHS -e N_FILES -e TAG \
       "$IMG" bash /opt/glacier-ml-fno/experiments/larger_check/run_all.sh "$r" || st=1
@@ -141,7 +141,7 @@ for group in "$@"; do
 done
 st=0; for p in "${pids[@]}"; do wait "$p" || st=1; done
 kill $smi 2>/dev/null || true
-$DR -e RUNS_ROOT=/work/runs -e TAG "$IMG" /opt/venv/bin/python \
+$DR -e RUNS_ROOT=/work/runs -e TAG "$IMG" python \
   /opt/glacier-ml-fno/experiments/larger_check/summarize.py --tag "${TAG:-}" || true
 echo "all GPUs finished ($(date)), exit $st"
 exit $st
