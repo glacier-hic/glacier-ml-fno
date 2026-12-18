@@ -22,8 +22,16 @@ environment has, and adds only what is missing: PyTorch if it is not there, `pyg
 Linux machines with an NVIDIA GPU, build on GLACIER's `js_fno` environment; on a Mac, on an
 environment with MLX.
 
-!!! note "macOS wheel: in the works"
-    A macOS wheel, as GLACIER has one, is being prepared; until then, install from a clone with
+!!! note "macOS: inference works from the wheel; full training parity in the works"
+    To run a trained model on a Mac (Apple silicon), no clone is needed. GLACIER's
+    [Mac wheel](https://glacier-hic.github.io/glacier/install/mac/) (1.3.0 on) installs
+    `glacierfno` 0.5.0 with MLX and no PyTorch; `FnoPredictor` then runs on Metal, checked against
+    CUDA, and `glacier-fetch-data fno MV_s2` (or `U_s2`) fetches a model's weights
+    ([Inference on Apple silicon](../mlx/inference.md)). Standalone, `pip install` the
+    pure-Python `glacierfno-0.5.0-py3-none-any.whl` from the
+    [release](https://github.com/glacier-hic/glacier-ml-fno/releases/tag/glacier-v0.5.0) together
+    with `mlx`. Only training on the Mac (full MLX training parity, PyTorch on MPS) is still in
+    the works; to train or change the code there, install from a clone with
     `tools/install/install.sh` into a conda environment, as described here.
 
 ## 1. Install
