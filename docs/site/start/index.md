@@ -22,6 +22,7 @@ flowchart LR
 | Linux with an NVIDIA GPU, to train, evaluate and run a model in GLACIER | the image, `:cu126` (V100 … H100, GH200) or `:cu130` (also Blackwell and the GB10), with Docker or Apptainer: [Container](container.md) |
 | Linux with an NVIDIA GPU, to change the code | a clone with `install.sh` on GLACIER's `js_fno`, or a clone mounted into the image ([Developing with the image](container.md#developing-with-the-image)): [Install](install.md) |
 | Mac (Apple Silicon), PyTorch on the CPU and MLX on the GPU | a clone with `install.sh` on an MLX conda environment: [Install](install.md) |
+| Mac (Apple Silicon), to run a trained model (the 3+1D FNO hydro in GLACIER), no PyTorch | GLACIER's Mac wheel (1.3.0 on) installs glacierfno with MLX: `glacier-fetch-data fno MV_s2`, then glacier-contrib's `run_fno_live.py` ([Inference on Apple silicon](../mlx/inference.md)) |
 
 | You need | For |
 |---|---|
