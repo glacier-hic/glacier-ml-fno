@@ -10,7 +10,25 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
 
 ## Unreleased
 
+For 0.4.0, together with the next model improvements (four-velocity output, gate, Tucker).
+The image below is built and tested on the GB10 and on GitHub's runners, but not published
+before 0.4.0. Running a model in GLACIER needs glacier-contrib with PyFnoHydro3d (GLACIER
+`main` from `dd5887c`).
+
 ### Changed
+
+- **The image: GLACIER's production image plus PyTorch and glacierfno.** `Dockerfile.train`
+  builds on a fixed `glacier-prod` tag (`GLACIER_IMAGE`; the workflow's `glacier_tag`) instead
+  of `nvidia/cuda`.
+  - It installs PyTorch, glacierfno and the fork into the base's Python. glacierfno goes in
+    without its `pyglacier` requirement, since the base's pyglacier, with its compiled core, is
+    on `PYTHONPATH`.
+  - The base's numpy, h5py, hdf5plugin, PyYAML and pelicanfs stay as they are.
+  - New: `glacier-fno-live`, glacier-contrib's `run_fno_live.py`, where `--jets` selects the
+    jet user XML.
+  - `glacier-fno-check` also checks pyglacier's core and PyFnoHydro3d.
+  - The image is about 10 GB, up from 6.3. `/opt/venv` is gone: Python is the base's conda env,
+    on the `PATH`.
 
 - **`evaluate.py` scores event by event.** The events are read lazily and scored batch by batch
   (`eval_batch_size`), and each batch is dropped once reduced. Peak memory is now one batch, about

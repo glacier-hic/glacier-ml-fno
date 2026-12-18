@@ -25,7 +25,7 @@ read the page or the config for a topic before you guess a key, a model argument
 | **Linux with an NVIDIA GPU** (e.g. the GB10) | the conda env `js_fno` (GLACIER's, with CUDA torch and `pyglacier`), and `venv/` in this clone on top of it (`--system-site-packages`) | `conda activate js_fno; source venv/bin/activate`, then `python ...` |
 | **Mac, Apple Silicon** | a conda env such as `fno_env_mlx`, and `venv/` on top of it; `mlx` is installed there | the same, with that env; PyTorch runs on the CPU there, MLX on the GPU |
 | **your own conda env** | `tools/install/install.sh --conda` installed into it | `conda activate ENV` |
-| **the training image** (a cluster, a cloud GPU) | `ghcr.io/glacier-hic/glacier-ml-fno:cu126` or `:cu130`; the code in `/opt/glacier-ml-fno`, your runs in `/work` (`packaging/container/README.md`) | `docker run --gpus all --ipc=host --user "$(id -u):$(id -g)" -v "$PWD:/work" IMAGE CMD`, or `apptainer exec --nv --bind "$PWD:/work" --pwd /work IMAGE.sif CMD`; `glacier-fno-check`, `fno-train`, `glacier-osdf` |
+| **the image** (a cluster, a cloud GPU) | `ghcr.io/glacier-hic/glacier-ml-fno:cu126` or `:cu130`: GLACIER's production image (`/opt/glacier`, pyglacier's compiled core) plus PyTorch and glacierfno; the code in `/opt/glacier-ml-fno`, your runs in `/work` (`packaging/container/README.md`) | `docker run --gpus all --ipc=host --user "$(id -u):$(id -g)" -v "$PWD:/work" IMAGE CMD`, or `apptainer exec --nv --bind "$PWD:/work" --pwd /work IMAGE.sif CMD`; `glacier-fno-check`, `fno-train`, `glacier-fno-live`, `glacier-osdf` |
 
 Ask the user if it is not clear. A new clone is set up with `bash tools/install/install.sh`
 from the activated conda env (`--gcs` adds Google Cloud Storage). Check it:

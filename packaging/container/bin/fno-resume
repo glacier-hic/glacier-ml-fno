@@ -3,4 +3,4 @@
 # directory: the config's relative paths (odir, model_dir, cache_dir) are taken from here.
 #   fno-resume                   # --config config_resume.yaml
 #   fno-resume --config FILE
-exec /opt/venv/bin/python "${GLACIER_FNO_HOME:-/opt/glacier-ml-fno}/workflow_torch/resume.py" "$@"
+exec python "${GLACIER_FNO_HOME:-/opt/glacier-ml-fno}/workflow_torch/resume.py" "$@"

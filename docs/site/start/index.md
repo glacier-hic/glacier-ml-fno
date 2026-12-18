@@ -1,8 +1,8 @@
 # Get started
 
 There are two ways to run glacier-ml-fno. On **Linux with an NVIDIA GPU** (a workstation, a
-cluster, a cloud instance, the GB10) the training image has everything installed: pull it,
-copy the configs, train. **From a clone**, `tools/install/install.sh` installs the packages into a
+cluster, a cloud instance, the GB10) the glacier-ml-fno image has everything installed, GLACIER included: pull it,
+copy the configs, train, and run a model in a GLACIER job. **From a clone**, `tools/install/install.sh` installs the packages into a
 conda environment: the way to change the code, and the way on a Mac. Either way the default
 config trains on GLACIER's public test production, which it downloads from the OSDF by itself,
 with no login, and `evaluate.py` scores the checkpoint on the held-out events.
@@ -19,7 +19,7 @@ flowchart LR
 
 | Your machine and aim | Route |
 |---|---|
-| Linux with an NVIDIA GPU, to train and evaluate | the training image, `:cu126` (V100 … H100, GH200) or `:cu130` (also Blackwell and the GB10), with Docker or Apptainer: [Container](container.md) |
+| Linux with an NVIDIA GPU, to train, evaluate and run a model in GLACIER | the image, `:cu126` (V100 … H100, GH200) or `:cu130` (also Blackwell and the GB10), with Docker or Apptainer: [Container](container.md) |
 | Linux with an NVIDIA GPU, to change the code | a clone with `install.sh` on GLACIER's `js_fno`, or a clone mounted into the image ([Developing with the image](container.md#developing-with-the-image)): [Install](install.md) |
 | Mac (Apple Silicon), PyTorch on the CPU and MLX on the GPU | a clone with `install.sh` on an MLX conda environment: [Install](install.md) |
 
@@ -37,8 +37,8 @@ flowchart LR
 
     ---
 
-    Linux with an NVIDIA GPU: the training image with Docker or Apptainer, a first run step
-    by step, SLURM, the OSDF from inside.
+    Linux with an NVIDIA GPU: the image (training and GLACIER) with Docker or Apptainer, a first
+    run step by step, a model in a GLACIER job, SLURM, the OSDF from inside.
 
     [:octicons-arrow-right-24: Container](container.md)
 

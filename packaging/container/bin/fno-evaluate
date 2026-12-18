@@ -3,4 +3,4 @@
 # directory: the config's relative paths (odir, model_dir, cache_dir) are taken from here.
 #   fno-evaluate                   # --config config_eval.yaml
 #   fno-evaluate --config FILE
-exec /opt/venv/bin/python "${GLACIER_FNO_HOME:-/opt/glacier-ml-fno}/workflow_torch/evaluate.py" "$@"
+exec python "${GLACIER_FNO_HOME:-/opt/glacier-ml-fno}/workflow_torch/evaluate.py" "$@"

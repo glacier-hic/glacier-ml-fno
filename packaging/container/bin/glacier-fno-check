@@ -1,5 +1,5 @@
-#!/opt/venv/bin/python
-"""Check the training image on this machine: the build, the GPU, shared memory, the OSDF.
+#!/usr/bin/env python
+"""Check the image on this machine: the build, GLACIER, the GPU, shared memory, the OSDF.
 
     glacier-fno-check            # everything, with a read from the public OSDF namespace
     glacier-fno-check --offline  # without the network
@@ -41,6 +41,15 @@ try:
     say("pyglacier", "evolution_layout ok")
 except Exception as e:                          # noqa: BLE001
     problems.append(f"pyglacier.evolution_layout: {e}")
+# GLACIER: pyglacier's compiled core (X-SCAPE) and glacier-contrib's PyFnoHydro3d, the FNO as a
+# job's hydro (glacier-fno-live)
+try:
+    import pyglacier.pyjetscape_core  # noqa: F401
+    import pyfnohydro3d.framework  # noqa: F401
+    from pyglacier import paths as gpaths
+    say("GLACIER", f"pyjetscape_core and PyFnoHydro3d ok, X-SCAPE build {gpaths.build_dir()}")
+except Exception as e:                          # noqa: BLE001
+    problems.append(f"GLACIER (pyjetscape_core, PyFnoHydro3d): {type(e).__name__}: {e}")
 
 if torch.cuda.is_available():
     for i in range(torch.cuda.device_count()):
