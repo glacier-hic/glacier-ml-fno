@@ -91,7 +91,7 @@ elif [ -n "$UPLOAD" ]; then
 fi
 for s in train test; do
   [ -n "${LOCAL_DATA:-}" ] && break
-  n=$(ls "$work/data/AuAu_0_10_v1/$s"/*.h5 2>/dev/null | wc -l)
+  n=$(ls "$work/data/AuAu_0_10_v1/$s"/*.h5 2>/dev/null | wc -l || true)   # none yet: ls fails (pipefail)
   want=$([ $s = train ] && echo 40 || echo 8)
   if [ "$n" -lt "$want" ]; then
     echo "downloading $s ($(date +%H:%M))"
