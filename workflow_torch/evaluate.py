@@ -402,6 +402,34 @@ if _n_save:
         train_config_yaml=yaml.safe_dump(train_cfg, sort_keys=False))
 first_event = None                                       # event 0 for contours.png
 speed_check = SpeedCheck(e_active=active_threshold or 0.3)
+# fireball_mre: the fireball-weighted mean relative error of e, T, P and the Milne four-velocity
+# (S. Lee et al.'s TC-QGP metric, at e > 1e-3 GeV/fm^3; also at 0.05 and 0.3 and per |eta_s|
+# window).  The eval config's  fireball_mre: false  turns it off; {e_cuts: [...],
+# eta_windows: [[0, 1], ...]} changes the cuts.  T and P need the file's EoS table.
+_fm_cfg = eval_cfg.get('fireball_mre', {})
+mre_acc = None
+if _fm_cfg is not False:
+    from glacierfno.eval import EosTable, FireballMRE
+    _fm_cfg = _fm_cfg if isinstance(_fm_cfg, dict) else {}
+    _eos = None
+    try:
+        import re as _re
+        import h5py as _h5py
+        with _h5py.File(str(source_paths[0]), 'r') as _f:
+            _a = dict(_f.attrs)
+        _sv = lambda v: v.decode() if isinstance(v, bytes) else str(v)   # noqa: E731
+        _eos_id = _sv(_a.get('eos', '')).strip()
+        if not _eos_id:
+            _m = _re.search(r'<EOS>\s*(\d+)\s*</EOS>', _sv(_a.get('prod_user_xml', '')))
+            _eos_id = _m.group(1) if _m else ''
+        if _eos_id:
+            _eos = EosTable.for_eos(_eos_id)
+    except Exception as _err:                       # noqa: BLE001
+        print(f'fireball_mre:    no EoS table ({type(_err).__name__}: {_err}): T and P skipped')
+    mre_acc = FireballMRE(eta_coords, eos=_eos,
+                          e_cuts=_fm_cfg.get('e_cuts', (1e-3, 0.05, 0.3)),
+                          eta_windows=_fm_cfg.get('eta_windows',
+                                                  ((0.0, 1.0), (1.0, 3.0), (3.0, 99.0))))
 if vacuum_fill is not None:
     print(f'vacuum_fill:     where the predicted e < {vacuum_fill:g}: vx = vy = 0, '
           f'vz = tanh(eta_s)')
@@ -423,6 +451,8 @@ for _pos, _pred_b, _true_b in iter_inference(
         fill_vacuum(_pred_b, eta_coords, vacuum_fill)
     if velocity_limit is not None:
         limit_speed(_pred_b, velocity_limit)
+    if mre_acc is not None:
+        mre_acc.add(_pred_b, _true_b)
     if writer is not None and not writer.full:
         writer.write(_pred_b, _true_b)
     if err_acc is not None:
@@ -545,6 +575,17 @@ print(f"\n|v| > 1 predicted (before any limit): {_c['superluminal_frac_active']:
       f"with true e > {_c['e_active']:g}, {_c['superluminal_frac_vacuum']:.2%} with e < "
       f"{_c['e_vacuum']:g}, {_c['superluminal_frac_all']:.2%} of all; largest |v| in matter "
       f"{_c['v_max_active']:.4f}")
+if mre_acc is not None:
+    _out['fireball_mre'] = _fm = mre_acc.result()
+    print(f"\nFireball MRE (sum|pred - true| / sum|true| over cells with true e > cut, mean over "
+          f"frames and {_fm['n_events']} events; Milne four-velocity; {_fm['superluminal_frac']:.2%} "
+          f"of the cells above {_fm['e_cuts'][0]:g} predicted at or past c, reined in first):")
+    _fl = [k for k in ('e', 'T', 'P', 'ux', 'uy', 'tau_ueta') if k in _fm[f"{_fm['e_cuts'][0]:g}"]]
+    print('  e cut      ' + ''.join(f'{k:>10s}' for k in _fl) + '   MRE_ideal')
+    for _cut in _fm['e_cuts']:
+        _b = _fm[f'{_cut:g}']
+        print(f'  > {_cut:<8g}' + ''.join(f'{100 * _b[k]:9.1f}%' for k in _fl)
+              + f'{100 * _b["MRE_ideal"]:10.1f}%')
 _out['per_field'] = {m: {n: float(v) for n, v in zip(evaluator.channel_names, arr)}
                      for m, arr in per_field.items()}
 if rollout_summary is not None:

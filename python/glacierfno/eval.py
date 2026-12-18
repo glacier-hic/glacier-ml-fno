@@ -307,6 +307,144 @@ class SpeedCheck:
                 'e_active': self.e_active, 'e_vacuum': self.e_vacuum}
 
 
+def limit_speed_bjorken(fields, eta, w_max: float = 0.9, v_lab: float = 1.0 - 1e-6):
+    """Rein in cells at or past the speed of light, in place, as glacier-contrib's PyFnoHydro3d
+    does before freeze-out: each such cell is boosted by -eta_s along z (the local Bjorken
+    frame), its speed there capped at ``w_max`` (direction kept) and boosted back; a cell whose
+    boost is singular gets Bjorken flow.  Cells below ``v_lab`` are not touched.  ``fields``
+    is ``(..., 4, nx, ny, neta, T)``, ``eta`` the cell-centre eta_s.  Returns the count changed."""
+    v = fields[..., 1:4, :, :, :, :]
+    speed = np.sqrt((v.astype(np.float64) ** 2).sum(axis=-5))
+    over = speed > v_lab
+    if not over.any():
+        return 0
+    eta_b = np.broadcast_to(np.asarray(eta, dtype=np.float64)[:, None], speed.shape)[over]
+    th, ch = np.tanh(eta_b), np.cosh(eta_b)
+    vx, vy, vz = (v[..., i, :, :, :, :][over].astype(np.float64) for i in range(3))
+    den = 1.0 - vz * th
+    bad = den <= 1e-12
+    den = np.where(bad, 1.0, den)
+    wx, wy, wz = vx / (ch * den), vy / (ch * den), (vz - th) / den
+    w = np.sqrt(wx ** 2 + wy ** 2 + wz ** 2)
+    f = np.where(bad, 0.0, np.where(w > w_max, w_max / np.where(w > 0, w, 1.0), 1.0))
+    wx, wy, wz = wx * f, wy * f, wz * f
+    back = 1.0 + wz * th
+    for i, c in enumerate((wx / (ch * back), wy / (ch * back), (wz + th) / back)):
+        v[..., i, :, :, :, :][over] = c.astype(v.dtype)
+    return int(over.sum())
+
+
+#: the fields FireballMRE scores, in order
+MRE_FIELDS = ('e', 'T', 'P', 'ux', 'uy', 'tau_ueta')
+
+
+class EosTable:
+    """MUSIC's hotQCD table (e, P, s, T), linear interpolation: T(e) and P(e) for
+    :class:`FireballMRE`.  ``EosTable.for_eos('91')`` finds the table as pyglacier does."""
+
+    def __init__(self, table_path):
+        t = np.fromfile(str(table_path), dtype='<f8').reshape(-1, 4)
+        t = t[np.argsort(t[:, 0])]
+        self.path = str(table_path)
+        self.e, self._P, self._T = t[:, 0].copy(), t[:, 1].copy(), t[:, 3].copy()
+
+    @classmethod
+    def for_eos(cls, eos='91'):
+        from pyglacier.pair_file import find_eos_table
+        return cls(find_eos_table({'eos': str(eos)}, None))
+
+    def T(self, e):
+        return np.interp(e, self.e, self._T)
+
+    def P(self, e):
+        return np.interp(e, self.e, self._P)
+
+
+class FireballMRE:
+    """The fireball-weighted mean relative error, fed batch by batch:
+
+        MRE_k = mean over frames t of  sum_{A_t} |pred - true| / sum_{A_t} |true|,
+        A_t = the cells with true e > e_cut at frame t,
+
+    per event, then averaged over events (frames with an empty A_t do not count).  The fields
+    are e, T and P (``eos``: an :class:`EosTable`; without one T and P are skipped) and the
+    four-velocity in Milne coordinates, u^x = g vx, u^y = g vy, tau u^eta = g (vz cosh eta_s -
+    sinh eta_s).  This is the metric of S. Lee et al.'s 3+1D neural-operator surrogate (TC-QGP,
+    with e_cut = 1e-3 GeV/fm^3), so our models can be compared with theirs; it weights the
+    dilute edge, which nRMSE (true e > 0.3) leaves out.
+
+    Each ``e_cut`` gives the whole-fireball value and one per |eta_s| window.  Predicted speeds
+    at or past c are reined in first, as PyFnoHydro3d does (:func:`limit_speed_bjorken`), and
+    counted (``superluminal_frac`` of the cells above the smallest cut)."""
+
+    def __init__(self, eta, eos=None, e_cuts=(1e-3, 0.05, 0.3),
+                 eta_windows=((0.0, 1.0), (1.0, 3.0), (3.0, 99.0))):
+        self.eta = np.asarray(eta, dtype=np.float64)
+        self.eos = eos
+        self.e_cuts = tuple(float(c) for c in e_cuts)
+        self.windows = tuple((float(a), float(b)) for a, b in eta_windows)
+        self.fields = MRE_FIELDS if eos is not None else ('e', 'ux', 'uy', 'tau_ueta')
+        aeta = np.abs(self.eta)
+        self._wmask = [(aeta >= a) & (aeta < b) for a, b in self.windows]
+        # per event: {(cut, field, window or None): MRE}
+        self.events = []
+        self.n_super = self.n_region = 0
+
+    def _derived(self, f):
+        e = np.asarray(f[:, 0], dtype=np.float64)
+        vx, vy, vz = (np.asarray(f[:, i], dtype=np.float64) for i in (1, 2, 3))
+        g = 1.0 / np.sqrt(1.0 - np.minimum(vx * vx + vy * vy + vz * vz, 1.0 - 1e-12))
+        ch = np.cosh(self.eta)[:, None]
+        sh = np.sinh(self.eta)[:, None]
+        out = {'e': e, 'ux': g * vx, 'uy': g * vy, 'tau_ueta': g * (vz * ch - sh)}
+        if self.eos is not None:
+            ep = np.clip(e, 0.0, None)
+            out['T'] = self.eos.T(ep)
+            out['P'] = self.eos.P(ep)
+        return out
+
+    def add(self, pred, true):
+        """``pred``, ``true``: ``(b, 4, nx, ny, neta, T)`` physical, the scored frames."""
+        pred = np.array(pred, dtype=np.float32, copy=True)
+        sp = np.sqrt((pred[:, 1:4].astype(np.float64) ** 2).sum(axis=1))
+        base = np.asarray(true[:, 0]) > min(self.e_cuts)
+        self.n_super += int((sp[base] > 1.0 - 1e-6).sum())
+        self.n_region += int(base.sum())
+        limit_speed_bjorken(pred, self.eta)
+        fp, ft = self._derived(pred), self._derived(true)
+        for b in range(pred.shape[0]):
+            ev = {}
+            for cut in self.e_cuts:
+                reg = np.asarray(true[b, 0]) > cut                       # (nx, ny, neta, T)
+                for k in self.fields:
+                    d = np.where(reg, np.abs(fp[k][b] - ft[k][b]), 0.0).sum(axis=(0, 1))
+                    a = np.where(reg, np.abs(ft[k][b]), 0.0).sum(axis=(0, 1))   # (neta, T)
+                    for wi, wm in [(None, None)] + list(enumerate(self._wmask)):
+                        dd = d.sum(axis=0) if wm is None else d[wm].sum(axis=0)    # (T,)
+                        aa = a.sum(axis=0) if wm is None else a[wm].sum(axis=0)
+                        ok = aa > 0
+                        ev[(cut, k, wi)] = float((dd[ok] / aa[ok]).mean()) if ok.any() else np.nan
+            self.events.append(ev)
+
+    def result(self):
+        """``{cut: {field: MRE, field|eta a-b: MRE, ...}, 'superluminal_frac': ...}``."""
+        out = {'e_cuts': list(self.e_cuts), 'n_events': len(self.events),
+               'eta_windows': [list(w) for w in self.windows],
+               'superluminal_frac': self.n_super / self.n_region if self.n_region else np.nan,
+               'eos_table': getattr(self.eos, 'path', None)}
+        for cut in self.e_cuts:
+            blk = {}
+            for k in self.fields:
+                for wi in [None] + list(range(len(self.windows))):
+                    vals = [ev[(cut, k, wi)] for ev in self.events]
+                    name = k if wi is None else f'{k}|eta {self.windows[wi][0]:g}-{self.windows[wi][1]:g}'
+                    blk[name] = float(np.nanmean(vals)) if vals else np.nan
+            ideal = [blk[k] for k in self.fields]
+            blk['MRE_ideal'] = float(np.mean(ideal))
+            out[f'{cut:g}'] = blk
+        return out
+
+
 def fill_vacuum(fields, eta, e_min: float = 0.05):
     """Bjorken flow where the PREDICTED energy density is below ``e_min``: vx = vy = 0,
     vz = tanh(eta_s), in place.  ``fields`` is ``(..., 4, nx, ny, neta, T)`` with channels
