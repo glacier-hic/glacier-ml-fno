@@ -257,12 +257,16 @@ def _version_or_pyproject(version):
         return version
 
 
-def _git_commit():
-    """``git describe`` of the checkout glacierfno runs from; in glacier-ml-fno's image (no
-    ``.git``) the ``(describe)`` its ``BUILD_INFO.txt`` recorded at the build; else None."""
-    here = Path(__file__).resolve().parent
+def _git_commit(here=None):
+    """``git describe --tags`` of the checkout glacierfno runs from; in glacier-ml-fno's image
+    (no ``.git``) the ``(describe)`` its ``BUILD_INFO.txt`` recorded at the build; else None.
+
+    ``--tags``: the release tags (``glacier-v0.5.0``) are lightweight, which plain ``describe``
+    skips (a checkout of 0.5.0 showed ``glacier-v0.4.0-17-g0c10876``); the image's
+    BUILD_INFO.txt line is made with ``--tags`` too."""
+    here = Path(here) if here is not None else Path(__file__).resolve().parent
     try:
-        out = subprocess.run(['git', 'describe', '--always', '--dirty'], cwd=here,
+        out = subprocess.run(['git', 'describe', '--tags', '--always', '--dirty'], cwd=here,
                              capture_output=True, text=True, timeout=5).stdout.strip()
         if out:
             return out

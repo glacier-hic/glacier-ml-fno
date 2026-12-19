@@ -23,6 +23,9 @@ fixes below changes a result.
   `/opt/glacier/external/glacier-contrib`, falling back to X-SCAPE's `external_packages/js-contrib`
   on older bases; the image build checks either path, and its `BUILD_INFO.txt` copies the base's
   glacier-contrib line.
+- **"glacierfno: 0.5.0 (glacier-v0.4.0-17-g0c10876)"** in a live job's log from a checkout at
+  `glacier-v0.5.0`: the release tags are lightweight, which plain `git describe` skips. The
+  version string now uses `git describe --tags`, as the image's `BUILD_INFO.txt` already did.
 - **"glacierfno: 0.5.0 (None)"** in a live job's log in the image: without a `.git`,
   `FnoPredictor.info['glacierfno_git']` now comes from the image's `BUILD_INFO.txt`
   (its release tag); still None in an installed wheel.
