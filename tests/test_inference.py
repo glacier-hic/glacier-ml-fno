@@ -225,3 +225,23 @@ def test_build_info_commit(tmp_path):
     bi.write_text('torch 2.11.0\n')
     assert _build_info_commit(bi) is None
     assert _build_info_commit(tmp_path / 'missing.txt') is None
+
+
+def test_git_commit_sees_lightweight_release_tags(tmp_path):
+    """The release tags are lightweight: a checkout at glacier-v0.5.0 reported
+    glacier-v0.4.0-17-g0c10876 with plain ``git describe``."""
+    import shutil
+    import subprocess
+    from glacierfno.inference import _git_commit
+    if shutil.which('git') is None:
+        pytest.skip('no git')
+    git = ['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false']
+    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)
+    (tmp_path / 'f').write_text('x')
+    subprocess.run(['git', 'add', 'f'], cwd=tmp_path, check=True)
+    subprocess.run(git + ['commit', '-q', '-m', 'c'], cwd=tmp_path, check=True)
+    subprocess.run(git + ['tag', '-a', 'glacier-v0.4.0', '-m', 'annotated'], cwd=tmp_path, check=True)
+    (tmp_path / 'f').write_text('y')
+    subprocess.run(git + ['commit', '-q', '-am', 'c2'], cwd=tmp_path, check=True)
+    subprocess.run(['git', 'tag', 'glacier-v0.5.0'], cwd=tmp_path, check=True)   # lightweight
+    assert _git_commit(tmp_path) == 'glacier-v0.5.0'
