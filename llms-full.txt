@@ -233,6 +233,10 @@ source venv/bin/activate
 
 `check_install.sh` ends with `ALL CHECKS PASSED` and `Safe to run: bash tools/install/install.sh`. In every new shell, activate both: `conda activate js_fno`, then `source venv/bin/activate`.
 
+Only running a trained model? No clone needed
+
+`js_fno` from GLACIER's install script (after GLACIER 1.3.0) already has `glacierfno` at the release that goes with that GLACIER (`glacier-v0.5.0`), with its `osdf` extra (pelicanfs) and this repository's 4D `neuraloperator`, which PyPI's `neuraloperator` does not replace: its 4D models don't build. That is enough for `FnoPredictor` and GLACIER's live FNO ([3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/)). The clone above is for training and for changing the code: its `venv/` puts the clone's packages in front of the environment's. `JS_FNO_GLACIER_ML_FNO=<this clone>` makes GLACIER's script install them editable into `js_fno` itself instead.
+
 **Mac:**
 
 On Apple Silicon, the MLX port needs an environment with MLX; the MLX guide uses one called `fno_env_mlx`:
