@@ -1,0 +1,49 @@
+diff --git a/contribs/FastHydro/python/fasthydro/pipeline.py b/contribs/FastHydro/python/fasthydro/pipeline.py
+index c82282c..e3bca20 100644
+--- a/contribs/FastHydro/python/fasthydro/pipeline.py
++++ b/contribs/FastHydro/python/fasthydro/pipeline.py
+@@ -99,6 +99,18 @@ def check_xml_agrees_with_cfg(user_xml: str, cfg) -> None:
+         raise ValueError(f"{user_xml} disagrees with the fast_data config:\n" + "\n".join(problems))
+ 
+ 
++def _pgun_vertex_sampled(user_xml):
++    """True if the user XML's <Hard><PGun> has <vertex>sampled</vertex>."""
++    if not user_xml:
++        return False
++    import xml.etree.ElementTree as ET
++    try:
++        el = ET.parse(user_xml).getroot().find("./Hard/PGun/vertex")
++    except (ET.ParseError, OSError):
++        return False
++    return el is not None and (el.text or "").strip().lower() == "sampled"
++
++
+ def build_two_stage(cfg, *, user_xml=None, main_xml=None, ic=None, hard="PGun",
+                     verbose=True, store=None, keep_bg_arr=True, hadron_file=None):
+     """-> (modules, parts) ready for `pyglacier.run_jetscape.run_manual`.
+@@ -161,15 +173,17 @@ def build_two_stage(cfg, *, user_xml=None, main_xml=None, ic=None, hard="PGun",
+     # the droplets it gave up; see fasthydro/showers.py.
+     bridge = DropletBridge(liq, hyd_jet, cfg, manager=jmgr, verbose=verbose)
+ 
+-    # PGun samples the hard-scattering vertex and then overwrites it with zeros
+-    # (src/initialstate/PGun.cc:117-120), so every shower starts at the fireball centre
+-    # regardless of fasthydro.hard_vertex.mode. PythiaGun uses it (PythiaGun.cc:293-297).
++    # PGun samples the hard-scattering vertex but, unless its XML has
++    # <vertex>sampled</vertex>, overwrites it with zeros, so every shower starts at the
++    # fireball centre regardless of fasthydro.hard_vertex.mode. PythiaGun always uses it
++    # (PythiaGun.cc:293-297).
+     hv_mode = ((cfg.get("fasthydro") or {}).get("hard_vertex") or {}).get("mode", "ncoll")
+-    if hard == "PGun" and hv_mode != "centre":
+-        print(f"[build_two_stage] WARNING: hard=PGun ignores the sampled vertex "
+-              f"(PGun.cc:117-120 zeroes it), so fasthydro.hard_vertex.mode={hv_mode!r} will "
+-              f"have no effect and every shower will start at (0,0,0). Use hard='PythiaGun', "
+-              f"or set mode: centre to say so deliberately.", flush=True)
++    if hard == "PGun" and hv_mode != "centre" and not _pgun_vertex_sampled(user_xml):
++        print(f"[build_two_stage] WARNING: hard=PGun ignores the sampled vertex unless "
++              f"<PGun><vertex>sampled</vertex>, so fasthydro.hard_vertex.mode={hv_mode!r} will "
++              f"have no effect and every shower will start at (0,0,0). Set <vertex>sampled"
++              f"</vertex>, use hard='PythiaGun', or set mode: centre to say so deliberately.",
++              flush=True)
+ 
+     modules = [ini]
+     if hard:

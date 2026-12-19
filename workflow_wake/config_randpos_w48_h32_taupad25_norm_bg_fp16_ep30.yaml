@@ -1,0 +1,71 @@
+# ---------------------------------------------------------------------------
+# config_randpos_w48_h32_taupad25_norm_bg_fp16_ep30.yaml -- the random-position bank
+# The best old-bank recipe (h32, normalized, tau padding 0.25, background input)
+# on the random-position bank: every jet starts at one of its event's binary
+# collisions (PGun <vertex>sampled</vertex>, hard_vertex.mode=ncoll_mc), with
+# phi ~ U[0, 2pi) and y ~ U[-2, 2]. 1000 train events, 120 val events in their
+# own file. See docs/README_wake.md, "Random-position bank".
+#
+# Changes from the old-bank recipe, all forced by the data:
+# - window 48x48x16: 40x32 keeps only 70% of the wake for some events and
+#   40x40 loses > 1% on 8/120; 48x48 keeps >= 98.4% on every val event.
+# - n_modes [24, 24, 8, 24]: half the cells in x and y as before (20/40,
+#   16/32), now symmetric since jets go in any direction. 245M parameters,
+#   17.9 GiB peak on a 3090.
+# - ram_dtype float16: 1120 events x 12 channels x 48x48x16x60 is ~120 GB in
+#   float32 (125 GB machine); normalized float16 is ~60 GB. Batches are cast
+#   back to float32 for the model. One such run at a time.
+# - 30 epochs: one epoch is 1000 steps (old bank: 400), so 30 epochs is
+#   30k steps vs the old recipe's 24k.
+#
+# Caches (float32 on disk, built with --with-bg):
+#   python build_cache.py --hdf5-dir /data/glacier_wake_bank_randpos/train \
+#       --window 48 48 16 --with-bg --out /data/glacier_wake_bank_randpos_windowed/wake_bank_pt20_randpos_train_win48x48x16_tau60_bg.h5
+#   python build_cache.py --hdf5-dir /data/glacier_wake_bank_randpos \
+#       --files wake_bank_pt20_randpos_val.h5 --window 48 48 16 --with-bg --workers 1 \
+#       --out /data/glacier_wake_bank_randpos_windowed/wake_bank_pt20_randpos_val_win48x48x16_tau60_bg.h5
+#
+# (the /data paths are the machine the bank lives on; change them for yours).
+#
+# Usage (from workflow_wake/; launch with expandable segments, the 3090's
+# 24 GiB leaves little room at 17.9 GiB peak):
+#   PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python train.py \
+#       --config config_randpos_w48_h32_taupad25_norm_bg_fp16_ep30.yaml
+# ---------------------------------------------------------------------------
+
+odir:      ./out_randpos_w48_h32_taupad25_norm_bg_fp16_ep30
+model_dir: ./checkpoints_randpos_w48_h32_taupad25_norm_bg_fp16_ep30
+
+hdf5_dir:   /data/glacier_wake_bank_randpos/train
+hdf5_files: all
+cache_file:     /data/glacier_wake_bank_randpos_windowed/wake_bank_pt20_randpos_train_win48x48x16_tau60_bg.h5
+val_cache_file: /data/glacier_wake_bank_randpos_windowed/wake_bank_pt20_randpos_val_win48x48x16_tau60_bg.h5
+
+nevents_in: -1
+
+xyslice:  [null, -1]
+etaslice: [null, -1]
+tauslice: [null, 60]
+
+window: [48, 48, 16]
+positional_embedding: null
+
+hidden_channels: 32
+# Zero-pad tau ONLY (fraction per side, in hidden space). 0.25 -> 90 padded frames.
+domain_padding: [0.0, 0.0, 0.0, 0.25]
+n_modes: [24, 24, 8, 24]
+
+normalize: true
+bg_input: true      # background evolution as 4 extra input channels
+ram_dtype: float16  # normalized data held as float16 in RAM (~60 GB)
+seed: 0
+
+n_epochs: 30
+eval_interval: 2
+checkpoint_freq: 5
+min_cutoff_frac: 0.0
+
+lr: 8.0e-3
+weight_decay: 1.0e-4
+
+log_directly: true

@@ -1,0 +1,54 @@
+# ---------------------------------------------------------------------------
+# config_bank_h32_taupad25_norm_bg_ep60.yaml -- the best model on the original
+# bank (500 events, every jet a 20 GeV gluon from the origin along +x):
+# window 40x32x16, h32, per-channel RMS normalization, tau padding 0.25, and
+# the background evolution as 4 extra input channels. Val MSE 0.017 (two seeds
+# agree); history and numbers in docs/README_wake.md.
+#
+# Data: the droplet-window cache of the original bank, built with
+#   python build_cache.py --hdf5-dir /data/glacier_wake_bank --window 40 32 16 --with-bg \
+#       --workers 12 --out /data/glacier_wake_bank_windowed/wake_bank_pt20_win40x32x16_tau60_bg.h5
+# (the /data paths are the machine the bank lives on; change them for yours).
+#
+# Held out: the 8 pilot val events (global 32-39) + the last 92 events of the
+# bank = 100 val, 400 train.
+#
+# Usage (from workflow_wake/):
+#   python train.py --config config_bank_h32_taupad25_norm_bg_ep60.yaml
+# ---------------------------------------------------------------------------
+
+odir:      ./out_bank_h32_taupad25_norm_bg_ep60
+model_dir: ./checkpoints_bank_h32_taupad25_norm_bg_ep60
+
+hdf5_dir:   /data/glacier_wake_bank
+hdf5_files: all
+cache_file: /data/glacier_wake_bank_windowed/wake_bank_pt20_win40x32x16_tau60_bg.h5
+
+nevents_in: -1
+holdout_ranges: [[32, 40], [408, 500]]
+
+xyslice:  [null, -1]
+etaslice: [null, -1]
+tauslice: [null, 60]
+
+window: [40, 32, 16]
+positional_embedding: null
+
+hidden_channels: 32
+# Zero-pad tau ONLY (fraction per side, in hidden space). 0.25 -> 90 padded frames.
+domain_padding: [0.0, 0.0, 0.0, 0.25]
+n_modes: [20, 16, 8, 24]   # tau modes scaled with padded length (16 * 90/60) to keep the same tau resolution in fm/c
+
+normalize: true
+bg_input: true    # background evolution as 4 extra input channels
+seed: 0
+
+n_epochs: 60
+eval_interval: 5
+checkpoint_freq: 10
+min_cutoff_frac: 0.0
+
+lr: 8.0e-3
+weight_decay: 1.0e-4
+
+log_directly: true

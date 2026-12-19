@@ -61,6 +61,7 @@ MLX test is `cd workflow_mlx && python train.py --config config.yaml`.
 | `external/neuraloperator-4d-2.0.0/` | the vendored PyTorch fork of neuraloperator (4D FNO, `FNOTauEta`, `CausalFNO4D`, `LogLoTauEta`); MIT license |
 | `workflow_torch/` | `train.py`, `resume.py`, `evaluate.py`, `predict.py` (prediction files) and their configs; `_model.py` re-exports the model builder `glacierfno.model_builder` |
 | `workflow_mlx/` | the MLX training test (`fno` and `trajectory` only) |
+| `workflow_wake/` | the causal jet source → wake FNO (FastHydro pair files): bank generation, window caches, `train.py`, onset / velocity / performance evaluation; the package is `glacierfno.wake`, the guide `docs/README_wake.md` (work in progress) |
 | `cpp/neuralop_mlx_cpp/` | C++/Metal inference; `tools/export_weights.py` |
 | `notebooks/` | `eval_viewer.ipynb` (Jupyter) and `eval_viewer.py` (marimo), viewers over `evaluate.py`'s `predictions.h5`; `hadronic_comparison.ipynb`, the hadronic validation (MUSIC and FNO through the same freeze-out) |
 | `tools/` | `install/`, `bench_reader.py` (memory and speed of the data path) |

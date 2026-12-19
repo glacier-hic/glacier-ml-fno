@@ -1,0 +1,48 @@
+# ---------------------------------------------------------------------------
+# config_smoke.yaml -- a one-minute check that the wake workflow runs: one
+# epoch of a small FNO, trained on 8 events of the random-position val cache
+# and validated on all 120 of them (the same file on both sides, so the val
+# MSE means nothing). Every code path of the real randpos run is exercised:
+# cache_file + val_cache_file, normalize, bg_input, ram_dtype float16, tau
+# padding. Its outputs go to out_smoke/ and checkpoints_smoke/.
+#
+# Usage (from workflow_wake/):
+#   python train.py --config config_smoke.yaml
+#   python eval_velocity.py --config config_smoke.yaml --tau-stride 10
+# ---------------------------------------------------------------------------
+
+odir:      ./out_smoke
+model_dir: ./checkpoints_smoke
+
+hdf5_dir:   /data/glacier_wake_bank_randpos
+hdf5_files: [wake_bank_pt20_randpos_val.h5]
+cache_file:     /data/glacier_wake_bank_randpos_windowed/wake_bank_pt20_randpos_val_win48x48x16_tau60_bg.h5
+val_cache_file: /data/glacier_wake_bank_randpos_windowed/wake_bank_pt20_randpos_val_win48x48x16_tau60_bg.h5
+
+nevents_in: 8          # train events read from cache_file (val_cache_file is read whole)
+
+xyslice:  [null, -1]
+etaslice: [null, -1]
+tauslice: [null, 60]
+
+window: [48, 48, 16]
+positional_embedding: null
+
+hidden_channels: 8
+domain_padding: [0.0, 0.0, 0.0, 0.25]
+n_modes: [8, 8, 4, 8]
+
+normalize: true
+bg_input: true
+ram_dtype: float16
+seed: 0
+
+n_epochs: 1
+eval_interval: 1
+checkpoint_freq: null
+min_cutoff_frac: 0.0
+
+lr: 8.0e-3
+weight_decay: 1.0e-4
+
+log_directly: true

@@ -1,0 +1,102 @@
+diff --git a/config/jetscape_main.xml b/config/jetscape_main.xml
+index d5556243..ee586d83 100644
+--- a/config/jetscape_main.xml
++++ b/config/jetscape_main.xml
+@@ -244,6 +244,8 @@
+       <rapidity>0</rapidity>
+       <phi>0</phi>
+       <points></points>
++      <!-- optional: origin (default) or sampled, the initial state's binary-collision point -->
++      <vertex>origin</vertex>
+     </PGun>
+ 
+     <!-- Back-to-back gun (PGunDiJet.h): a dijet, or a photon (parID 22) / Z (23, decayed
+diff --git a/src/initialstate/PGun.cc b/src/initialstate/PGun.cc
+index ce127c93..6fd3327c 100644
+--- a/src/initialstate/PGun.cc
++++ b/src/initialstate/PGun.cc
+@@ -71,6 +71,21 @@ void PGun::InitTask() {
+   if (!phi_text.empty() && !random_phi_)
+     phi_ = GetXMLElementDouble({"Hard", "PGun", "phi"});
+ 
++  // Optional: where the parton starts. "origin" (the default, and the only
++  // behaviour before this existed) or "sampled": the binary-collision point the
++  // initial state draws (SampleABinaryCollisionPoint).
++  std::string vertex_text =
++      GetXMLElementText({"Hard", "PGun", "vertex"}, false);
++  vertex_text.erase(std::remove_if(vertex_text.begin(), vertex_text.end(),
++                                   [](unsigned char c) { return std::isspace(c); }),
++                    vertex_text.end());
++  std::transform(vertex_text.begin(), vertex_text.end(), vertex_text.begin(),
++                 [](unsigned char c) { return std::tolower(c); });
++  if (!vertex_text.empty() && vertex_text != "origin" && vertex_text != "sampled")
++    throw std::runtime_error("PGun: <vertex> takes 'origin' or 'sampled', got '" +
++                             vertex_text + "'");
++  sampled_vertex_ = (vertex_text == "sampled");
++
+   // Optional: several (pT, rapidity) points, event i uses point i mod K.
+   points_.clear();
+   std::istringstream in(GetXMLElementText({"Hard", "PGun", "points"}, false));
+@@ -114,13 +129,16 @@ void PGun::InitTask() {
+            << " (pT, y) points (event i uses point i mod " << K
+            << "):" << msg.str();
+   }
++  const char *from = sampled_vertex_
++                         ? ", from a sampled binary collision"
++                         : ", from the origin";
+   if (random_phi_)
+     JSINFO << "Parton Gun: rapidity = " << points_[0].second
+            << ", phi random per event (seed " << JetScapeTaskSupport::GetRandomSeed()
+-           << " and the event number), from the origin";
++           << " and the event number)" << from;
+   else
+     JSINFO << "Parton Gun: rapidity = " << points_[0].second << ", phi = " << phi_
+-           << ", from the origin";
++           << from;
+ }
+ 
+ double PGun::RandomPhi(unsigned int seed, int event) {
+@@ -200,10 +218,17 @@ void PGun::ExecuteTask() {
+     xLoc[3] = z;
+   }
+ 
+-  xLoc[0] = 0.0;
+-  xLoc[1] = 0.0;
+-  xLoc[2] = 0.0;
+-  xLoc[3] = 0.0;
++  // The point is always drawn (so the random stream does not depend on
++  // <vertex>) but kept only with <vertex>sampled</vertex>.
++  if (!sampled_vertex_) {
++    xLoc[0] = 0.0;
++    xLoc[1] = 0.0;
++    xLoc[2] = 0.0;
++    xLoc[3] = 0.0;
++  } else if (!ini) {
++    throw std::runtime_error(
++        "PGun: <vertex>sampled</vertex> needs an initial state module");
++  }
+ 
+   auto ptn =
+       make_shared<Parton>(0, parID, 0, pT, pseudorapidity, phi, p[0], xLoc);
+diff --git a/src/initialstate/PGun.h b/src/initialstate/PGun.h
+index ece5c35f..7055b99f 100644
+--- a/src/initialstate/PGun.h
++++ b/src/initialstate/PGun.h
+@@ -56,6 +56,9 @@ class PGun : public HardProcess {
+   double phi_ = 0.0;
+   bool random_phi_ = false;
+   double event_phi_ = 0.0;
++  //! <vertex>sampled</vertex>: start at the initial state's sampled binary
++  //! collision; otherwise (default, <vertex>origin</vertex>) at the origin
++  bool sampled_vertex_ = false;
+   //! (pT, rapidity) per point; one entry without <points>
+   std::vector<std::pair<double, double>> points_;
+   int activePoint_ = 0;
+@@ -80,6 +83,7 @@ class PGun : public HardProcess {
+   //! the fixed <phi> (0 with <phi>random</phi>; see GetEventPhi)
+   double GetPhi() const { return phi_; }
+   bool IsRandomPhi() const { return random_phi_; }
++  bool IsSampledVertex() const { return sampled_vertex_; }
+   //! the current event's phi
+   double GetEventPhi() const { return event_phi_; }
+   //! the phi of event i with base seed `seed` under <phi>random</phi>

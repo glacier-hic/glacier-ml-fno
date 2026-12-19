@@ -575,6 +575,7 @@ cpp/
 workflow_torch/             train.py, resume.py, evaluate.py, their configs, check_overlap.py,
                             eta_profile_precheck.py
 workflow_mlx/               the MLX model factory and its plan
+workflow_wake/              the causal jet source -> wake FNO (docs/README_wake.md)
 tools/
   install/                  install.sh, install_full.sh, check_install.sh, check_install_full.sh
   bench_reader.py           memory and speed of the data path
