@@ -80,10 +80,11 @@ normalization:
                           #   stored at rest) get Bjorken flow; |u| clipped to 10. The dilute
                           #   edge has large u (to ~15 below e = 1e-3): use it with
                           #   vacuum_velocity_mask.
-  # event_scale: null     # null | input_mean: divide each event's energy channel by its
-                          #   mean over the tau_0 frame (s) and give the model log(s) as a
-                          #   fifth input channel; the target keeps 4. Trajectory, fno,
-                          #   PyTorch training only. Nothing in the files changes.
+  # event_scale: null     # null | input_mean: divide each event's energy channel by s/s_ref
+                          #   (s: its mean over the tau_0 frame; s_ref: the training events'
+                          #   geometric mean, fitted and saved) and give the model
+                          #   log(s/s_ref) as a fifth input channel; the target keeps 4.
+                          #   Trajectory, fno, PyTorch training only. Files unchanged.
 norm_chunk_size: 64       # [data-driven] events per chunk when fitting the ref
 
 # --- downsampling (optional) -----------------------------------------------

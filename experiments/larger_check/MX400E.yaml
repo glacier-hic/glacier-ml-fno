@@ -204,7 +204,7 @@ duplicate_check: warn
 normalization:
   name: etau75_3d
   vz_target: four_velocity     # raw | minus_tanh_eta | four_velocity
-  event_scale: input_mean   # energy / its tau_0 mean per event, log(mean) as a 5th input
+  event_scale: input_mean   # energy / (s/s_ref), s its tau_0 mean; log(s/s_ref) a 5th input
 norm_chunk_size: 64
 
 train_ratio: 0.90910          # int(880 * 0.90910) = 800 train events; the last 80 (40 + 40) validate
@@ -244,5 +244,5 @@ h1_periodic: false
 vacuum_velocity_mask: {e_min: 0.05}
 # U: MV with the four-velocity target (u^x, u^y, tau u^eta): |v| < 1 by construction.
 # MX400E: U trained on 400 + 400 events of 0-10 % and 30-40 % (item 1).
-# MX400E: the energy divided per event by its mean over the tau_0 frame, log of it as
-# a fifth input channel (normalization.event_scale above).
+# MX400E: the energy divided per event by its tau_0 mean relative to the training set's,
+# the log of that ratio a fifth input channel (normalization.event_scale above).

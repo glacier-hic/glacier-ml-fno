@@ -16,7 +16,9 @@ fixes below changes a result.
 ### Added
 
 - **`normalization.event_scale: input_mean`**: each event's energy channel divided by its mean
-  over the τ<sub>0</sub> frame, the log of that scale a fifth model input. A model trained on
+  over the τ<sub>0</sub> frame relative to the training set's (geometric mean, fitted from the
+  training events' τ<sub>0</sub> frames and saved in `normalizer.npz`), the log of that ratio a
+  fifth model input, 0 for an event of typical scale. A model trained on
   one centrality put out the energy of its training set on another (FNO note, 2026-12-19);
   with the scale, the energy channel no longer depends on an event's overall energy, and the
   network reads that energy from the extra channel. Off by default; existing runs and their

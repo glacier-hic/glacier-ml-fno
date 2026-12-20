@@ -59,7 +59,7 @@ Read by `train.py`. `resume.py` reads the same keys ([below](#workflow_torchconf
 | `normalization.name` | `none` | `none` | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](../norm/index.md)) |
 | `normalization.alpha` |  | `1.0` | exponent of cosh(η), read by `cosh_etau75_3d` only |
 | `normalization.vz_target` | *commented* (`raw`) | `raw` | `raw`; `minus_tanh_eta`: train on vz − tanh(η<sub>s</sub>), undone with \|vz\| capped at 1; or `four_velocity`: train on (u<sup>x</sup>, u<sup>y</sup>, τu<sup>η</sup>), undone with \|v\| < 1 for any output ([The four-velocity target](../norm/index.md#the-four-velocity-target)) |
-| `normalization.event_scale` | *commented* (`null`) | `null` | `input_mean`: the energy channel divided by each event's mean over the τ<sub>0</sub> frame, its log a fifth input channel; trajectory, `fno`, PyTorch training only ([The per-event energy scale](../norm/index.md#the-per-event-energy-scale)) |
+| `normalization.event_scale` | *commented* (`null`) | `null` | `input_mean`: the energy channel divided by each event's mean over the τ<sub>0</sub> frame relative to the training set's (geometric mean, fitted), the log of that ratio a fifth input channel; trajectory, `fno`, PyTorch training only ([The per-event energy scale](../norm/index.md#the-per-event-energy-scale)) |
 | `norm_chunk_size` | `64` | `64` | events per chunk when the data-driven reference is fitted |
 
 ### Downsampling

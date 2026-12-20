@@ -25,8 +25,11 @@ def _batch(seed=0, scale=(1.0, 1.0)):
     return b
 
 
-def _nz(**extra):
-    return Normalizer('etau75_3d', GRID, dict({'event_scale': 'input_mean'}, **extra))
+def _nz(log_ref=0.0, **extra):
+    """An event_scale normalizer with s_ref = exp(log_ref) (0: the channel is log s)."""
+    nz = Normalizer('etau75_3d', GRID, dict({'event_scale': 'input_mean'}, **extra))
+    nz.event_scale_log_ref = log_ref
+    return nz
 
 
 def test_parse():
@@ -84,10 +87,11 @@ def test_round_trip(extra):
 
 
 def test_save_load(tmp_path):
-    nz = _nz(vz_target='four_velocity')
+    nz = _nz(log_ref=-0.4, vz_target='four_velocity')
     nz.save(tmp_path / 'normalizer.npz')
     nz2 = Normalizer.load(tmp_path / 'normalizer.npz')
     assert nz2.event_scale == 'input_mean' and nz2.vz_target == 'four_velocity'
+    assert nz2.event_scale_log_ref == pytest.approx(-0.4)
     off = Normalizer('etau75_3d', GRID, {})
     off.save(tmp_path / 'off.npz')
     assert Normalizer.load(tmp_path / 'off.npz').event_scale is None
@@ -137,3 +141,42 @@ def test_model_in_channels():
     with pytest.raises(ValueError):
         build_model('causal_fno4d', n_modes=[2, 2, 2, 2], hidden_channels=4, device='cpu',
                     in_channels=5, log=lambda *a: None)
+
+
+def test_unfitted_refuses():
+    nz = Normalizer('etau75_3d', GRID, {'event_scale': 'input_mean'})
+    with pytest.raises(RuntimeError):
+        nz.transform(_batch())
+
+
+def test_centered_on_training_scale():
+    """fit_transform sets log s_ref to the mean log s of the data; an event at exactly s_ref
+    keeps the values it has without the option, with a fifth channel of 0."""
+    b = _batch(scale=(1.0, 4.0))
+    plain = Normalizer('etau75_3d', GRID, {}).transform(b.copy())
+    log_s = np.log(plain[:, 0, ..., 0].reshape(2, -1).mean(axis=1, dtype=np.float64))
+    nz = Normalizer('etau75_3d', GRID, {'event_scale': 'input_mean'})
+    out = nz.fit_transform(b.copy())
+    assert nz.event_scale_log_ref == pytest.approx(log_s.mean())
+    np.testing.assert_allclose(out[:, 4, 0, 0, 0, 0], log_s - log_s.mean(), rtol=1e-5, atol=1e-6)
+    np.testing.assert_allclose(out[0, 4] + out[1, 4], 0.0, atol=1e-5)  # two events, symmetric
+    one = b[:1].copy()
+    nz1 = Normalizer('etau75_3d', GRID, {'event_scale': 'input_mean'})
+    o1 = nz1.fit_transform(one)
+    np.testing.assert_allclose(o1[:, :4], plain[:1], rtol=1e-5)
+    np.testing.assert_allclose(o1[:, 4], 0.0, atol=1e-6)
+
+
+def test_fit_event_scale_lazy_matches_in_memory():
+    """fit_event_scale on a lazy array (tau_0 frames only) gives fit_transform's s_ref."""
+    b = _batch(scale=(0.5, 3.0))
+    nz_mem = Normalizer('etau75_3d', GRID, {'event_scale': 'input_mean',
+                                            'vz_target': 'four_velocity'})
+    nz_mem.fit_transform(b.copy())
+    nz_lazy = Normalizer('etau75_3d', GRID, {'event_scale': 'input_mean',
+                                             'vz_target': 'four_velocity'})
+    lr = nz_lazy.fit_event_scale(b, n_train=2)
+    assert lr == pytest.approx(nz_mem.event_scale_log_ref, rel=1e-6)
+    # only the training range counts
+    lr1 = nz_lazy.fit_event_scale(b, n_train=1)
+    assert lr1 != pytest.approx(lr)
