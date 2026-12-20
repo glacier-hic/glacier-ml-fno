@@ -173,6 +173,34 @@ $$u^x = \gamma v_x,\qquad u^y = \gamma v_y,\qquad \tau u^\eta = \gamma\,(v_z\cos
   below about 3. The dilute edge ($e < 10^{-3}$) reaches 15, so train with the vacuum velocity
   mask.
 
+## The per-event energy scale
+
+`normalization: event_scale: input_mean` divides each event's energy channel, after the
+normalization above, by its mean over the input frame $\tau_0$, $s$, and gives the network
+$\log s$ as a fifth input channel, constant over the event. The target keeps the four fields.
+
+- **Why:** a model trained on one centrality ties its output energy to the training set's.
+  Applied to 30–40 % events, the 0–10 % model U800 gives 18 % too many charged hadrons; the
+  30–40 % model on 0–10 % events gives about 22 % too few. Divided by $s$, the energy channel
+  of two events that differ only by an overall factor is the same; what the absolute scale
+  still changes (when an event reaches the freeze-out temperature, the equation of state near
+  $T_c$, the viscosity) the network reads from $\log s$.
+- **Nothing in the files changes:** $s$ is computed from each event's own $\tau_0$ frame when
+  it is loaded, and again by `FnoPredictor` (and so in the live route) from the input frame.
+- **The inverse** multiplies by $s$ again: `physical_prediction` passes the input's
+  $\log s$ channel to `Normalizer.inverse`. `normalizer.npz` records the setting.
+- **The vacuum mask** compares $e_{\text{norm}}\cdot s$ with its threshold, per event.
+- **Limits:** trajectory training only (no windowing); `model_type: fno` only; PyTorch
+  training only (`workflow_mlx/train.py` stops with a message). Inference and the MLX export
+  build the model with five input channels.
+
+```yaml
+normalization:
+  name: etau75_3d
+  vz_target: four_velocity
+  event_scale: input_mean   # null (default) | input_mean
+```
+
 ## How a run uses it
 
 ```mermaid

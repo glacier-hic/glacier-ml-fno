@@ -99,8 +99,9 @@ def _warn_causal_window(window, receptive_field, windowing_mode, log):
 def build_model(model_type, *, n_modes, hidden_channels, device=None,
                 sample_x_shape=None, grid_params=None, causal_cfg=None,
                 loglo_cfg=None, model_dir=None, save_embedding=False, log=print,
-                windowing_mode='trajectory', recorded_grid=None):
-    """Build the selected MLX model.
+                windowing_mode='trajectory', recorded_grid=None, in_channels=4):
+    """Build the selected MLX model (``in_channels`` 5 with normalization.event_scale,
+    fno only).
 
     Parameters
     ----------
@@ -144,9 +145,12 @@ def build_model(model_type, *, n_modes, hidden_channels, device=None,
     causal_cfg = dict(causal_cfg or {})
     loglo_cfg = dict(loglo_cfg or {})
 
+    if int(in_channels) != 4 and model_type != 'fno':
+        raise ValueError(f'in_channels {in_channels} (normalization.event_scale) is '
+                         f'implemented for model_type fno only; got {model_type!r}')
     if model_type == 'fno':
         return FNO(
-            in_channels=4, out_channels=4,
+            in_channels=int(in_channels), out_channels=4,
             n_modes=n_modes, hidden_channels=hidden_channels,
             projection_channel_ratio=2,
         )

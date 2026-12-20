@@ -45,14 +45,14 @@ def _sample_shape(settings, model_dir, shape):
     embedding grid (tau/eta models) or the Fourier modes (fno), never smaller than the modes."""
     if shape:
         nx, ny, neta, ntau = (int(v) for v in shape)
-        return (4, nx, ny, neta), ntau
+        return (int(settings.get('in_channels', 4)), nx, ny, neta), ntau   # 5 with event_scale
     from .training_utils import load_embedding_grid
     m = list(settings['n_modes']) + [8] * 4
     nx, ny, neta, ntau = max(m[0], 8), max(m[1], 8), max(m[2], 8), max(m[3], 8) + 1
     g = load_embedding_grid(model_dir) or {}
     neta = int(g.get('n_eta', neta))
     ntau = int(g.get('n_tau', ntau - 1)) + 1
-    return (4, nx, ny, neta), ntau
+    return (int(settings.get('in_channels', 4)), nx, ny, neta), ntau
 
 
 def export_mlx(run_dir, *, checkpoint='best', checkpoint_epoch=None, train_config=None,
@@ -92,7 +92,8 @@ def export_mlx(run_dir, *, checkpoint='best', checkpoint_epoch=None, train_confi
         s['model_type'], n_modes=s['n_modes'], hidden_channels=s['hidden_channels'],
         sample_x_shape=(1,) + ic_shape + (n_tau - 1,), grid_params=grid,
         causal_cfg=s['causal_cfg'], loglo_cfg=s['loglo_cfg'], log=lambda *a, **k: None,
-        windowing_mode=s['windowing_mode'], recorded_grid=load_embedding_grid(p.model_dir))
+        windowing_mode=s['windowing_mode'], recorded_grid=load_embedding_grid(p.model_dir),
+        in_channels=s['in_channels'])
     getattr(wt, _LOADERS[s['model_type']])(pt_model, mlx_model)
     mlx_model.eval()
 

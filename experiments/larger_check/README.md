@@ -23,6 +23,8 @@ Background and the reasoning are in the running note "Glacier FNO improvements".
 | U400 | U on 400 training events (v1 + `train2/`) | | | | learning curve: does more data help? |
 | U800 | U on 800 training events (v1 + `train2/`) | | | | learning curve; the late-τ flow anisotropy, v2 |
 | U800_30_40 | U800's setup on 800 events of Au+Au 30–40 % (`AuAu_30_40_v1`) | | | | another centrality, trained on its own: larger v2, earlier freeze-out |
+| MX400 | U on 400 + 400 events of 0–10 % and 30–40 % | | | | one model on two centralities; then tested on 10–20 % and 20–30 % |
+| MX400E | as MX400 | | | `normalization.event_scale: input_mean` | does a per-event energy scale stop the output energy from following the training set's? |
 
 The second group, U, UG, UGT and UGN, needs glacier-ml-fno 0.4.0 or later (the options
 `vz_target: four_velocity`, `output_gate`, `factorization`). It comes from the MV result and
@@ -54,6 +56,16 @@ and 40 test events, the grid and tune of `AuAu_0_10_v1`, b in [8.14, 9.40] fm), 
 own: files 1–160 train, 161–168 validate, and `U800_30_40.eval_test.yaml` scores its own test
 set (`run_all.sh` takes `<arm>.eval_test.yaml` when it exists). Its `DATA` must be that
 production's folder; the OSDF default of `run_all.sh` is 0–10 %.
+
+MX400 and MX400E train one model on two centralities (item 1 of the plan in the FNO note):
+U400's 400 events of 0–10 % (v1 files 1–32, `train2/` 1–48) and the first 400 of 30–40 %
+(files 1–80); they validate on U400's 40 and U800_30_40's 40 validation events (v1 files 33–40,
+30–40 % files 161–168), and `MX400*.eval_test.yaml` score the 0–10 % test set; 30–40 %,
+10–20 % and 20–30 % are scored afterwards. Their `DATA` is the folder holding both productions,
+`AuAu_0_10_v1/` and `AuAu_30_40_v1/`. The two differ only in `normalization.event_scale`:
+applied to the other centrality, U800 and U800_30_40 put out the energy of their training
+set (+18 % and about −22 % in dN<sub>ch</sub>), and MX400E divides each event's energy by its
+own scale and gives the model that scale as a fifth input.
 
 The best checkpoint is still the lowest validation L2 from epoch 0 on (`best_metric: l2`,
 no `min_save_epoch`): in the smoke test, L2 and H1 picked checkpoints that differed by

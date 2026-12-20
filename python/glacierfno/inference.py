@@ -189,7 +189,9 @@ def model_settings(train_cfg: dict) -> dict:
     windowing = train_cfg.get('windowing')
     validate_windowing(windowing, model_type,
                        loglo_cfg if model_type == 'loglo_tau_eta' else causal_cfg)
+    from .norm_utils import N_FIELDS, extra_input_channels
     return dict(model_type=model_type, n_modes=train_cfg['n_modes'],
+                in_channels=N_FIELDS + extra_input_channels(train_cfg.get('normalization')),
                 hidden_channels=train_cfg['hidden_channels'], causal_cfg=causal_cfg,
                 loglo_cfg=loglo_cfg, domain_padding=train_cfg.get('domain_padding'),
                 output_gate=train_cfg.get('output_gate'),
@@ -216,7 +218,8 @@ def load_run_model(train_cfg: dict, model_dir, *, sample_x_shape, grid_params, d
         causal_cfg=s['causal_cfg'], loglo_cfg=s['loglo_cfg'],
         domain_padding=s['domain_padding'], output_gate=s['output_gate'],
         factorization=s['factorization'], rank=s['rank'], save_embedding=False, log=log,
-        windowing_mode=s['windowing_mode'], recorded_grid=load_embedding_grid(model_dir))
+        windowing_mode=s['windowing_mode'], recorded_grid=load_embedding_grid(model_dir),
+        in_channels=s['in_channels'])
     if s['model_type'] in ('causal_fno4d_tau_eta', 'loglo_tau_eta'):
         verify_embedding_grid(
             model_dir, windowing_mode=s['windowing_mode'],
@@ -242,6 +245,12 @@ def physical_prediction(normalizer, x0, out):
     ``Normalizer.inverse`` keeps the float32 dtype."""
     if normalizer is None:
         return out
+    k = getattr(normalizer, 'extra_input_channels', 0)
+    if k and out.shape[1] < x0.shape[1]:
+        # normalization.event_scale: the output has the 4 fields; the inverse takes each
+        # event's scale from x0's log-scale channel, so carry it along the output frames
+        extra = np.broadcast_to(x0[:, -k:], x0.shape[:1] + (k,) + out.shape[2:])
+        out = np.concatenate([out, extra], axis=1)
     return normalizer.inverse(np.concatenate([x0, out], axis=-1), inplace=True)[..., 1:]
 
 
@@ -448,7 +457,8 @@ class FnoPredictor:
             s['model_type'], n_modes=s['n_modes'], hidden_channels=s['hidden_channels'],
             sample_x_shape=sample_x_shape, grid_params=grid_params,
             causal_cfg=s['causal_cfg'], loglo_cfg=s['loglo_cfg'], log=self.log,
-            windowing_mode=s['windowing_mode'], recorded_grid=load_embedding_grid(self.model_dir))
+            windowing_mode=s['windowing_mode'], recorded_grid=load_embedding_grid(self.model_dir),
+            in_channels=s['in_channels'])
         model.load_weights(str(self.ckpt_path))
         model.eval()
         mx.eval(model.parameters())

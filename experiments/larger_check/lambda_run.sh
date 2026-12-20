@@ -36,6 +36,10 @@
 #      CUDA).  That happened on a GH200 after ~5 h, and train.py fell back to the CPU;
 #      run_all.sh now refuses to train without a GPU, so a lost GPU fails loudly.
 #   N_EPOCHS, N_FILES, TAG are passed to run_all.sh (probes).
+#   MIXED=1 (the arms MX400, MX400E): step 4 downloads AuAu_0_10_v1 (train, train2, test) and
+#   AuAu_30_40_v1 (train, test) into work/data/<production>/, and DATA is work/data, their
+#   parent; LOCAL_DATA is then that parent.  Set UPLOAD to the runs' OSDF folder, e.g.
+#   osdf:///fno4hic/RHIC/models/AuAu_mixed_v1/larger_check.
 # work/runs/ keeps everything, also what is not uploaded (checkpoint_20/40): copy back
 # what you want before the instance goes (rsync -a ubuntu@HOST:work/runs/ ...).
 set -euo pipefail
@@ -49,6 +53,7 @@ if [ -n "${LOCAL_DATA:-}" ]; then
   DATA_MOUNT=(-v "$LOCAL_DATA:/data:ro"); DATA_IN=/data
 else
   DATA_MOUNT=(); DATA_IN=/work/data/AuAu_0_10_v1
+  [ "${MIXED:-0}" = 1 ] && DATA_IN=/work/data      # the parent of both productions
 fi
 SUDO=; docker info >/dev/null 2>&1 || SUDO=sudo
 DR="$SUDO docker run --rm --gpus all --ipc=host --user $(id -u):$(id -g) -e HOME=/work -e PYTHONUNBUFFERED=1
@@ -89,16 +94,26 @@ elif [ -n "$UPLOAD" ]; then
     || { echo "upload check to $dest FAILED: no training started"; exit 1; }
   echo "upload check ok: $dest/instance.txt"
 fi
-for s in train test ${EXTRA_DATA:-}; do   # EXTRA_DATA=train2: the 640 events of U400/U800
+if [ "${MIXED:-0}" = 1 ]; then
+  sets="AuAu_0_10_v1/train AuAu_0_10_v1/train2 AuAu_0_10_v1/test AuAu_30_40_v1/train AuAu_30_40_v1/test"
+else
+  sets=""; for s in train test ${EXTRA_DATA:-}; do sets="$sets AuAu_0_10_v1/$s"; done   # EXTRA_DATA=train2: U400/U800
+fi
+for ps in $sets; do
   [ -n "${LOCAL_DATA:-}" ] && break
-  n=$(ls "$work/data/AuAu_0_10_v1/$s"/*.h5 2>/dev/null | wc -l || true)   # none yet: ls fails (pipefail)
-  case $s in train) want=40;; test) want=8;; train2) want=128;; *) want=1;; esac
+  prod=${ps%/*}; s=${ps#*/}
+  n=$(ls "$work/data/$ps"/*.h5 2>/dev/null | wc -l || true)   # none yet: ls fails (pipefail)
+  case $ps in */train2) want=128;; AuAu_30_40_v1/train) want=168;; */train) want=40;; */test) want=8;; *) want=1;; esac
   if [ "$n" -lt "$want" ]; then
-    echo "downloading $s ($(date +%H:%M))"
-    $DR "$IMG" glacier-osdf download "RHIC/hydro/AuAu_0_10_v1/$s" --what pair --to /work/data/AuAu_0_10_v1
+    echo "downloading $ps ($(date +%H:%M))"
+    $DR "$IMG" glacier-osdf download "RHIC/hydro/$ps" --what pair --to "/work/data/$prod"
   fi
 done
-ls "${LOCAL_DATA:-$work/data/AuAu_0_10_v1}"/train*/*.h5 "${LOCAL_DATA:-$work/data/AuAu_0_10_v1}"/test/*.h5 | wc -l
+if [ "${MIXED:-0}" = 1 ]; then
+  ls "${LOCAL_DATA:-$work/data}"/AuAu_*_v1/train*/*.h5 "${LOCAL_DATA:-$work/data}"/AuAu_*_v1/test/*.h5 | wc -l
+else
+  ls "${LOCAL_DATA:-$work/data/AuAu_0_10_v1}"/train*/*.h5 "${LOCAL_DATA:-$work/data/AuAu_0_10_v1}"/test/*.h5 | wc -l
+fi
 
 nohup nvidia-smi --query-gpu=timestamp,index,utilization.gpu,memory.used,power.draw \
   --format=csv -l 30 > "$work/gpu.csv" 2>&1 &

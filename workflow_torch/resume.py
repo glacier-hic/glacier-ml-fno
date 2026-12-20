@@ -93,6 +93,7 @@ from glacierfno.training_utils import (RunLog, patch_trainer_logging, patch_trai
 from glacierfno.parse_training_log import TrainingHistory
 from glacierfno.lr_schedule import parse_lr_schedule, describe_lr_schedule, build_torch_scheduler
 from glacierfno.h1_periodic import parse_h1_periodic, describe_h1_periodic, build_torch_h1_loss
+from glacierfno.norm_utils import N_FIELDS, extra_input_channels
 from glacierfno.vacuum_mask import parse_vacuum_mask, describe_vacuum_mask, VacuumMaskedLoss
 from glacierfno.norm_utils import build_normalizer, Normalizer
 from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params, effective_grid_params
@@ -354,7 +355,8 @@ model = build_model(
     output_gate=cfg.get('output_gate'), factorization=cfg.get('factorization'),
     rank=float(cfg.get('rank', 1.0) or 1.0),
     model_dir=model_dir, save_embedding=False, log=log,
-    windowing_mode=win['mode'], recorded_grid=_recorded)
+    windowing_mode=win['mode'], recorded_grid=_recorded,
+    in_channels=N_FIELDS + extra_input_channels(norm_cfg))   # 5 with normalization.event_scale
 
 if model_type in ('causal_fno4d_tau_eta', 'loglo_tau_eta'):
     # Same candidate order as normalizer.npz above: train.py writes both to
