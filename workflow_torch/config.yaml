@@ -85,6 +85,8 @@ normalization:
                           #   geometric mean, fitted and saved) and give the model
                           #   log(s/s_ref) as a fifth input channel; the target keeps 4.
                           #   Trajectory, fno, PyTorch training only. Files unchanged.
+  # event_scale_channel: everywhere   # everywhere | matter: the log-scale channel only where
+                          #   e > event_scale_e_min (GeV/fm^3, default 0.05) at tau_0, 0 in vacuum
 norm_chunk_size: 64       # [data-driven] events per chunk when fitting the ref
 
 # --- downsampling (optional) -----------------------------------------------

@@ -180,3 +180,72 @@ def test_fit_event_scale_lazy_matches_in_memory():
     # only the training range counts
     lr1 = nz_lazy.fit_event_scale(b, n_train=1)
     assert lr1 != pytest.approx(lr)
+
+
+# --- event_scale_channel: matter -------------------------------------------------------
+
+def _nzm(log_ref=0.0, e_min=0.05, **extra):
+    nz = Normalizer('etau75_3d', GRID, dict({'event_scale': 'input_mean',
+                                              'event_scale_channel': 'matter',
+                                              'event_scale_e_min': e_min}, **extra))
+    nz.event_scale_log_ref = log_ref
+    return nz
+
+
+def test_channel_parse():
+    from glacierfno.norm_utils import parse_event_scale_channel
+    assert parse_event_scale_channel({}) == ('everywhere', 0.05)
+    assert parse_event_scale_channel({'event_scale_channel': 'matter',
+                                      'event_scale_e_min': 0.1}) == ('matter', 0.1)
+    for bad in ({'event_scale_channel': 'fireball'}, {'event_scale_e_min': 0}):
+        with pytest.raises(ValueError):
+            parse_event_scale_channel(bad)
+
+
+def test_matter_channel_only_in_matter():
+    b = _batch(scale=(1.0, 3.0))
+    nz = _nzm(log_ref=-0.3)
+    out = nz.transform(b.copy())
+    every = _nz(log_ref=-0.3).transform(b.copy())
+    matter0 = b[:, 0, ..., 0] > 0.05                         # physical e at tau_0
+    for i in range(2):
+        rel = every[i, 4, 0, 0, 0, 0]
+        ch = out[i, 4]                                        # (nx, ny, neta, T)
+        np.testing.assert_allclose(ch[matter0[i]], rel, rtol=1e-6)
+        assert np.all(ch[~matter0[i]] == 0)
+        assert np.all(ch == ch[..., :1])                      # the same in every tau frame
+    np.testing.assert_array_equal(out[:, :4], every[:, :4])   # the four fields as with everywhere
+
+
+@pytest.mark.parametrize('extra', [{}, {'vz_target': 'four_velocity'}])
+def test_matter_round_trip_and_prediction(extra):
+    nz = _nzm(log_ref=0.4, **extra)
+    b = _batch(scale=(0.5, 2.0))
+    if extra:
+        b[:, 1:] *= 0.5                                       # keep |v| < 1 for four_velocity
+    full = nz.transform(b.copy())
+    np.testing.assert_allclose(nz.inverse(full.copy()), b, rtol=2e-5, atol=2e-6)
+    pred = physical_prediction(nz, full[..., :1], full[:, :4, ..., 1:])
+    np.testing.assert_allclose(pred, b[..., 1:], rtol=2e-5, atol=2e-6)
+
+
+def test_matter_vacuum_mask_per_event():
+    nz = _nzm(log_ref=-0.2)
+    b = _batch(scale=(1.0, 10.0))
+    batch = make_collate(nz, T, 'torch')([ev for ev in b])
+    loss = VacuumMaskedLoss(lambda p, y, **kw: torch.tensor(0.0), nz, 0.05)
+    m = loss.mask(batch['y'], batch['x'])
+    assert torch.equal(m[:, 1], torch.from_numpy(b[:, 0, ..., 1:] > 0.05).float())
+
+
+def test_matter_save_load(tmp_path):
+    nz = _nzm(log_ref=0.1, e_min=0.08)
+    nz.save(tmp_path / 'n.npz')
+    nz2 = Normalizer.load(tmp_path / 'n.npz')
+    assert (nz2.event_scale_channel, nz2.event_scale_e_min) == ('matter', pytest.approx(0.08))
+    old = _nz(log_ref=0.1)                                    # a normalizer saved by 1707a14
+    old.save(tmp_path / 'o.npz')
+    d = dict(np.load(tmp_path / 'o.npz'))
+    d.pop('event_scale_channel'); d.pop('event_scale_e_min')
+    np.savez(tmp_path / 'o_old.npz', **d)
+    assert Normalizer.load(tmp_path / 'o_old.npz').event_scale_channel == 'everywhere'

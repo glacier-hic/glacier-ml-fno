@@ -68,11 +68,6 @@ def normalized_threshold(normalizer, e_min, n_eta, n_tau_full):
     return np.ascontiguousarray(arr[0, 0, 0, 0, :, 1:])
 
 
-def torch_exp(t):
-    import torch
-    return torch.exp(t)
-
-
 class VacuumMaskedLoss:
     """Wrap a loss ``loss(y_pred, y, **kw)``: zero vx, vy, vz of both where the true
     e < e_min. The threshold tensor is built on first use from y's shape (so crops and
@@ -101,7 +96,10 @@ class VacuumMaskedLoss:
             # channel (constant over the event): compare e * s with the threshold
             if x is None:
                 raise ValueError('vacuum mask with event_scale needs the input x')
-            e = e * torch_exp(x[:, -1:, ..., :1])
+            from .norm_utils import event_log_scale_from_channel
+            import torch
+            rel = event_log_scale_from_channel(x[:, -1, ..., 0].float(), xp=torch)  # (B,)
+            e = e * torch.exp(rel).to(e.dtype).reshape((-1,) + (1,) * (e.ndim - 1))
         keep = (e > self.threshold(y)).to(y.dtype)                    # (B, 1, ..., Z, T)
         self.last_kept_fraction = float(keep.mean())
         import torch

@@ -581,6 +581,8 @@ class FnoPredictor:
             'normalization': str(nz.name),
             'vz_target': str(getattr(nz, 'vz_target', 'raw')),
             'event_scale': getattr(nz, 'event_scale', None),
+            'event_scale_channel': (getattr(nz, 'event_scale_channel', None)
+                                    if getattr(nz, 'event_scale', None) else None),
             'event_scale_ref': (None if getattr(nz, 'event_scale_log_ref', None) is None
                                 else float(np.exp(nz.event_scale_log_ref))),
             'in_channels': self.settings['in_channels'],

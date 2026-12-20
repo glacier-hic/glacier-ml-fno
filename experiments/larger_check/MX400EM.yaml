@@ -1,0 +1,252 @@
+# ---------------------------------------------------------------------------
+# Larger check, arm MX400EM (README.md in this directory): item 1 of the FNO note's plan,
+# one model on two centralities.  A template: run_all.sh fills RUNDIR, DATA_SOURCE,
+# DATADIR, CACHEDIR and the seed and writes the result to <runs>/<arm>_s<k>/train.yaml.
+# MX400 and MX400E differ only in normalization.event_scale; MX400EM is MX400E with the scale
+# channel only in the matter cells: check with  diff MX400E.yaml MX400EM.yaml
+# ---------------------------------------------------------------------------
+data_source: DATA_SOURCE      # local only: DATA must be the folder holding both productions
+remote_mode: download
+odir:      RUNDIR/out
+model_dir: RUNDIR/checkpoints
+
+# GLACIER Au+Au 200 GeV hydro, two centralities on the same 64x64x32x112 grid:
+#   AuAu_0_10_v1   (osdf:///fno4hic/RHIC/hydro/AuAu_0_10_v1:  train/, train2/, test/)
+#   AuAu_30_40_v1  (osdf:///fno4hic/RHIC/hydro/AuAu_30_40_v1: train/, test/)
+# DATADIR is their parent folder (run_all.sh with DATA=<parent>; its OSDF default is 0-10 % only).
+input_dir: DATADIR
+# training: U400's 400 events of 0-10 % (v1 files 1-32, train2 files 1-48) and the first 400
+# of 30-40 % (files 1-80); validation, last: U400's 40 (v1 files 33-40) and U800_30_40's 40
+# (files 161-168).  Keep this order.
+input_files:
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0001.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0002.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0003.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0004.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0005.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0006.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0007.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0008.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0009.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0010.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0011.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0012.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0013.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0014.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0015.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0016.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0017.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0018.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0019.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0020.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0021.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0022.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0023.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0024.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0025.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0026.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0027.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0028.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0029.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0030.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0031.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0032.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0001.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0002.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0003.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0004.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0005.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0006.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0007.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0008.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0009.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0010.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0011.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0012.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0013.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0014.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0015.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0016.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0017.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0018.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0019.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0020.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0021.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0022.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0023.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0024.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0025.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0026.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0027.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0028.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0029.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0030.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0031.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0032.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0033.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0034.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0035.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0036.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0037.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0038.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0039.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0040.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0041.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0042.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0043.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0044.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0045.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0046.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0047.h5
+  - AuAu_0_10_v1/train2/AuAu_0_10_v1_train2_0048.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0001.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0002.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0003.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0004.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0005.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0006.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0007.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0008.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0009.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0010.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0011.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0012.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0013.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0014.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0015.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0016.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0017.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0018.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0019.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0020.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0021.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0022.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0023.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0024.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0025.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0026.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0027.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0028.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0029.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0030.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0031.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0032.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0033.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0034.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0035.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0036.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0037.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0038.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0039.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0040.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0041.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0042.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0043.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0044.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0045.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0046.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0047.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0048.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0049.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0050.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0051.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0052.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0053.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0054.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0055.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0056.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0057.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0058.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0059.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0060.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0061.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0062.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0063.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0064.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0065.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0066.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0067.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0068.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0069.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0070.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0071.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0072.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0073.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0074.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0075.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0076.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0077.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0078.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0079.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0080.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0033.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0034.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0035.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0036.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0037.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0038.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0039.h5
+  - AuAu_0_10_v1/train/AuAu_0_10_v1_train_0040.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0161.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0162.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0163.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0164.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0165.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0166.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0167.h5
+  - AuAu_30_40_v1/train/AuAu_30_40_v1_train_0168.h5
+cache_dir: CACHEDIR
+nevents_in: -1
+start_event: 0
+lazy: true
+reader: pyglacier
+duplicate_check: warn
+
+normalization:
+  name: etau75_3d
+  vz_target: four_velocity     # raw | minus_tanh_eta | four_velocity
+  event_scale: input_mean   # energy / (s/s_ref), s its tau_0 mean; log(s/s_ref) a 5th input
+  event_scale_channel: matter   # log(s/s_ref) only where e > event_scale_e_min at tau_0; 0 in vacuum
+  event_scale_e_min: 0.05
+norm_chunk_size: 64
+
+train_ratio: 0.90910          # int(880 * 0.90910) = 800 train events; the last 80 (40 + 40) validate
+xyslice:  [null, null]
+etaslice: [null, null]
+tauslice: [null, null]
+# windowing: absent = trajectory (one shot from tau_0)
+
+model_type: fno
+hidden_channels: 16
+n_modes: [32, 32, 16, 16]
+
+seed: SEED
+n_epochs: 60
+lr_schedule: {name: cosine}   # one decay over the 60 epochs
+batch_size: 1
+checkpoint_freq: 20           # checkpoint_20/, checkpoint_40/ (with optimizer): resume after a crash
+min_save_epoch: null
+save_last: true               # last_model.pt at the end
+best_metric: l2
+eval_interval: 1              # every epoch: the last (lowest lr) can be the best
+test_batch_sizes: [2]
+
+loader:
+  num_workers: 4              # one event read is ~2.4 s on one core
+  prefetch_factor: 2
+
+lr: 8.0e-3
+weight_decay: 1.0e-4
+log_directly: true
+
+# --- arm ---------------------------------------------------------------------
+# M: the main arm. vz - tanh(eta_s) and one-sided H1-loss differences at all four edges
+# (the P1hxy setup of the smoke test).
+h1_periodic: false
+# MV: M plus vx, vy, vz left out of the losses where the true e < 0.05 GeV/fm^3.
+vacuum_velocity_mask: {e_min: 0.05}
+# U: MV with the four-velocity target (u^x, u^y, tau u^eta): |v| < 1 by construction.
+# MX400EM: U trained on 400 + 400 events of 0-10 % and 30-40 % (item 1).
+# MX400EM: the energy divided per event by its tau_0 mean relative to the training set's,
+# the log of that ratio a fifth input channel, set only in the matter cells of the input frame
+# (vacuum enters as in MX400; MX400E stalled early with the channel in every cell).

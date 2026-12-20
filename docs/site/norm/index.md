@@ -196,6 +196,10 @@ target keeps the four fields.
   input's fifth channel to `Normalizer.inverse`. `normalizer.npz` records the setting and
   $\log s_{\text{ref}}$.
 - **The vacuum mask** compares the energy times $s/s_{\text{ref}}$ with its threshold, per event.
+- **Where the channel is set:** `event_scale_channel: everywhere` (the default) in every cell;
+  `matter` only in the cells with $e >$ `event_scale_e_min` (GeV/fm³, default 0.05) in the input
+  frame, 0 elsewhere, so the vacuum enters the network as without the option. The inverse and
+  the vacuum mask take one scale per event from the channel's nonzero cells, in both modes.
 - **Limits:** trajectory training only (no windowing); `model_type: fno` only; PyTorch
   training only (`workflow_mlx/train.py` stops with a message). Inference and the MLX export
   build the model with five input channels.
@@ -205,6 +209,8 @@ normalization:
   name: etau75_3d
   vz_target: four_velocity
   event_scale: input_mean   # null (default) | input_mean
+  event_scale_channel: matter   # everywhere (default) | matter
+  event_scale_e_min: 0.05       # GeV/fm^3, the matter threshold at tau_0
 ```
 
 ## How a run uses it
