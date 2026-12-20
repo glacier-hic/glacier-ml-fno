@@ -69,6 +69,15 @@ applied to the other centrality, U800 and U800_30_40 put out the energy of their
 set (+18 % and about −22 % in dN<sub>ch</sub>), and MX400E divides each event's energy by its
 own scale and gives the model that scale as a fifth input.
 
+**MX400E_s1 has a known issue.** It was trained before the collate fix (daeab77). In
+DataLoader workers the training target kept the energy before the per-event division by
+s/s_ref, so the model puts out the energy at the event's own scale. This code's inverse
+multiplies that by s/s_ref again: about 2× too high for 0–10 % events, 0.5× for 30–40 %. Use
+it only re-inverted (its energy output divided by s/s_ref before the inverse); its
+`eval_test/` and `eval_val/` have the error. Re-inverted, it agrees with the truth to about
+1 % in energy, as MX400 does. `KNOWN_ISSUE.md` in its OSDF folder says the same. MX400EF and
+MX400EM, trained with the fix, replace it; no other arm is affected.
+
 The best checkpoint is still the lowest validation L2 from epoch 0 on (`best_metric: l2`,
 no `min_save_epoch`): in the smoke test, L2 and H1 picked checkpoints that differed by
 0–3.5 %.
