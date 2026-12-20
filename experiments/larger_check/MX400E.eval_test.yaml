@@ -1,4 +1,4 @@
-# evaluate.py template of a mixed arm (MX400, MX400E, MX400EM): the 0-10% independent test set,
+# evaluate.py template of a mixed arm (MX400, MX400E, MX400EF, MX400EM): the 0-10% independent test set,
 # 40 events in 8 files (osdf:///fno4hic/RHIC/hydro/AuAu_0_10_v1/test). DATADIR is the parent of
 # AuAu_0_10_v1 and AuAu_30_40_v1; the 30-40, 10-20 and 20-30 % test sets are scored afterwards.
 train_config: RUNDIR/train.yaml

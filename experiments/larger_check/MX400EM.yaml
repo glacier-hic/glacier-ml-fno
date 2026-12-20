@@ -249,4 +249,4 @@ vacuum_velocity_mask: {e_min: 0.05}
 # MX400EM: U trained on 400 + 400 events of 0-10 % and 30-40 % (item 1).
 # MX400EM: the energy divided per event by its tau_0 mean relative to the training set's,
 # the log of that ratio a fifth input channel, set only in the matter cells of the input frame
-# (vacuum enters as in MX400; MX400E stalled early with the channel in every cell).
+# (vacuum enters as in MX400). Run with the collate fix (daeab77), as MX400EF.

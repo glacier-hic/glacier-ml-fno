@@ -25,7 +25,8 @@ Background and the reasoning are in the running note "Glacier FNO improvements".
 | U800_30_40 | U800's setup on 800 events of Au+Au 30–40 % (`AuAu_30_40_v1`) | | | | another centrality, trained on its own: larger v2, earlier freeze-out |
 | MX400 | U on 400 + 400 events of 0–10 % and 30–40 % | | | | one model on two centralities; then tested on 10–20 % and 20–30 % |
 | MX400E | as MX400 | | | `normalization.event_scale: input_mean` | does a per-event energy scale stop the output energy from following the training set's? |
-| MX400EM | as MX400E | | | `event_scale_channel: matter` | the scale channel only in the input frame's matter cells, 0 in vacuum: does MX400E's slow start come from the constant channel in the vacuum? |
+| MX400EF | MX400E rerun with the collate fix | | | as MX400E | MX400E_s1 trained on an energy target without the per-event division (in DataLoader workers the target came from the buffer before it): MX400EF is the intended setup |
+| MX400EM | as MX400EF | | | `event_scale_channel: matter` | the scale channel only in the input frame's matter cells, 0 in vacuum |
 
 The second group, U, UG, UGT and UGN, needs glacier-ml-fno 0.4.0 or later (the options
 `vz_target: four_velocity`, `output_gate`, `factorization`). It comes from the MV result and
