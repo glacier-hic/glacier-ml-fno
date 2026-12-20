@@ -669,3 +669,27 @@ Fixed on the way: glacier-ml-fno's `eval_onset.py` read all val events of a file
 uncropped (~39 GB per array for the 120-event val file; OOM-killed at 111 GB); now one event
 at a time into preallocated arrays. Reproduces FNO4d's onset curves of
 `bank_..._bg_ep60_s1` exactly.
+
+## Moved out of FNO4d, 2026-12-19
+
+The wake work now lives only here; FNO4d holds none of it (its wake scripts, configs,
+logs and evaluation outputs were deleted, superseded by `workflow_wake/`; this file was
+FNO4d's `WAKE_INVESTIGATION.md`). Paths above that start with `train_torch/` or
+`eval_model/` refer to that deleted FNO4d tree; the script names map as in the header.
+Checkpoints, on the machine where they were trained (gitignored):
+
+- `workflow_wake/checkpoints_bank_h32_taupad25_norm_bg_ep60` (FNO4d
+  `checkpoints_bank_causal_wake_windowed_h32_taupad25_norm_bg_ep60`) and
+  `workflow_wake/checkpoints_randpos_w48_h32_taupad25_norm_bg_fp16_ep30` (FNO4d
+  `checkpoints_randpos_causal_wake_windowed_w48_h32_taupad25_norm_bg_fp16_ep30`, with
+  epochs 20/25/30): the models of the two configs, with their training logs in the
+  matching `out_*` directories.
+- `workflow_wake/archive_fno4d/`: the other kept runs under their FNO4d names (seed 1 of
+  the background and S-only models, the S-only tau-padded model, the tau-modes and
+  150-epoch controls, the first windowed pilot); `last_model_state_dict.pt` and
+  `window_origins.npz` each. Their FNO4d configs are gone: the settings are in this
+  record; rebuild a config from the nearest `config_*.yaml` here to evaluate one.
+
+Generation runs in GLACIER main (`js_fno` with conda's CUDA 12.9) with the PGun vertex
+patches of `workflow_wake/patches/`; a same-seed smoke shard was bit-identical on GLACIER
+fad9744 and 8e9ed75.
