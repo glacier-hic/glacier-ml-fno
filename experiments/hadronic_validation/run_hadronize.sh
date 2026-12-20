@@ -7,6 +7,10 @@
 #
 #   bash experiments/hadronic_validation/run_hadronize.sh
 #   SOURCES="MUSIC MV_s2" OVERSAMPLE=200 bash experiments/hadronic_validation/run_hadronize.sh
+#
+# SAMPLING=uncorrelated (default) passes --uncorrelated-sampling: iSS's conventional sampling, as
+# every hadron file of this validation so far (MUSIC and the models must match).  SAMPLING=production
+# follows the production's hadronize.xml (correlated since glacier-contrib #122 / GLACIER main).
 set -u
 CONTRIB=${CONTRIB:-$HOME/Glacier/glacier-contrib}          # a glacier-contrib clone
 TEST_DIR=${TEST_DIR:-$HOME/prod/hydro/AuAu_0_10_v1/test}
@@ -16,6 +20,9 @@ SOURCES=${SOURCES:-"MUSIC B0_s2 MV_s2 MV_s1"}             # MUSIC, or a run name
 CHECKPOINT=${CHECKPOINT:-best}
 OVERSAMPLE=${OVERSAMPLE:-100}
 THREADS=${THREADS:-5}                                      # per source
+SAMPLING=${SAMPLING:-uncorrelated}                         # or production
+case $SAMPLING in uncorrelated) SAMPLE_ARGS=(--uncorrelated-sampling);; production) SAMPLE_ARGS=();;
+  *) echo "SAMPLING=$SAMPLING: uncorrelated or production"; exit 1;; esac
 PYTHON=${PYTHON:-python}
 EX=$CONTRIB/contribs/PyFnoHydro3d/example/hadronize_evolution.py
 [ -f "$EX" ] || { echo "no $EX: set CONTRIB"; exit 1; }
@@ -33,7 +40,7 @@ for src in $SOURCES; do
   (
     echo "== $src start $(date +%H:%M:%S)"
     OMP_NUM_THREADS=$THREADS OPENBLAS_NUM_THREADS=$THREADS MKL_NUM_THREADS=$THREADS \
-      "$PYTHON" "$EX" "${files[@]}" --oversample "$OVERSAMPLE" --out-dir "$OUT/$src" \
+      "$PYTHON" "$EX" "${files[@]}" --oversample "$OVERSAMPLE" --out-dir "$OUT/$src" "${SAMPLE_ARGS[@]}" \
       > "$OUT/$src.log" 2>&1
     echo "== $src exit $? $(date +%H:%M:%S)"
   ) &
