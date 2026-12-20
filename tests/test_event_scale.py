@@ -118,6 +118,21 @@ def test_collate_shapes():
         make_collate(nz, T, 'torch', windowing={'mode': 'pair'})
 
 
+@pytest.mark.parametrize('extra', [{}, {'event_scale_channel': 'matter'}])
+def test_collate_worker_batch_target_is_scaled(extra):
+    """A DataLoader worker hands over FluidDataset's shared torch buffer (BatchRows.whole):
+    the target must carry the per-event division too, as on the stacked path."""
+    from glacierfno.data.dataset import BatchRows
+    nz = _nz(log_ref=np.log(0.5), **extra)
+    b = _batch(scale=(1.0, 8.0))
+    ref = make_collate(nz, T, 'torch')([ev for ev in b.copy()])
+    got = make_collate(nz, T, 'torch')(BatchRows(torch.from_numpy(b.copy())))
+    np.testing.assert_array_equal(got['y'].numpy(), ref['y'].numpy())
+    np.testing.assert_array_equal(got['x'].numpy(), ref['x'].numpy())
+    expected = nz.transform(b.copy())[:, :4, ..., 1:]
+    np.testing.assert_allclose(got['y'].numpy(), expected, rtol=1e-6)
+
+
 def test_vacuum_mask_per_event():
     """The mask on the scaled target equals the physical cut e > e_min, per event."""
     nz = _nz()

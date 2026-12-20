@@ -381,6 +381,10 @@ class _Collate:
         if self.apply_norm:
             # one vectorised call, in place: the stacked batch is ours
             batch = self.normalizer.transform(batch, inplace=True)
+            if shared is not None and batch.shape != tuple(shared.shape):
+                # normalization.event_scale returns a new (5-channel) array: the shared
+                # buffer holds the data before the per-event division, so drop it
+                shared = None
 
         if self.mode == 'trajectory':
             # Byte-for-byte the pre-windowing path: no extra keys, so nothing
