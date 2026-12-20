@@ -580,6 +580,10 @@ class FnoPredictor:
             'model_type': self.settings['model_type'],
             'normalization': str(nz.name),
             'vz_target': str(getattr(nz, 'vz_target', 'raw')),
+            'event_scale': getattr(nz, 'event_scale', None),
+            'event_scale_ref': (None if getattr(nz, 'event_scale_log_ref', None) is None
+                                else float(np.exp(nz.event_scale_log_ref))),
+            'in_channels': self.settings['in_channels'],
             'vz_clipped_to_unit': getattr(nz, 'vz_target', 'raw') != 'raw',
             'velocity_limit': self.v_max,
             'vacuum_fill': self.vacuum_e_min,
