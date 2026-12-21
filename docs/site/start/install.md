@@ -26,7 +26,7 @@ environment with MLX.
     To run a trained model on a Mac (Apple silicon), no clone is needed. GLACIER's
     [Mac wheel](https://glacier-hic.github.io/glacier/install/mac/) (1.3.0 on) installs
     `glacierfno` 0.5.0 with MLX and no PyTorch; `FnoPredictor` then runs on Metal, checked against
-    CUDA, and `glacier-fetch-data fno MV_s2` (or `U_s2`) fetches a model's weights
+    CUDA, and `glacier-fetch-data fno U800_s2` (the default run; `--list` shows the others) fetches a model's weights
     ([Inference on Apple silicon](../mlx/inference.md)). Standalone, `pip install` the
     pure-Python `glacierfno-0.5.0-py3-none-any.whl` from the
     [release](https://github.com/glacier-hic/glacier-ml-fno/releases/tag/glacier-v0.5.0) together

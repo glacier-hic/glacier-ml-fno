@@ -60,7 +60,8 @@ def test_fetch_says_when_a_run_has_no_mlx_weights(local_osdf, tmp_path):
 
 
 def test_offered_runs_and_unknown_names():
-    assert set(models.RUNS) == {"MV_s2", "U_s2"}
+    assert set(models.RUNS) == {"U800_s2", "U400_s2", "MX400_s1", "U_s2", "MV_s2"}
+    assert models.DEFAULT == "U800_s2" == next(iter(models.RUNS))
     assert all(r["uri"].startswith("osdf:///fno4hic/") for r in models.RUNS.values())
     with pytest.raises(ValueError, match="unknown run"):
         models.fetch("nope")

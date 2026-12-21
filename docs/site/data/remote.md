@@ -132,19 +132,21 @@ set and then per experiment. Reading them needs no login:
 ```text
 osdf:///fno4hic/RHIC/
   hydro/AuAu_0_10_v1/{train,test}/            the training and test production
-  models/AuAu_0_10_v1/larger_check/           the larger check: 4 arms x 2 seeds
+  models/AuAu_0_10_v1/larger_check/           the larger check: the arms, 2 seeds each
     README.md, summary.md, summary.json       what was run, and the results
-    B0_s1/ B0_s2/ M_s1/ M_s2/ MP_s1/ MP_s2/ MV_s1/ MV_s2/
+    B0_s1/ ... MV_s2/ U_s1/ ... U400_s2/ U800_s1/ U800_s2/ U800_30_40_s1/ ...
       checkpoints/                            config.yaml, normalizer.npz, best_model_state_dict.pt, last_model.pt, ...
       out/, eval_test/, eval_val/             the training log and curves, the scores, predictions.h5 (10 test events)
 ```
 
-`MV_s2` is the best run so far ([Choosing a model](../models/choosing.md#auau-the-larger-check)).
+`U800_s2` is the default run ([Choosing a model](../models/choosing.md)); the mixed-centrality
+models are under `models/AuAu_mixed_v1/larger_check/` (`MX400_s1`, …). The offered runs also have
+their MLX weights, `best_model.safetensors` ([Inference on Apple silicon](../mlx/inference.md#the-offered-runs-glacierfno-fetch)).
 To run or evaluate a run you need three files of its `checkpoints/`, 1.2 GB in all. Skip
 `last_model.pt` (3.6 GB, the final weights with the optimizer state, for resuming):
 
 ```bash
-RUN=MV_s2
+RUN=U800_s2
 SRC=osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check/$RUN/checkpoints
 mkdir -p runs/larger_check/$RUN/checkpoints
 for f in config.yaml normalizer.npz best_model_state_dict.pt; do
@@ -152,7 +154,7 @@ for f in config.yaml normalizer.npz best_model_state_dict.pt; do
 done
 ```
 
-`runs/larger_check/MV_s2` is then a run folder for
+`runs/larger_check/U800_s2` is then a run folder for
 [`FnoPredictor.from_run`](../api/eval.md), `predict.py --run` and glacier-contrib's
 PyFnoHydro3d. Streaming the weights instead is possible but not worth it: they are read once. The experiment's commands and layout are in
 [`experiments/larger_check/README.md`](https://github.com/glacier-hic/glacier-ml-fno/tree/main/experiments/larger_check).
