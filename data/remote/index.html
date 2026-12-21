@@ -22,7 +22,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
     
     
       
@@ -30,10 +30,10 @@
       
     
     
-      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -2821,23 +2821,25 @@ has the Pelican CLI (<code>pelican object get/put</code>) as a last resort.</p>
 set and then per experiment. Reading them needs no login:</p>
 <div class="language-text highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>osdf:///fno4hic/RHIC/
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>  hydro/AuAu_0_10_v1/{train,test}/            the training and test production
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>  models/AuAu_0_10_v1/larger_check/           the larger check: 4 arms x 2 seeds
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>  models/AuAu_0_10_v1/larger_check/           the larger check: the arms, 2 seeds each
 <a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>    README.md, summary.md, summary.json       what was run, and the results
-<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    B0_s1/ B0_s2/ M_s1/ M_s2/ MP_s1/ MP_s2/ MV_s1/ MV_s2/
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    B0_s1/ ... MV_s2/ U_s1/ ... U400_s2/ U800_s1/ U800_s2/ U800_30_40_s1/ ...
 <a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>      checkpoints/                            config.yaml, normalizer.npz, best_model_state_dict.pt, last_model.pt, ...
 <a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>      out/, eval_test/, eval_val/             the training log and curves, the scores, predictions.h5 (10 test events)
 </code></pre></div>
-<p><code>MV_s2</code> is the best run so far (<a href="../../models/choosing/#auau-the-larger-check">Choosing a model</a>).
+<p><code>U800_s2</code> is the default run (<a href="../../models/choosing/">Choosing a model</a>); the mixed-centrality
+models are under <code>models/AuAu_mixed_v1/larger_check/</code> (<code>MX400_s1</code>, …). The offered runs also have
+their MLX weights, <code>best_model.safetensors</code> (<a href="../../mlx/inference/#the-offered-runs-glacierfno-fetch">Inference on Apple silicon</a>).
 To run or evaluate a run you need three files of its <code>checkpoints/</code>, 1.2 GB in all. Skip
 <code>last_model.pt</code> (3.6 GB, the final weights with the optimizer state, for resuming):</p>
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nv">RUN</span><span class="o">=</span>MV_s2
+<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nv">RUN</span><span class="o">=</span>U800_s2
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nv">SRC</span><span class="o">=</span>osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check/<span class="nv">$RUN</span>/checkpoints
 <a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>runs/larger_check/<span class="nv">$RUN</span>/checkpoints
 <a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="k">for</span><span class="w"> </span>f<span class="w"> </span><span class="k">in</span><span class="w"> </span>config.yaml<span class="w"> </span>normalizer.npz<span class="w"> </span>best_model_state_dict.pt<span class="p">;</span><span class="w"> </span><span class="k">do</span>
 <a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">    </span>pelican<span class="w"> </span>object<span class="w"> </span>get<span class="w"> </span><span class="nv">$SRC</span>/<span class="nv">$f</span><span class="w"> </span>runs/larger_check/<span class="nv">$RUN</span>/checkpoints/
 <a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="k">done</span>
 </code></pre></div>
-<p><code>runs/larger_check/MV_s2</code> is then a run folder for
+<p><code>runs/larger_check/U800_s2</code> is then a run folder for
 <a href="../../api/eval/"><code>FnoPredictor.from_run</code></a>, <code>predict.py --run</code> and glacier-contrib's
 PyFnoHydro3d. Streaming the weights instead is possible but not worth it: they are read once. The experiment's commands and layout are in
 <a href="https://github.com/glacier-hic/glacier-ml-fno/tree/main/experiments/larger_check"><code>experiments/larger_check/README.md</code></a>.</p>
@@ -3018,10 +3020,10 @@ The full API: <a href="../../api/remote/">glacierfno.remote</a>.</p>
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
       
         <script src="../../assets/mathjax.js"></script>
       

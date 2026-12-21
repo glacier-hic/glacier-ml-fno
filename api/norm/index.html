@@ -22,7 +22,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
     
     
       
@@ -30,10 +30,10 @@
       
     
     
-      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -2159,6 +2159,28 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#glacierfno.norm_utils.Normalizer.extra_input_channels" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;extra_input_channels
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#glacierfno.norm_utils.Normalizer.fit_event_scale" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;fit_event_scale
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#glacierfno.norm_utils.Normalizer.fit_lazy" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2885,6 +2907,28 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#glacierfno.norm_utils.Normalizer.extra_input_channels" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;extra_input_channels
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#glacierfno.norm_utils.Normalizer.fit_event_scale" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;fit_event_scale
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#glacierfno.norm_utils.Normalizer.fit_lazy" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3405,12 +3449,39 @@ four_velocity   — all three velocity channels become the four-velocity in Miln
 </code></pre></div>
 </details>
 
+<details class="per-event-energy-scale-(yaml-key--normalization:-{event_scale:-...})" open="">
+  <summary>Per-event energy scale (YAML key  normalization: {event_scale: ...})</summary>
+  <div class="language-text highlight"><pre><span></span><code>None (default)  — none: the energy channel as the normalization above leaves it.
+input_mean      — after the steps above, each event's scale s is the mean of its energy
+                  channel over the input frame (tau index 0, all x, y, eta cells); the
+                  energy channel is divided by s / s_ref and log(s / s_ref) is appended
+                  as a fifth channel, constant over the event.  s_ref is the geometric
+                  mean of s over the training events (fitted once, from their tau_0
+                  frames, and saved): an event at the training set's typical scale keeps
+                  the values it has without the option, and its fifth channel is 0.  A single-
+                  centrality model ties its output energy to the training set's
+                  (0-10 % applied to 30-40 %: +18 % in dN_ch; FNO note, 2026-12-19);
+                  the scaled energy channel does not depend on that scale.  The
+                  model input has 5 channels (``extra_input_channels``), the target 4;
+                  the inverse takes s / s_ref back from the fifth channel.  Trajectory
+                  training only.
+event_scale_channel: everywhere (default) puts log(s / s_ref) into every cell; matter
+                  only into the cells with e &gt; event_scale_e_min (GeV/fm^3, default 0.05)
+                  in the input frame, 0 elsewhere, so vacuum enters the network as in a
+                  run without the option.  The inverse and the vacuum mask take one scale
+                  per event from the channel's nonzero cells.
+</code></pre></div>
+</details>
+
 <details class="yaml-example" open="">
   <summary>YAML example</summary>
   <div class="language-text highlight"><pre><span></span><code>normalization:
   name: none          # default; change to one of the names above
   alpha: 1.0          # only used by cosh_etau75_3d
   vz_target: raw      # raw | minus_tanh_eta | four_velocity
+  event_scale: null   # null | input_mean
+  event_scale_channel: everywhere   # everywhere | matter (with event_scale)
+  event_scale_e_min: 0.05           # GeV/fm^3, the matter threshold at tau_0
 </code></pre></div>
 </details>
 
@@ -3466,8 +3537,45 @@ four_velocity   — all three velocity channels become the four-velocity in Miln
 
 
 
+<div class="doc doc-object doc-attribute">
 
 
+
+<h5 id="glacierfno.norm_utils.Normalizer.extra_input_channels" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code>            <code class="highlight language-python"><span class="n">extra_input_channels</span><span class="p">:</span> <span class="nb">int</span></code>
+
+<a href="#glacierfno.norm_utils.Normalizer.extra_input_channels" class="headerlink" title="Permanent link">¶</a></h5>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Channels the normalized data carries beyond the 4 fields (model input only).</p>
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h5 id="glacierfno.norm_utils.Normalizer.fit_event_scale" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <code class="highlight language-python"><span class="n">fit_event_scale</span><span class="p">(</span><span class="n">arr</span><span class="p">,</span> <span class="n">n_train</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">xyslice</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">etaslice</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">tauslice</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">64</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span></code>
+
+<a href="#glacierfno.norm_utils.Normalizer.fit_event_scale" class="headerlink" title="Permanent link">¶</a></h5>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Set <code>event_scale_log_ref</code> = the mean of log s over the first <em>n_train</em> events of
+a lazy array, reading their first tau frame only (after the slices).  Returns it.</p>
+
+
+    </div>
+
+</div>
 
 <div class="doc doc-object doc-function">
 
@@ -3515,7 +3623,7 @@ No-op for analytic normalizers that carry no ref.</p>
 
 
 <h5 id="glacierfno.norm_utils.Normalizer.transform" class="doc doc-heading">
-<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <code class="highlight language-python"><span class="n">transform</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">inplace</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span></code>
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <code class="highlight language-python"><span class="n">transform</span><span class="p">(</span><span class="n">data</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">inplace</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">apply_event_scale</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span></code>
 
 <a href="#glacierfno.norm_utils.Normalizer.transform" class="headerlink" title="Permanent link">¶</a></h5>
 
@@ -3525,7 +3633,9 @@ No-op for analytic normalizers that carry no ref.</p>
         <p>Normalise <em>validation/test</em> data using the ref from fit_transform.</p>
 <p>Computed in the data's own float dtype (float32 data stays float32: no float64
 temporaries over the batch). <code>inplace=True</code> overwrites <code>data</code> (the caller owns
-it, e.g. a freshly stacked batch) instead of copying it.</p>
+it, e.g. a freshly stacked batch) instead of copying it.  With <code>event_scale</code> the
+result has a fifth channel (a new array); <code>apply_event_scale=False</code> stops before
+that step (4 channels: e.g. a threshold in the units before the per-event scale).</p>
 
 
     </div>
@@ -3544,7 +3654,8 @@ it, e.g. a freshly stacked batch) instead of copying it.</p>
     <div class="doc doc-contents ">
 
         <p>Undo normalisation — recover physical energy density units (in the data's
-dtype; <code>inplace=True</code> overwrites <code>data</code>).</p>
+dtype; <code>inplace=True</code> overwrites <code>data</code>).  With <code>event_scale</code> the data carry
+the log-scale channel (5 channels; the result has 4).</p>
 
 
     </div>
@@ -5248,10 +5359,10 @@ If None, uniform weights 1/T are used.</p>
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
       
         <script src="../../assets/mathjax.js"></script>
       

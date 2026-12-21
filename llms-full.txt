@@ -214,7 +214,7 @@ glacier-ml-fno installs on top of a conda environment that already has Python an
 
 macOS: inference works from the wheel; full training parity in the works
 
-To run a trained model on a Mac (Apple silicon), no clone is needed. GLACIER's [Mac wheel](https://glacier-hic.github.io/glacier/install/mac/) (1.3.0 on) installs `glacierfno` 0.5.0 with MLX and no PyTorch; `FnoPredictor` then runs on Metal, checked against CUDA, and `glacier-fetch-data fno MV_s2` (or `U_s2`) fetches a model's weights ([Inference on Apple silicon](https://glacier-hic.github.io/glacier-ml-fno/mlx/inference/index.md)). Standalone, `pip install` the pure-Python `glacierfno-0.5.0-py3-none-any.whl` from the [release](https://github.com/glacier-hic/glacier-ml-fno/releases/tag/glacier-v0.5.0) together with `mlx`. Only training on the Mac (full MLX training parity, PyTorch on MPS) is still in the works; to train or change the code there, install from a clone with `tools/install/install.sh` into a conda environment, as described here.
+To run a trained model on a Mac (Apple silicon), no clone is needed. GLACIER's [Mac wheel](https://glacier-hic.github.io/glacier/install/mac/) (1.3.0 on) installs `glacierfno` 0.5.0 with MLX and no PyTorch; `FnoPredictor` then runs on Metal, checked against CUDA, and `glacier-fetch-data fno U800_s2` (the default run; `--list` shows the others) fetches a model's weights ([Inference on Apple silicon](https://glacier-hic.github.io/glacier-ml-fno/mlx/inference/index.md)). Standalone, `pip install` the pure-Python `glacierfno-0.5.0-py3-none-any.whl` from the [release](https://github.com/glacier-hic/glacier-ml-fno/releases/tag/glacier-v0.5.0) together with `mlx`. Only training on the Mac (full MLX training parity, PyTorch on MPS) is still in the works; to train or change the code there, install from a clone with `tools/install/install.sh` into a conda environment, as described here.
 
 ## 1. Install
 
@@ -501,7 +501,7 @@ docker logs -f test01
 What it does, its options and its limits are on GLACIER's [3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/) page. A run needs three files of its `checkpoints/`; the trained runs are public on the OSDF ([Trained runs on the OSDF](https://glacier-hic.github.io/glacier-ml-fno/data/remote/#trained-runs-on-the-osdf)):
 
 ```bash
-RUN=MV_s2                                  # the best run of the Au+Au larger check
+RUN=U800_s2                                # the default run (Au+Au 0-10 %)
 mkdir -p models/$RUN/checkpoints
 for f in config.yaml normalizer.npz best_model_state_dict.pt; do
     pelican object get osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check/$RUN/checkpoints/$f \
@@ -1849,9 +1849,9 @@ The rollout feeds back `output[..., -1:]` and calls the model on a prefix of len
 
 The main question is how the model will be run: one forward pass from the initial condition, or a rollout step by step. That fixes the training mode and excludes some models. The second is what the model has to resolve: the bulk evolution, or also short-wavelength structure such as a jet wake. This page gives the decision as a flow and a table, then what has been measured so far, with its limits.
 
-The best setup measured on Au+Au
+The default run: U800_s2
 
-On GLACIER's Au+Au 0–10 % production (160 training events, scored on 40 independent test events) the best setup is the plain `fno` with `vz_target: minus_tanh_eta`, one-sided H1 differences (`h1_periodic: false`) and the vacuum velocity mask (`vacuum_velocity_mask: {e_min: 0.05}`): the arm MV of the [larger check](#auau-the-larger-check). Its trained runs are on the OSDF ([Trained runs](https://glacier-hic.github.io/glacier-ml-fno/data/remote/#trained-runs-on-the-osdf)). `causal_fno4d_tau_eta`, best on the earlier d+Au study, has not yet been run at that size.
+For Au+Au 0–10 % at 200 GeV the default is `U800_s2`: the plain `fno` with the four-velocity target (`vz_target: four_velocity`), one-sided H1 differences and the vacuum velocity mask, trained on 800 events. It has the best fields on the 40 test events ([the four-velocity target and more data](#auau-the-four-velocity-target-and-more-data)), and its hadrons agree with MUSIC's within 1–3 % ([Hadrons against MUSIC](#hadrons-against-music)). Use a model inside the centralities it was trained on ([Centrality](#centrality-interpolation-not-extrapolation)). `glacierfno-fetch` offers it first ([The offered runs](https://glacier-hic.github.io/glacier-ml-fno/mlx/inference/#the-offered-runs-glacierfno-fetch)). `causal_fno4d_tau_eta`, best on the earlier d+Au study, has not yet been run at that size.
 
 ## The decision
 
@@ -1860,20 +1860,20 @@ flowchart TB
   Q1{"How will the model run?"}
   Q1 -->|"one forward pass from u(τ₀)<br/>(the main use)"| TR["windowing: trajectory<br/>(the default)"]
   Q1 -->|"step by step, rollout_from_ic<br/>(optional)"| AR{"Mix τ inside the model?"}
-  TR --> F["fno + vz − tanh η, one-sided H1,<br/>vacuum velocity mask<br/>(best measured on Au+Au)"]
+  TR --> F["fno + four-velocity target, one-sided H1,<br/>vacuum velocity mask<br/>(best measured on Au+Au)"]
   TR -.->|"to test at size"| CTE["causal_fno4d_tau_eta<br/>(best on d+Au)"]
   AR -->|"no: Markovian"| LLM["loglo_tau_eta, causal: false<br/>windowing: pair or window"]
   AR -->|"yes"| LLC["causal_fno4d_tau_eta or<br/>loglo_tau_eta, causal: true<br/>windowing: autoregressive"]
 ```
 
-| Goal                                                                            | `model_type`                                                   | Settings                                                                                                                          | Run it with                                                                |
-| ------------------------------------------------------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| One-shot surrogate, the main use                                                | `fno`                                                          | no `windowing:` (the only mode allowed); `vz_target: minus_tanh_eta`, `h1_periodic: false`, `vacuum_velocity_mask: {e_min: 0.05}` | `run_inference`, one call; `FnoPredictor` / `predict.py` in physical units |
-| One-shot, the causal alternative                                                | `causal_fno4d_tau_eta`                                         | `n_layers: 7` (receptive field 128 ≥ `$T-1$`), no `windowing:`; the same three settings                                           | `run_inference`, one call                                                  |
-| One-step operator, cheapest training                                            | `loglo_tau_eta`                                                | `causal: false`; `windowing: {mode: pair, per_sample_start: true}`                                                                | `rollout_from_ic`                                                          |
-| One-step operator with `$\tau$` mixing                                          | `causal_fno4d_tau_eta`, or `loglo_tau_eta` with `causal: true` | `windowing: {mode: autoregressive}`                                                                                               | `rollout_from_ic` (growing prefix)                                         |
-| Short-wavelength structure, e.g. a wake (built for it, not yet tested on wakes) | `loglo_tau_eta` with both branches                             | `patch_size` dividing the grid; `use_checkpoint: true` if memory is short                                                         | as above for its training mode                                             |
-| Physical coordinates in your own loop                                           | `FNOTauEta` (Python)                                           | `tau_min`, `dtau`, `eta_min`, `deta` at construction                                                                              | your own code                                                              |
+| Goal                                                                            | `model_type`                                                   | Settings                                                                                                                         | Run it with                                                                |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| One-shot surrogate, the main use                                                | `fno`                                                          | no `windowing:` (the only mode allowed); `vz_target: four_velocity`, `h1_periodic: false`, `vacuum_velocity_mask: {e_min: 0.05}` | `run_inference`, one call; `FnoPredictor` / `predict.py` in physical units |
+| One-shot, the causal alternative                                                | `causal_fno4d_tau_eta`                                         | `n_layers: 7` (receptive field 128 ≥ `$T-1$`), no `windowing:`; the same three settings                                          | `run_inference`, one call                                                  |
+| One-step operator, cheapest training                                            | `loglo_tau_eta`                                                | `causal: false`; `windowing: {mode: pair, per_sample_start: true}`                                                               | `rollout_from_ic`                                                          |
+| One-step operator with `$\tau$` mixing                                          | `causal_fno4d_tau_eta`, or `loglo_tau_eta` with `causal: true` | `windowing: {mode: autoregressive}`                                                                                              | `rollout_from_ic` (growing prefix)                                         |
+| Short-wavelength structure, e.g. a wake (built for it, not yet tested on wakes) | `loglo_tau_eta` with both branches                             | `patch_size` dividing the grid; `use_checkpoint: true` if memory is short                                                        | as above for its training mode                                             |
+| Physical coordinates in your own loop                                           | `FNOTauEta` (Python)                                           | `tau_min`, `dtau`, `eta_min`, `deta` at construction                                                                             | your own code                                                              |
 
 Combinations that are refused at config load, before any data is read:
 
@@ -1901,6 +1901,47 @@ Four arms of the plain `fno`, two seeds each, on GLACIER's Au+Au 0–10 % hydro 
 - **Hadrons.** Through the same freeze-out and hadronization as MUSIC ([Hadronic validation](https://glacier-hic.github.io/glacier-ml-fno/train/evaluation/#hadronic-validation)), MV's hadrons are within 1–3 % of MUSIC's; its two seeds differ by about 3 % in every yield, an offset in the energy scale.
 
 The configs, the commands and every metric per run are in [`experiments/larger_check/`](https://github.com/glacier-hic/glacier-ml-fno/tree/main/experiments/larger_check); the 32-event 2×2 smoke test that chose the arms in [`experiments/smoke_2x2/`](https://github.com/glacier-hic/glacier-ml-fno/tree/main/experiments/smoke_2x2). In the smoke test, `causal_fno4d_tau_eta` with the same vz target and loss (C1h) scored about like the plain `fno` (P1h) at 1.8 times the time per epoch.
+
+### Au+Au: the four-velocity target and more data
+
+The second group of arms predicts the four-velocity `$(u^x, u^y, \tau u^\eta)$` instead of the three-velocity, so `$|v| < 1$` holds by construction (`vz_target: four_velocity`, arm U, on top of MV). A learning curve of U follows: 160, 400 and 800 training events, validated on the same 40 events and scored on the same 40 test events. Test nRMSE (mask 0.3 GeV/fm³):
+
+| run                  | training events                 | test nRMSE               | note                            |
+| -------------------- | ------------------------------- | ------------------------ | ------------------------------- |
+| MV (3 seeds)         | 160                             | 0.081 ± 0.007            | vz − tanh(ηs), the earlier best |
+| U (2 seeds)          | 160                             | 0.033 ± 0.001            | four-velocity target            |
+| U400_s1, U400_s2     | 400                             | 0.0255, 0.0248           |                                 |
+| **U800_s1, U800_s2** | **800**                         | **0.0230, 0.0217**       | **`U800_s2` is the default**    |
+| MX400_s1             | 400 + 400 of 0–10 % and 30–40 % | 0.0261 (0–10 % test set) | one model on two centralities   |
+
+- **The four-velocity target** cuts the error by more than half against MV; the vx, vy errors fall from 0.14 to 0.05, and no cell is superluminal. A learned output gate (UG) and a Tucker factorization (UGT) add nothing measurable; the gate without the vacuum mask (UGN) fails.
+- **More data helps the fields:** 0.033, 0.025, 0.022 for 160, 400, 800 events, and both U800 seeds beat both U400 seeds (energy error 1.9 % against 2.3 %, ux, uy 3.3–3.6 % against 3.8–4.0 %).
+- **The hadrons do not separate them:** charged dN/dη 0.993 (U800_s2) and 0.996 (U400_s2) of MUSIC's, v3 about 1.00 for both; v2 (smooth Cooper–Frye) 0.975 for U800_s2, 1.021 for U800_s1, 0.993 for U400_s2: about ±2–3 % from the training seed alone.
+
+### Hadrons against MUSIC
+
+The same 40 test events of Au+Au 0–10 %, MUSIC's evolution and the FNO's through the same isothermal freeze-out (X-SCAPE's SurfaceFinder at 150 MeV) and hadronization, 100 iSS samples per event ([Hadronic validation](https://glacier-hic.github.io/glacier-ml-fno/train/evaluation/#hadronic-validation)):
+
+40 independent test events (never trained on), the same initial conditions for MUSIC and the FNO; 100 iSS samples per event (uncorrelated sampling) and a smooth Cooper–Frye pass for vn; isothermal SurfaceFinder at 150 MeV and ideal hadronization (no δf) on both sides; GLACIER build 7e05490, before the interpolation of the flow velocity in Milne components became X-SCAPE's default. Bands: the standard error over the 40 events, ratios paired event by event. A validation of the surrogate, not a physics result.
+
+- **The four-velocity runs agree with MUSIC** within about 1 % in dN/dη up to |η| ≈ 4 and within 1–3 % in v2(pT), v3(pT); the baseline B0 (raw vz) misses the forward region and the flow by 20–30 %.
+- **Event by event**, not only on average: the multiplicities and the vn of each event follow MUSIC's, so the FNO's events are the same events.
+- **With δf:** the FNO predicts the ideal fields only. GLACIER rebuilds the shear stress and the bulk pressure from the predicted evolution with the relaxation equations ([Viscous corrections](https://glacier-hic.github.io/glacier/contribs/fno3d/#viscous-corrections-the-default)), and with them the live FNO route reproduces MUSIC's own viscous freeze-out from the same strings within 0.5 % in yields and ⟨pT⟩ and about 3 % in v2{2}, v3{2} (200 events, U400_s2).
+
+### Centrality: interpolation, not extrapolation
+
+A model learns the range of event sizes it was trained on. Six test sets of 40 events each, 0–10 % to 60–70 %, the shaded band beyond the trained range of the mixed models:
+
+A model on the centrality it was not trained on, dN/dη and vn(pT) against MUSIC (both seeds of U800 and U800_30_40):
+
+The same setup as above, 40 events per set. One seed for the mixed models; MX400E_s1 (trained with a since-fixed bug) and MX400EM_s1 are left out here and are in the notebook.
+
+- **Interpolation between trained centralities is safe:** MX400_s1 (trained on 0–10 % and 30–40 %) gives 10–30 % within about 1 % in dNch, up to 50 % within about 1 %. Its v2 at 0–10 % is 0.935 ± 0.013 of MUSIC's, though: for 0–10 % alone, `U800_s2` (0.975 ± 0.009) is the better model.
+- **Extrapolation is not:** one 10 % class beyond the trained edge costs 1–4 % in dNch, two or more cost 9–18 % (MX400_s1: +9 % at 60–70 %). A single-centrality model puts out its training set's energy: U800 (0–10 %) gives 18 % too many charged hadrons at 30–40 %, U800_30_40 about 22 % too few at 0–10 %.
+- **The criterion is the overlap in event size, not the centrality label.** The per-event energy scale ([`event_scale`](https://glacier-hic.github.io/glacier-ml-fno/norm/#the-per-event-energy-scale)) brings MX400EF's 0–10 % v2 to 0.993, but its scale channel does not extrapolate (0.66 of MUSIC's dNch at 60–70 %), so it stays opt-in.
+- **Judge a model by the per-event scatter too:** a mean ratio near 1 can hide a large spread (MX400E at 60–70 %: a mean of 0.986 with about 29 % per-event scatter).
+
+`MX400_s1` is offered for 0–40 % ([The offered runs](https://glacier-hic.github.io/glacier-ml-fno/mlx/inference/#the-offered-runs-glacierfno-fetch)); the centrality range comes from the training data.
 
 ### Earlier: d+Au, model types
 
@@ -2047,6 +2088,26 @@ normalization:
 - **The inverse keeps every speed below c.** It computes `$u^\tau = \sqrt{1 + u^2}$`, then `$u^t = u^\tau\cosh\eta_s + \tau u^\eta\sinh\eta_s$` and `$u^z = u^\tau\sinh\eta_s + \tau u^\eta\cosh\eta_s$`, and `$v = (u^x, u^y, u^z)/u^t$`. That gives `$|v| < 1$` for any network output. With `$v$` as the target, the larger-check models put a few percent of the dilute edge's cells at or past c.
 - **Vacuum cells get Bjorken flow.** GLACIER's files store cells with `$e = 0$` at rest in the lab, where `$\tau u^\eta = -\sinh\eta_s$` would reach about 60 at the `$\eta_s$` edges. Their target is 0, which is also what `fill_vacuum` writes and what a closed output gate gives.
 - **Each component is clipped** to `$|u| \le 10$`. In matter (`$e > 0.05$` GeV/fm³) `$|u^x|$` stays below about 3. The dilute edge (`$e < 10^{-3}$`) reaches 15, so train with the vacuum velocity mask.
+
+## The per-event energy scale
+
+`normalization: event_scale: input_mean` divides each event's energy channel, after the normalization above, by `$s/s_{\text{ref}}$` and gives the network `$\log(s/s_{\text{ref}})$` as a fifth input channel, constant over the event. `$s$` is the event's mean energy (normalized) over the input frame `$\tau_0$`; `$s_{\text{ref}}$` is the geometric mean of `$s$` over the training events, fitted once from their `$\tau_0$` frames and saved in `normalizer.npz`. An event at the training set's typical scale keeps the values it has without the option, and its fifth channel is 0: the option changes the numbers the network sees only by what differs between events. The target keeps the four fields.
+
+- **Why:** a model trained on one centrality ties its output energy to the training set's. Applied to 30–40 % events, the 0–10 % model U800 gives 18 % too many charged hadrons; the 30–40 % model on 0–10 % events gives about 22 % too few. Divided by `$s$`, the energy channel of two events that differ only by an overall factor is the same; what the absolute scale still changes (when an event reaches the freeze-out temperature, the equation of state near `$T_c$`, the viscosity) the network reads from `$\log s$`.
+- **Nothing in the files changes:** `$s$` is computed from each event's own `$\tau_0$` frame when it is loaded, and again by `FnoPredictor` (and so in the live route) from the input frame.
+- **The inverse** multiplies by `$s/s_{\text{ref}}$` again: `physical_prediction` passes the input's fifth channel to `Normalizer.inverse`. `normalizer.npz` records the setting and `$\log s_{\text{ref}}$`.
+- **The vacuum mask** compares the energy times `$s/s_{\text{ref}}$` with its threshold, per event.
+- **Where the channel is set:** `event_scale_channel: everywhere` (the default) in every cell; `matter` only in the cells with `$e >$` `event_scale_e_min` (GeV/fm³, default 0.05) in the input frame, 0 elsewhere, so the vacuum enters the network as without the option. The inverse and the vacuum mask take one scale per event from the channel's nonzero cells, in both modes.
+- **Limits:** trajectory training only (no windowing); `model_type: fno` only; PyTorch training only (`workflow_mlx/train.py` stops with a message). Inference and the MLX export build the model with five input channels.
+
+```yaml
+normalization:
+  name: etau75_3d
+  vz_target: four_velocity
+  event_scale: input_mean   # null (default) | input_mean
+  event_scale_channel: matter   # everywhere (default) | matter
+  event_scale_e_min: 0.05       # GeV/fm^3, the matter threshold at tau_0
+```
 
 ## How a run uses it
 
@@ -2910,7 +2971,9 @@ music, fno = paired(load_source("hadrons_a5/MUSIC"), load_source("hadrons_a5/MV_
 (fno["sm_v2"] / music["sm_v2"]).mean()          # noise-free v2 ratio, event by event
 ```
 
-**What it found** for the [larger check](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#auau-the-larger-check)'s runs: MV's hadrons are within 1–3 % of MUSIC's; its two seeds differ by about 3 % in every yield, an offset in the energy scale rather than in shapes. On the first test event, for example, MV_s2 gives dNch/dη = 586 at |η| < 0.5 against MUSIC's 574, 1–2 % apart at every |η| up to 4, and π+ ⟨pT⟩ 0.491 against 0.495 GeV.
+**What it found** for the [larger check](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#auau-the-larger-check)'s runs: MV's hadrons are within 1–3 % of MUSIC's; its two seeds differ by about 3 % in every yield, an offset in the energy scale rather than in shapes. On the first test event, for example, MV_s2 gives dNch/dη = 586 at |η| < 0.5 against MUSIC's 574, 1–2 % apart at every |η| up to 4, and π+ ⟨pT⟩ 0.491 against 0.495 GeV. The four-velocity runs (U, U400, U800) and the mixed-centrality models, with figures: [Hadrons against MUSIC](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#hadrons-against-music) and [Centrality](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#centrality-interpolation-not-extrapolation).
+
+**Ideal on purpose.** The comparison compares evolutions, so both sides freeze out without δf. In a GLACIER job the FNO route rebuilds the viscous stress from the predicted evolution ([Viscous corrections](https://glacier-hic.github.io/glacier/contribs/fno3d/#viscous-corrections-the-default)).
 
 **Without prediction files.** PyFnoHydro3d also predicts live, with the same `FnoPredictor`: `LiveFnoEvolution` (or `hadronize_evolution.py FILE --fno-run RUN`) reads only each event's first frame from the MUSIC file and predicts on the GPU; at `predict.py`'s batch size (2) its evolution and hadrons equal the file route's bit for bit. `FnoHydro3d` goes one step further and runs the model as the hydro of a GLACIER job, from the 3D MC-Glauber strings on, as MUSIC would run in production: GLACIER's [3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/) page.
 
@@ -3629,17 +3692,17 @@ The trained runs are public, next to the data they were trained on, one folder p
 ```text
 osdf:///fno4hic/RHIC/
   hydro/AuAu_0_10_v1/{train,test}/            the training and test production
-  models/AuAu_0_10_v1/larger_check/           the larger check: 4 arms x 2 seeds
+  models/AuAu_0_10_v1/larger_check/           the larger check: the arms, 2 seeds each
     README.md, summary.md, summary.json       what was run, and the results
-    B0_s1/ B0_s2/ M_s1/ M_s2/ MP_s1/ MP_s2/ MV_s1/ MV_s2/
+    B0_s1/ ... MV_s2/ U_s1/ ... U400_s2/ U800_s1/ U800_s2/ U800_30_40_s1/ ...
       checkpoints/                            config.yaml, normalizer.npz, best_model_state_dict.pt, last_model.pt, ...
       out/, eval_test/, eval_val/             the training log and curves, the scores, predictions.h5 (10 test events)
 ```
 
-`MV_s2` is the best run so far ([Choosing a model](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#auau-the-larger-check)). To run or evaluate a run you need three files of its `checkpoints/`, 1.2 GB in all. Skip `last_model.pt` (3.6 GB, the final weights with the optimizer state, for resuming):
+`U800_s2` is the default run ([Choosing a model](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/index.md)); the mixed-centrality models are under `models/AuAu_mixed_v1/larger_check/` (`MX400_s1`, …). The offered runs also have their MLX weights, `best_model.safetensors` ([Inference on Apple silicon](https://glacier-hic.github.io/glacier-ml-fno/mlx/inference/#the-offered-runs-glacierfno-fetch)). To run or evaluate a run you need three files of its `checkpoints/`, 1.2 GB in all. Skip `last_model.pt` (3.6 GB, the final weights with the optimizer state, for resuming):
 
 ```bash
-RUN=MV_s2
+RUN=U800_s2
 SRC=osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check/$RUN/checkpoints
 mkdir -p runs/larger_check/$RUN/checkpoints
 for f in config.yaml normalizer.npz best_model_state_dict.pt; do
@@ -3647,7 +3710,7 @@ for f in config.yaml normalizer.npz best_model_state_dict.pt; do
 done
 ```
 
-`runs/larger_check/MV_s2` is then a run folder for [`FnoPredictor.from_run`](https://glacier-hic.github.io/glacier-ml-fno/api/eval/index.md), `predict.py --run` and glacier-contrib's PyFnoHydro3d. Streaming the weights instead is possible but not worth it: they are read once. The experiment's commands and layout are in [`experiments/larger_check/README.md`](https://github.com/glacier-hic/glacier-ml-fno/tree/main/experiments/larger_check).
+`runs/larger_check/U800_s2` is then a run folder for [`FnoPredictor.from_run`](https://glacier-hic.github.io/glacier-ml-fno/api/eval/index.md), `predict.py --run` and glacier-contrib's PyFnoHydro3d. Streaming the weights instead is possible but not worth it: they are read once. The experiment's commands and layout are in [`experiments/larger_check/README.md`](https://github.com/glacier-hic/glacier-ml-fno/tree/main/experiments/larger_check).
 
 ## Resuming from a remote checkpoint
 
@@ -3854,7 +3917,7 @@ From glacierfno 0.5.0, `FnoPredictor` runs a trained run on a Mac with **MLX on 
 
 ```python
 from glacierfno.inference import FnoPredictor
-p = FnoPredictor.from_run("~/Library/Caches/glacierfno/MV_s2")   # backend='auto': MLX on a Mac
+p = FnoPredictor.from_run("~/Library/Caches/glacierfno/U800_s2")   # backend='auto': MLX on a Mac
 evo = p.predict(ic, grid=grid, n_tau=112)    # physical in, physical out, as on CUDA
 p.info["backend"], p.device                  # 'mlx', mlx:gpu
 ```
@@ -3884,12 +3947,15 @@ It builds the run's PyTorch model and its MLX twin, copies the weights, and runs
 
 ## The offered runs: `glacierfno-fetch`
 
-| run     | what                                                        | on the OSDF                                                                |
-| ------- | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `MV_s2` | vz − tanh(η_s) target, vacuum velocity mask                 | `osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check/MV_s2/checkpoints/` |
-| `U_s2`  | four-velocity target (u^x, u^y, τu^η), vacuum velocity mask | `…/larger_check/U_s2/checkpoints/`                                         |
+| run           | what                                                                                                                     | on the OSDF                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| **`U800_s2`** | **the default:** Au+Au 0–10 %, 800 training events, four-velocity target (u^x, u^y, τu^η), vacuum velocity mask          | `osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check/U800_s2/checkpoints/` |
+| `U400_s2`     | the same on 400 training events                                                                                          | `…/AuAu_0_10_v1/larger_check/U400_s2/checkpoints/`                           |
+| `MX400_s1`    | 0–10 % and 30–40 % (400 + 400 events), for 0–40 %: interpolation only (its v2 at 0–10 % is 6 % low: use `U800_s2` there) | `…/AuAu_mixed_v1/larger_check/MX400_s1/checkpoints/`                         |
+| `U_s2`        | 0–10 %, 160 training events, four-velocity target                                                                        | `…/AuAu_0_10_v1/larger_check/U_s2/checkpoints/`                              |
+| `MV_s2`       | 0–10 %, 160 training events, vz − tanh(η_s) target (the earlier default)                                                 | `…/AuAu_0_10_v1/larger_check/MV_s2/checkpoints/`                             |
 
-Both are Au+Au 0–10 % at 200 GeV, from the larger check ([Choosing a model](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#auau-the-larger-check)). `glacierfno-fetch RUN` downloads what inference needs, the config, the normalizer and the MLX weights (1.2 GB; not the PyTorch checkpoints), into `$GLACIERFNO_CACHE` (default `~/Library/Caches/glacierfno` on a Mac) and checks the weights' sha256 against their export record; `--list` shows the offered and the cached runs. GLACIER's Mac wheel calls it as `glacier-fetch-data fno RUN`, into `~/Library/Caches/xscape/fno`.
+All are Au+Au at 200 GeV from the larger check ([Choosing a model](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#auau-the-four-velocity-target-and-more-data)); use a model inside the centralities it was trained on ([Centrality](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#centrality-interpolation-not-extrapolation)). The first is the default (`glacierfno.models.DEFAULT`). `glacierfno-fetch RUN` downloads what inference needs, the config, the normalizer and the MLX weights (1.2 GB; not the PyTorch checkpoints), into `$GLACIERFNO_CACHE` (default `~/Library/Caches/glacierfno` on a Mac) and checks the weights' sha256 against their export record; `--list` shows the offered and the cached runs. GLACIER's Mac wheel calls it as `glacier-fetch-data fno RUN`, into `~/Library/Caches/xscape/fno`.
 
 ## Checking an environment: `glacierfno-selftest`
 
@@ -5482,6 +5548,30 @@ four_velocity   — all three velocity channels become the four-velocity in Miln
                   the vacuum velocity mask.
 ```
 
+Per-event energy scale (YAML key normalization: {event_scale: ...})
+
+```text
+None (default)  — none: the energy channel as the normalization above leaves it.
+input_mean      — after the steps above, each event's scale s is the mean of its energy
+                  channel over the input frame (tau index 0, all x, y, eta cells); the
+                  energy channel is divided by s / s_ref and log(s / s_ref) is appended
+                  as a fifth channel, constant over the event.  s_ref is the geometric
+                  mean of s over the training events (fitted once, from their tau_0
+                  frames, and saved): an event at the training set's typical scale keeps
+                  the values it has without the option, and its fifth channel is 0.  A single-
+                  centrality model ties its output energy to the training set's
+                  (0-10 % applied to 30-40 %: +18 % in dN_ch; FNO note, 2026-12-19);
+                  the scaled energy channel does not depend on that scale.  The
+                  model input has 5 channels (``extra_input_channels``), the target 4;
+                  the inverse takes s / s_ref back from the fifth channel.  Trajectory
+                  training only.
+event_scale_channel: everywhere (default) puts log(s / s_ref) into every cell; matter
+                  only into the cells with e > event_scale_e_min (GeV/fm^3, default 0.05)
+                  in the input frame, 0 elsewhere, so vacuum enters the network as in a
+                  run without the option.  The inverse and the vacuum mask take one scale
+                  per event from the channel's nonzero cells.
+```
+
 YAML example
 
 ```text
@@ -5489,11 +5579,22 @@ normalization:
   name: none          # default; change to one of the names above
   alpha: 1.0          # only used by cosh_etau75_3d
   vz_target: raw      # raw | minus_tanh_eta | four_velocity
+  event_scale: null   # null | input_mean
+  event_scale_channel: everywhere   # everywhere | matter (with event_scale)
+  event_scale_e_min: 0.05           # GeV/fm^3, the matter threshold at tau_0
 ```
 
 #### `Normalizer(name: str, grid_params: dict, norm_cfg: dict)`
 
 Stateful normalizer; holds grid params and (optionally) a data-driven ref.
+
+##### `extra_input_channels: int`
+
+Channels the normalized data carries beyond the 4 fields (model input only).
+
+##### `fit_event_scale(arr, n_train: int, xyslice=None, etaslice=None, tauslice=None, chunk_size: int = 64) -> float`
+
+Set `event_scale_log_ref` = the mean of log s over the first *n_train* events of a lazy array, reading their first tau frame only (after the slices). Returns it.
 
 ##### `fit_lazy(arr, n_train: int, xyslice, etaslice, tauslice, chunk_size: int = 64, eps: float = 1e-06) -> None`
 
@@ -5507,15 +5608,15 @@ Only sets self.ref — does not return a normalised array. No-op for analytic no
 
 Normalise *training* data. Computes and stores ref for data-driven norms.
 
-##### `transform(data: np.ndarray, inplace: bool = False) -> np.ndarray`
+##### `transform(data: np.ndarray, inplace: bool = False, apply_event_scale: bool = True) -> np.ndarray`
 
 Normalise *validation/test* data using the ref from fit_transform.
 
-Computed in the data's own float dtype (float32 data stays float32: no float64 temporaries over the batch). `inplace=True` overwrites `data` (the caller owns it, e.g. a freshly stacked batch) instead of copying it.
+Computed in the data's own float dtype (float32 data stays float32: no float64 temporaries over the batch). `inplace=True` overwrites `data` (the caller owns it, e.g. a freshly stacked batch) instead of copying it. With `event_scale` the result has a fifth channel (a new array); `apply_event_scale=False` stops before that step (4 channels: e.g. a threshold in the units before the per-event scale).
 
 ##### `inverse(data: np.ndarray, inplace: bool = False) -> np.ndarray`
 
-Undo normalisation — recover physical energy density units (in the data's dtype; `inplace=True` overwrites `data`).
+Undo normalisation — recover physical energy density units (in the data's dtype; `inplace=True` overwrites `data`). With `event_scale` the data carry the log-scale channel (5 channels; the result has 4).
 
 ##### `save(path: str) -> None`
 
@@ -7075,12 +7176,14 @@ Read by `train.py`. `resume.py` reads the same keys ([below](#workflow_torchconf
 
 ### Normalization
 
-| key                       | in the config       | if missing | meaning                                                                                                                                                     |
-| ------------------------- | ------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `normalization.name`      | `none`              | `none`     | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md)) |
-| `normalization.alpha`     |                     | `1.0`      | exponent of cosh(η), read by `cosh_etau75_3d` only                                                                                                          |
-| `normalization.vz_target` | *commented* (`raw`) | `raw`      | `raw`; `minus_tanh_eta`: train on vz − tanh(ηs), undone with                                                                                                |
-| `norm_chunk_size`         | `64`                | `64`       | events per chunk when the data-driven reference is fitted                                                                                                   |
+| key                                 | in the config              | if missing   | meaning                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------------------- | -------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `normalization.name`                | `none`                     | `none`       | `none`, `etau75_3d`, `etau75_eta_3d`, `etau75_eta_shape_3d`, `cosh_etau75_3d` ([Normalization](https://glacier-hic.github.io/glacier-ml-fno/norm/index.md))                                                                                                                                                                                  |
+| `normalization.alpha`               |                            | `1.0`        | exponent of cosh(η), read by `cosh_etau75_3d` only                                                                                                                                                                                                                                                                                           |
+| `normalization.vz_target`           | *commented* (`raw`)        | `raw`        | `raw`; `minus_tanh_eta`: train on vz − tanh(ηs), undone with                                                                                                                                                                                                                                                                                 |
+| `normalization.event_scale`         | *commented* (`null`)       | `null`       | `input_mean`: the energy channel divided by each event's mean over the τ0 frame relative to the training set's (geometric mean, fitted), the log of that ratio a fifth input channel; trajectory, `fno`, PyTorch training only ([The per-event energy scale](https://glacier-hic.github.io/glacier-ml-fno/norm/#the-per-event-energy-scale)) |
+| `normalization.event_scale_channel` | *commented* (`everywhere`) | `everywhere` | with `event_scale`: `everywhere`, the log-scale channel in every cell; `matter`, only where e > `event_scale_e_min` (GeV/fm³, default 0.05) at τ0, 0 in vacuum                                                                                                                                                                               |
+| `norm_chunk_size`                   | `64`                       | `64`         | events per chunk when the data-driven reference is fitted                                                                                                                                                                                                                                                                                    |
 
 ### Downsampling
 

@@ -22,7 +22,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
     
     
       
@@ -30,10 +30,10 @@
       
     
     
-      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -2923,6 +2923,18 @@ configs, <code>local</code> if missing) and <code>test_batch_sizes</code> (<code
 <td><code>raw</code>; <code>minus_tanh_eta</code>: train on vz − tanh(η<sub>s</sub>), undone with |vz| capped at 1; or <code>four_velocity</code>: train on (u<sup>x</sup>, u<sup>y</sup>, τu<sup>η</sup>), undone with |v| &lt; 1 for any output (<a href="../../norm/#the-four-velocity-target">The four-velocity target</a>)</td>
 </tr>
 <tr>
+<td><code>normalization.event_scale</code></td>
+<td><em>commented</em> (<code>null</code>)</td>
+<td><code>null</code></td>
+<td><code>input_mean</code>: the energy channel divided by each event's mean over the τ<sub>0</sub> frame relative to the training set's (geometric mean, fitted), the log of that ratio a fifth input channel; trajectory, <code>fno</code>, PyTorch training only (<a href="../../norm/#the-per-event-energy-scale">The per-event energy scale</a>)</td>
+</tr>
+<tr>
+<td><code>normalization.event_scale_channel</code></td>
+<td><em>commented</em> (<code>everywhere</code>)</td>
+<td><code>everywhere</code></td>
+<td>with <code>event_scale</code>: <code>everywhere</code>, the log-scale channel in every cell; <code>matter</code>, only where e &gt; <code>event_scale_e_min</code> (GeV/fm³, default 0.05) at τ<sub>0</sub>, 0 in vacuum</td>
+</tr>
+<tr>
 <td><code>norm_chunk_size</code></td>
 <td><code>64</code></td>
 <td><code>64</code></td>
@@ -4084,10 +4096,10 @@ the batches stay on the host.</p>
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
       
         <script src="../../assets/mathjax.js"></script>
       

@@ -114,6 +114,30 @@ four_velocity   — all three velocity channels become the four-velocity in Miln
                   the vacuum velocity mask.
 ```
 
+Per-event energy scale (YAML key normalization: {event_scale: ...})
+
+```text
+None (default)  — none: the energy channel as the normalization above leaves it.
+input_mean      — after the steps above, each event's scale s is the mean of its energy
+                  channel over the input frame (tau index 0, all x, y, eta cells); the
+                  energy channel is divided by s / s_ref and log(s / s_ref) is appended
+                  as a fifth channel, constant over the event.  s_ref is the geometric
+                  mean of s over the training events (fitted once, from their tau_0
+                  frames, and saved): an event at the training set's typical scale keeps
+                  the values it has without the option, and its fifth channel is 0.  A single-
+                  centrality model ties its output energy to the training set's
+                  (0-10 % applied to 30-40 %: +18 % in dN_ch; FNO note, 2026-12-19);
+                  the scaled energy channel does not depend on that scale.  The
+                  model input has 5 channels (``extra_input_channels``), the target 4;
+                  the inverse takes s / s_ref back from the fifth channel.  Trajectory
+                  training only.
+event_scale_channel: everywhere (default) puts log(s / s_ref) into every cell; matter
+                  only into the cells with e > event_scale_e_min (GeV/fm^3, default 0.05)
+                  in the input frame, 0 elsewhere, so vacuum enters the network as in a
+                  run without the option.  The inverse and the vacuum mask take one scale
+                  per event from the channel's nonzero cells.
+```
+
 YAML example
 
 ```text
@@ -121,11 +145,22 @@ normalization:
   name: none          # default; change to one of the names above
   alpha: 1.0          # only used by cosh_etau75_3d
   vz_target: raw      # raw | minus_tanh_eta | four_velocity
+  event_scale: null   # null | input_mean
+  event_scale_channel: everywhere   # everywhere | matter (with event_scale)
+  event_scale_e_min: 0.05           # GeV/fm^3, the matter threshold at tau_0
 ```
 
 #### `Normalizer(name: str, grid_params: dict, norm_cfg: dict)`
 
 Stateful normalizer; holds grid params and (optionally) a data-driven ref.
+
+##### `extra_input_channels: int`
+
+Channels the normalized data carries beyond the 4 fields (model input only).
+
+##### `fit_event_scale(arr, n_train: int, xyslice=None, etaslice=None, tauslice=None, chunk_size: int = 64) -> float`
+
+Set `event_scale_log_ref` = the mean of log s over the first *n_train* events of a lazy array, reading their first tau frame only (after the slices). Returns it.
 
 ##### `fit_lazy(arr, n_train: int, xyslice, etaslice, tauslice, chunk_size: int = 64, eps: float = 1e-06) -> None`
 
@@ -139,15 +174,15 @@ Only sets self.ref — does not return a normalised array. No-op for analytic no
 
 Normalise *training* data. Computes and stores ref for data-driven norms.
 
-##### `transform(data: np.ndarray, inplace: bool = False) -> np.ndarray`
+##### `transform(data: np.ndarray, inplace: bool = False, apply_event_scale: bool = True) -> np.ndarray`
 
 Normalise *validation/test* data using the ref from fit_transform.
 
-Computed in the data's own float dtype (float32 data stays float32: no float64 temporaries over the batch). `inplace=True` overwrites `data` (the caller owns it, e.g. a freshly stacked batch) instead of copying it.
+Computed in the data's own float dtype (float32 data stays float32: no float64 temporaries over the batch). `inplace=True` overwrites `data` (the caller owns it, e.g. a freshly stacked batch) instead of copying it. With `event_scale` the result has a fifth channel (a new array); `apply_event_scale=False` stops before that step (4 channels: e.g. a threshold in the units before the per-event scale).
 
 ##### `inverse(data: np.ndarray, inplace: bool = False) -> np.ndarray`
 
-Undo normalisation — recover physical energy density units (in the data's dtype; `inplace=True` overwrites `data`).
+Undo normalisation — recover physical energy density units (in the data's dtype; `inplace=True` overwrites `data`). With `event_scale` the data carry the log-scale channel (5 channels; the result has 4).
 
 ##### `save(path: str) -> None`
 

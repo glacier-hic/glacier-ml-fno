@@ -4,7 +4,7 @@ From glacierfno 0.5.0, `FnoPredictor` runs a trained run on a Mac with **MLX on 
 
 ```python
 from glacierfno.inference import FnoPredictor
-p = FnoPredictor.from_run("~/Library/Caches/glacierfno/MV_s2")   # backend='auto': MLX on a Mac
+p = FnoPredictor.from_run("~/Library/Caches/glacierfno/U800_s2")   # backend='auto': MLX on a Mac
 evo = p.predict(ic, grid=grid, n_tau=112)    # physical in, physical out, as on CUDA
 p.info["backend"], p.device                  # 'mlx', mlx:gpu
 ```
@@ -34,12 +34,15 @@ It builds the run's PyTorch model and its MLX twin, copies the weights, and runs
 
 ## The offered runs: `glacierfno-fetch`
 
-| run     | what                                                        | on the OSDF                                                                |
-| ------- | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `MV_s2` | vz − tanh(η_s) target, vacuum velocity mask                 | `osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check/MV_s2/checkpoints/` |
-| `U_s2`  | four-velocity target (u^x, u^y, τu^η), vacuum velocity mask | `…/larger_check/U_s2/checkpoints/`                                         |
+| run           | what                                                                                                                     | on the OSDF                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| **`U800_s2`** | **the default:** Au+Au 0–10 %, 800 training events, four-velocity target (u^x, u^y, τu^η), vacuum velocity mask          | `osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check/U800_s2/checkpoints/` |
+| `U400_s2`     | the same on 400 training events                                                                                          | `…/AuAu_0_10_v1/larger_check/U400_s2/checkpoints/`                           |
+| `MX400_s1`    | 0–10 % and 30–40 % (400 + 400 events), for 0–40 %: interpolation only (its v2 at 0–10 % is 6 % low: use `U800_s2` there) | `…/AuAu_mixed_v1/larger_check/MX400_s1/checkpoints/`                         |
+| `U_s2`        | 0–10 %, 160 training events, four-velocity target                                                                        | `…/AuAu_0_10_v1/larger_check/U_s2/checkpoints/`                              |
+| `MV_s2`       | 0–10 %, 160 training events, vz − tanh(η_s) target (the earlier default)                                                 | `…/AuAu_0_10_v1/larger_check/MV_s2/checkpoints/`                             |
 
-Both are Au+Au 0–10 % at 200 GeV, from the larger check ([Choosing a model](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#auau-the-larger-check)). `glacierfno-fetch RUN` downloads what inference needs, the config, the normalizer and the MLX weights (1.2 GB; not the PyTorch checkpoints), into `$GLACIERFNO_CACHE` (default `~/Library/Caches/glacierfno` on a Mac) and checks the weights' sha256 against their export record; `--list` shows the offered and the cached runs. GLACIER's Mac wheel calls it as `glacier-fetch-data fno RUN`, into `~/Library/Caches/xscape/fno`.
+All are Au+Au at 200 GeV from the larger check ([Choosing a model](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#auau-the-four-velocity-target-and-more-data)); use a model inside the centralities it was trained on ([Centrality](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#centrality-interpolation-not-extrapolation)). The first is the default (`glacierfno.models.DEFAULT`). `glacierfno-fetch RUN` downloads what inference needs, the config, the normalizer and the MLX weights (1.2 GB; not the PyTorch checkpoints), into `$GLACIERFNO_CACHE` (default `~/Library/Caches/glacierfno` on a Mac) and checks the weights' sha256 against their export record; `--list` shows the offered and the cached runs. GLACIER's Mac wheel calls it as `glacier-fetch-data fno RUN`, into `~/Library/Caches/xscape/fno`.
 
 ## Checking an environment: `glacierfno-selftest`
 

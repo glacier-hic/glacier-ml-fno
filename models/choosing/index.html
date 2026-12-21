@@ -22,7 +22,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
     
     
       
@@ -30,10 +30,10 @@
       
     
     
-      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -1197,6 +1197,39 @@
     <span class="md-ellipsis">
       
         Au+Au: the larger check
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#auau-the-four-velocity-target-and-more-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Au+Au: the four-velocity target and more data
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#hadrons-against-music" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hadrons against MUSIC
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#centrality-interpolation-not-extrapolation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Centrality: interpolation, not extrapolation
       
     </span>
   </a>
@@ -2471,6 +2504,39 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#auau-the-four-velocity-target-and-more-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Au+Au: the four-velocity target and more data
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#hadrons-against-music" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Hadrons against MUSIC
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#centrality-interpolation-not-extrapolation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Centrality: interpolation, not extrapolation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#earlier-dau-model-types" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2529,21 +2595,23 @@ the model has to resolve: the bulk evolution, or also short-wavelength structure
 wake. This page gives the decision as a flow and a table, then what has been measured so
 far, with its limits.</p>
 <div class="admonition tip">
-<p class="admonition-title">The best setup measured on Au+Au</p>
-<p>On GLACIER's Au+Au 0–10 % production (160 training events, scored on 40 independent test
-events) the best setup is the plain <code>fno</code> with <code>vz_target: minus_tanh_eta</code>, one-sided H1
-differences (<code>h1_periodic: false</code>) and the vacuum velocity mask
-(<code>vacuum_velocity_mask: {e_min: 0.05}</code>): the arm MV of the
-<a href="#auau-the-larger-check">larger check</a>. Its trained runs are on the OSDF
-(<a href="../../data/remote/#trained-runs-on-the-osdf">Trained runs</a>). <code>causal_fno4d_tau_eta</code>, best
-on the earlier d+Au study, has not yet been run at that size.</p>
+<p class="admonition-title">The default run: U800_s2</p>
+<p>For Au+Au 0–10 % at 200 GeV the default is <code>U800_s2</code>: the plain <code>fno</code> with the
+four-velocity target (<code>vz_target: four_velocity</code>), one-sided H1 differences and the vacuum
+velocity mask, trained on 800 events. It has the best fields on the 40 test events
+(<a href="#auau-the-four-velocity-target-and-more-data">the four-velocity target and more data</a>), and
+its hadrons agree with MUSIC's within 1–3 % (<a href="#hadrons-against-music">Hadrons against MUSIC</a>).
+Use a model inside the centralities it was trained on
+(<a href="#centrality-interpolation-not-extrapolation">Centrality</a>). <code>glacierfno-fetch</code> offers it
+first (<a href="../../mlx/inference/#the-offered-runs-glacierfno-fetch">The offered runs</a>).
+<code>causal_fno4d_tau_eta</code>, best on the earlier d+Au study, has not yet been run at that size.</p>
 </div>
 <h2 id="the-decision">The decision<a class="headerlink" href="#the-decision" title="Permanent link">¶</a></h2>
 <pre class="mermaid"><code>flowchart TB
   Q1{"How will the model run?"}
   Q1 --&gt;|"one forward pass from u(τ₀)&lt;br/&gt;(the main use)"| TR["windowing: trajectory&lt;br/&gt;(the default)"]
   Q1 --&gt;|"step by step, rollout_from_ic&lt;br/&gt;(optional)"| AR{"Mix τ inside the model?"}
-  TR --&gt; F["fno + vz − tanh η, one-sided H1,&lt;br/&gt;vacuum velocity mask&lt;br/&gt;(best measured on Au+Au)"]
+  TR --&gt; F["fno + four-velocity target, one-sided H1,&lt;br/&gt;vacuum velocity mask&lt;br/&gt;(best measured on Au+Au)"]
   TR -.-&gt;|"to test at size"| CTE["causal_fno4d_tau_eta&lt;br/&gt;(best on d+Au)"]
   AR --&gt;|"no: Markovian"| LLM["loglo_tau_eta, causal: false&lt;br/&gt;windowing: pair or window"]
   AR --&gt;|"yes"| LLC["causal_fno4d_tau_eta or&lt;br/&gt;loglo_tau_eta, causal: true&lt;br/&gt;windowing: autoregressive"]</code></pre>
@@ -2560,7 +2628,7 @@ on the earlier d+Au study, has not yet been run at that size.</p>
 <tr>
 <td>One-shot surrogate, the main use</td>
 <td><code>fno</code></td>
-<td>no <code>windowing:</code> (the only mode allowed); <code>vz_target: minus_tanh_eta</code>, <code>h1_periodic: false</code>, <code>vacuum_velocity_mask: {e_min: 0.05}</code></td>
+<td>no <code>windowing:</code> (the only mode allowed); <code>vz_target: four_velocity</code>, <code>h1_periodic: false</code>, <code>vacuum_velocity_mask: {e_min: 0.05}</code></td>
 <td><code>run_inference</code>, one call; <code>FnoPredictor</code> / <code>predict.py</code> in physical units</td>
 </tr>
 <tr>
@@ -2692,6 +2760,117 @@ the 32-event 2×2 smoke test that chose the arms in
 <a href="https://github.com/glacier-hic/glacier-ml-fno/tree/main/experiments/smoke_2x2"><code>experiments/smoke_2x2/</code></a>.
 In the smoke test, <code>causal_fno4d_tau_eta</code> with the same vz target and loss (C1h) scored about
 like the plain <code>fno</code> (P1h) at 1.8 times the time per epoch.</p>
+<h3 id="auau-the-four-velocity-target-and-more-data">Au+Au: the four-velocity target and more data<a class="headerlink" href="#auau-the-four-velocity-target-and-more-data" title="Permanent link">¶</a></h3>
+<p>The second group of arms predicts the four-velocity <span class="arithmatex">\((u^x, u^y, \tau u^\eta)\)</span> instead of the
+three-velocity, so <span class="arithmatex">\(|v| &lt; 1\)</span> holds by construction (<code>vz_target: four_velocity</code>, arm U, on top
+of MV). A learning curve of U follows: 160, 400 and 800 training events, validated on the same
+40 events and scored on the same 40 test events. Test nRMSE (mask 0.3 GeV/fm³):</p>
+<table>
+<thead>
+<tr>
+<th>run</th>
+<th>training events</th>
+<th>test nRMSE</th>
+<th>note</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MV (3 seeds)</td>
+<td>160</td>
+<td>0.081 ± 0.007</td>
+<td>vz − tanh(η<sub>s</sub>), the earlier best</td>
+</tr>
+<tr>
+<td>U (2 seeds)</td>
+<td>160</td>
+<td>0.033 ± 0.001</td>
+<td>four-velocity target</td>
+</tr>
+<tr>
+<td>U400_s1, U400_s2</td>
+<td>400</td>
+<td>0.0255, 0.0248</td>
+<td></td>
+</tr>
+<tr>
+<td><strong>U800_s1, U800_s2</strong></td>
+<td><strong>800</strong></td>
+<td><strong>0.0230, 0.0217</strong></td>
+<td><strong><code>U800_s2</code> is the default</strong></td>
+</tr>
+<tr>
+<td>MX400_s1</td>
+<td>400 + 400 of 0–10 % and 30–40 %</td>
+<td>0.0261 (0–10 % test set)</td>
+<td>one model on two centralities</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>The four-velocity target</strong> cuts the error by more than half against MV; the vx, vy errors
+  fall from 0.14 to 0.05, and no cell is superluminal. A learned output gate (UG) and a Tucker
+  factorization (UGT) add nothing measurable; the gate without the vacuum mask (UGN) fails.</li>
+<li><strong>More data helps the fields:</strong> 0.033, 0.025, 0.022 for 160, 400, 800 events, and both U800
+  seeds beat both U400 seeds (energy error 1.9 % against 2.3 %, u<sup>x</sup>, u<sup>y</sup>
+  3.3–3.6 % against 3.8–4.0 %).</li>
+<li><strong>The hadrons do not separate them:</strong> charged dN/dη 0.993 (U800_s2) and 0.996 (U400_s2) of
+  MUSIC's, v<sub>3</sub> about 1.00 for both; v<sub>2</sub> (smooth Cooper–Frye) 0.975 for
+  U800_s2, 1.021 for U800_s1, 0.993 for U400_s2: about ±2–3 % from the training seed alone.</li>
+</ul>
+<h3 id="hadrons-against-music">Hadrons against MUSIC<a class="headerlink" href="#hadrons-against-music" title="Permanent link">¶</a></h3>
+<p>The same 40 test events of Au+Au 0–10 %, MUSIC's evolution and the FNO's through the same
+isothermal freeze-out (X-SCAPE's SurfaceFinder at 150 MeV) and hadronization, 100 iSS samples per
+event (<a href="../../train/evaluation/#hadronic-validation">Hadronic validation</a>):</p>
+<p><a class="glightbox" data-type="image" data-width="auto" data-height="auto" href="../../assets/img/hadronic/hadr_0_10_dndeta.png" data-desc-position="bottom"><img alt="Charged dN/deta, MUSIC and the FNO runs, Au+Au 0-10 %" src="../../assets/img/hadronic/hadr_0_10_dndeta.png"></a></p>
+<p><a class="glightbox" data-type="image" data-width="auto" data-height="auto" href="../../assets/img/hadronic/hadr_0_10_vn_pt.png" data-desc-position="bottom"><img alt="v2(pT) and v3(pT), smooth Cooper-Frye, MUSIC and the FNO runs" src="../../assets/img/hadronic/hadr_0_10_vn_pt.png"></a></p>
+<p><a class="glightbox" data-type="image" data-width="auto" data-height="auto" href="../../assets/img/hadronic/hadr_0_10_event_by_event.png" data-desc-position="bottom"><img alt="Event by event: the FNO's hadrons against MUSIC's for the same events" src="../../assets/img/hadronic/hadr_0_10_event_by_event.png"></a></p>
+<p>40 independent test events (never trained on), the same initial conditions for MUSIC and the
+FNO; 100 iSS samples per event (uncorrelated sampling) and a smooth Cooper–Frye pass for
+v<sub>n</sub>; isothermal SurfaceFinder at 150 MeV and ideal hadronization (no δf) on both sides;
+GLACIER build 7e05490, before the interpolation of the flow velocity in Milne components became
+X-SCAPE's default. Bands: the standard error over the 40 events, ratios paired event by event.
+A validation of the surrogate, not a physics result.</p>
+<ul>
+<li><strong>The four-velocity runs agree with MUSIC</strong> within about 1 % in dN/dη up to |η| ≈ 4 and
+  within 1–3 % in v<sub>2</sub>(p<sub>T</sub>), v<sub>3</sub>(p<sub>T</sub>); the baseline B0
+  (raw vz) misses the forward region and the flow by 20–30 %.</li>
+<li><strong>Event by event</strong>, not only on average: the multiplicities and the v<sub>n</sub> of each
+  event follow MUSIC's, so the FNO's events are the same events.</li>
+<li><strong>With δf:</strong> the FNO predicts the ideal fields only. GLACIER rebuilds the shear stress and the
+  bulk pressure from the predicted evolution with the relaxation equations
+  (<a href="https://glacier-hic.github.io/glacier/contribs/fno3d/#viscous-corrections-the-default">Viscous corrections</a>),
+  and with them the live FNO route reproduces MUSIC's own viscous freeze-out from the same
+  strings within 0.5 % in yields and ⟨p<sub>T</sub>⟩ and about 3 % in v<sub>2</sub>{2},
+  v<sub>3</sub>{2} (200 events, U400_s2).</li>
+</ul>
+<h3 id="centrality-interpolation-not-extrapolation">Centrality: interpolation, not extrapolation<a class="headerlink" href="#centrality-interpolation-not-extrapolation" title="Permanent link">¶</a></h3>
+<p>A model learns the range of event sizes it was trained on. Six test sets of 40 events each,
+0–10 % to 60–70 %, the shaded band beyond the trained range of the mixed models:</p>
+<p><a class="glightbox" data-type="image" data-width="auto" data-height="auto" href="../../assets/img/hadronic/hadr_centrality_ratios.png" data-desc-position="bottom"><img alt="Ratios to MUSIC across centrality for single- and mixed-centrality models" src="../../assets/img/hadronic/hadr_centrality_ratios.png"></a></p>
+<p>A model on the centrality it was not trained on, dN/dη and v<sub>n</sub>(p<sub>T</sub>) against
+MUSIC (both seeds of U800 and U800_30_40):</p>
+<p><a class="glightbox" data-type="image" data-width="auto" data-height="auto" href="../../assets/img/hadronic/hadr_centrality_cross.png" data-desc-position="bottom"><img alt="dN/deta and v_n(pT): the 0-10 % and the 30-40 % model on both centralities" src="../../assets/img/hadronic/hadr_centrality_cross.png"></a></p>
+<p>The same setup as above, 40 events per set. One seed for the mixed models; MX400E_s1 (trained
+with a since-fixed bug) and MX400EM_s1 are left out here and are in the notebook.</p>
+<ul>
+<li><strong>Interpolation between trained centralities is safe:</strong> MX400_s1 (trained on 0–10 % and
+  30–40 %) gives 10–30 % within about 1 % in dN<sub>ch</sub>, up to 50 % within about 1 %. Its
+  v<sub>2</sub> at 0–10 % is 0.935 ± 0.013 of MUSIC's, though: for 0–10 % alone, <code>U800_s2</code>
+  (0.975 ± 0.009) is the better model.</li>
+<li><strong>Extrapolation is not:</strong> one 10 % class beyond the trained edge costs 1–4 % in
+  dN<sub>ch</sub>, two or more cost 9–18 % (MX400_s1: +9 % at 60–70 %). A single-centrality
+  model puts out its training set's energy: U800 (0–10 %) gives 18 % too many charged hadrons
+  at 30–40 %, U800_30_40 about 22 % too few at 0–10 %.</li>
+<li><strong>The criterion is the overlap in event size, not the centrality label.</strong> The per-event
+  energy scale (<a href="../../norm/#the-per-event-energy-scale"><code>event_scale</code></a>) brings MX400EF's
+  0–10 % v<sub>2</sub> to 0.993, but its scale channel does not extrapolate (0.66 of MUSIC's
+  dN<sub>ch</sub> at 60–70 %), so it stays opt-in.</li>
+<li><strong>Judge a model by the per-event scatter too:</strong> a mean ratio near 1 can hide a large spread
+  (MX400E at 60–70 %: a mean of 0.986 with about 29 % per-event scatter).</li>
+</ul>
+<p><code>MX400_s1</code> is offered for 0–40 % (<a href="../../mlx/inference/#the-offered-runs-glacierfno-fetch">The offered runs</a>);
+the centrality range comes from the training data.</p>
 <h3 id="earlier-dau-model-types">Earlier: d+Au, model types<a class="headerlink" href="#earlier-dau-model-types" title="Permanent link">¶</a></h3>
 <p>The comparisons recorded in the repository are in
 <a href="https://github.com/glacier-hic/glacier-ml-fno/blob/main/docs/notes/PLAN_LogLo_CNO_deviations.md"><code>PLAN_LogLo_CNO_deviations.md</code></a>
@@ -2953,10 +3132,10 @@ are described on <a href="../../train/memory/">Memory on unified-memory GPUs</a>
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
       
         <script src="../../assets/mathjax.js"></script>
       

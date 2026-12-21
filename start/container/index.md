@@ -157,7 +157,7 @@ docker logs -f test01
 What it does, its options and its limits are on GLACIER's [3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/) page. A run needs three files of its `checkpoints/`; the trained runs are public on the OSDF ([Trained runs on the OSDF](https://glacier-hic.github.io/glacier-ml-fno/data/remote/#trained-runs-on-the-osdf)):
 
 ```bash
-RUN=MV_s2                                  # the best run of the Au+Au larger check
+RUN=U800_s2                                # the default run (Au+Au 0-10 %)
 mkdir -p models/$RUN/checkpoints
 for f in config.yaml normalizer.npz best_model_state_dict.pt; do
     pelican object get osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check/$RUN/checkpoints/$f \

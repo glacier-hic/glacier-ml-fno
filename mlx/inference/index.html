@@ -22,7 +22,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
     
     
       
@@ -30,10 +30,10 @@
       
     
     
-      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -2516,7 +2516,7 @@ PyTorch</strong>: the network in <code>neuralop_mlx</code>, the normalization an
 numpy code as on CUDA. GLACIER's Mac wheel (1.3.0 on) installs it by default, and glacier-contrib's
 PyFnoHydro3d runs the live 3+1D FNO hydro with it, unchanged.</p>
 <div class="language-python highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.inference</span><span class="w"> </span><span class="kn">import</span> <span class="n">FnoPredictor</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="n">p</span> <span class="o">=</span> <span class="n">FnoPredictor</span><span class="o">.</span><span class="n">from_run</span><span class="p">(</span><span class="s2">"~/Library/Caches/glacierfno/MV_s2"</span><span class="p">)</span>   <span class="c1"># backend='auto': MLX on a Mac</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="n">p</span> <span class="o">=</span> <span class="n">FnoPredictor</span><span class="o">.</span><span class="n">from_run</span><span class="p">(</span><span class="s2">"~/Library/Caches/glacierfno/U800_s2"</span><span class="p">)</span>   <span class="c1"># backend='auto': MLX on a Mac</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">evo</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">ic</span><span class="p">,</span> <span class="n">grid</span><span class="o">=</span><span class="n">grid</span><span class="p">,</span> <span class="n">n_tau</span><span class="o">=</span><span class="mi">112</span><span class="p">)</span>    <span class="c1"># physical in, physical out, as on CUDA</span>
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">p</span><span class="o">.</span><span class="n">info</span><span class="p">[</span><span class="s2">"backend"</span><span class="p">],</span> <span class="n">p</span><span class="o">.</span><span class="n">device</span>                  <span class="c1"># 'mlx', mlx:gpu</span>
 </code></pre></div>
@@ -2576,18 +2576,36 @@ trained with <code>workflow_mlx</code> save <code>best_model.safetensors</code> 
 </thead>
 <tbody>
 <tr>
-<td><code>MV_s2</code></td>
-<td>vz − tanh(η_s) target, vacuum velocity mask</td>
-<td><code>osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check/MV_s2/checkpoints/</code></td>
+<td><strong><code>U800_s2</code></strong></td>
+<td><strong>the default:</strong> Au+Au 0–10 %, 800 training events, four-velocity target (u^x, u^y, τu^η), vacuum velocity mask</td>
+<td><code>osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check/U800_s2/checkpoints/</code></td>
+</tr>
+<tr>
+<td><code>U400_s2</code></td>
+<td>the same on 400 training events</td>
+<td><code>…/AuAu_0_10_v1/larger_check/U400_s2/checkpoints/</code></td>
+</tr>
+<tr>
+<td><code>MX400_s1</code></td>
+<td>0–10 % and 30–40 % (400 + 400 events), for 0–40 %: interpolation only (its v<sub>2</sub> at 0–10 % is 6 % low: use <code>U800_s2</code> there)</td>
+<td><code>…/AuAu_mixed_v1/larger_check/MX400_s1/checkpoints/</code></td>
 </tr>
 <tr>
 <td><code>U_s2</code></td>
-<td>four-velocity target (u^x, u^y, τu^η), vacuum velocity mask</td>
-<td><code>…/larger_check/U_s2/checkpoints/</code></td>
+<td>0–10 %, 160 training events, four-velocity target</td>
+<td><code>…/AuAu_0_10_v1/larger_check/U_s2/checkpoints/</code></td>
+</tr>
+<tr>
+<td><code>MV_s2</code></td>
+<td>0–10 %, 160 training events, vz − tanh(η_s) target (the earlier default)</td>
+<td><code>…/AuAu_0_10_v1/larger_check/MV_s2/checkpoints/</code></td>
 </tr>
 </tbody>
 </table>
-<p>Both are Au+Au 0–10 % at 200 GeV, from the larger check (<a href="../../models/choosing/#auau-the-larger-check">Choosing a model</a>). <code>glacierfno-fetch
+<p>All are Au+Au at 200 GeV from the larger check (<a href="../../models/choosing/#auau-the-four-velocity-target-and-more-data">Choosing a model</a>);
+use a model inside the centralities it was trained on
+(<a href="../../models/choosing/#centrality-interpolation-not-extrapolation">Centrality</a>). The first is the
+default (<code>glacierfno.models.DEFAULT</code>). <code>glacierfno-fetch
 RUN</code> downloads what inference needs, the config, the normalizer and the MLX weights (1.2 GB; not
 the PyTorch checkpoints), into <code>$GLACIERFNO_CACHE</code> (default <code>~/Library/Caches/glacierfno</code> on a
 Mac) and checks the weights' sha256 against their export record; <code>--list</code> shows the offered and
@@ -2754,10 +2772,10 @@ is pinned in GLACIER's lock: mlx 0.31 and 0.33 differ by ~3e-7 in the output.</p
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
+      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
       
         <script src="../../assets/mathjax.js"></script>
       
