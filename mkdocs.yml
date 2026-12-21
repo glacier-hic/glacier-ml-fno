@@ -244,12 +244,12 @@ nav:
       - The data: start/data.md
   - Models:
       - models/index.md
+      - Choosing a model: models/choosing.md
       - "The 4D FNO and what the fork changes": models/fno4d.md
       - "τ/η positional embedding: FNOTauEta": models/tau-eta.md
       - "Causal FNO: CausalFNO4D": models/causal.md
       - "LOGLO trunk: LogLoTauEta": models/loglo.md
       - Trajectory or autoregressive: models/trajectory.md
-      - Choosing a model: models/choosing.md
   - Normalization:
       - norm/index.md
       - "The etau75 family": norm/etau75.md

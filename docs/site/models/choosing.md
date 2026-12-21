@@ -1,5 +1,11 @@
 # Choosing a model
 
+**One route is validated: one forward pass from the initial condition** (`trajectory` training,
+the plain `fno` with the four-velocity target, the vacuum velocity mask), whose default run is
+`U800_s2`. It is the route highlighted in the decision below, and the only one checked from the
+fields to the hadrons and as GLACIER's hydro. The other models and training modes are built and
+tested in code but not yet validated at Au+Au size; the pages after this one explain them.
+
 The main question is how the model will be run: one forward pass from the initial condition, or a
 rollout step by step. That fixes the training mode and excludes some models. The second is what
 the model has to resolve: the bulk evolution, or also short-wavelength structure such as a jet
@@ -24,11 +30,38 @@ flowchart TB
   Q1{"How will the model run?"}
   Q1 -->|"one forward pass from u(τ₀)<br/>(the main use)"| TR["windowing: trajectory<br/>(the default)"]
   Q1 -->|"step by step, rollout_from_ic<br/>(optional)"| AR{"Mix τ inside the model?"}
-  TR --> F["fno + four-velocity target, one-sided H1,<br/>vacuum velocity mask<br/>(best measured on Au+Au)"]
-  TR -.->|"to test at size"| CTE["causal_fno4d_tau_eta<br/>(best on d+Au)"]
-  AR -->|"no: Markovian"| LLM["loglo_tau_eta, causal: false<br/>windowing: pair or window"]
-  AR -->|"yes"| LLC["causal_fno4d_tau_eta or<br/>loglo_tau_eta, causal: true<br/>windowing: autoregressive"]
+  TR --> F["fno + four-velocity target, one-sided H1,<br/>vacuum velocity mask<br/><b>validated: U800_s2</b>"]
+  TR -.->|"to test at size"| CTE["causal_fno4d_tau_eta<br/>(best on d+Au; not validated at size)"]
+  AR -->|"no: Markovian"| LLM["loglo_tau_eta, causal: false<br/>windowing: pair or window<br/>(not validated at size)"]
+  AR -->|"yes"| LLC["causal_fno4d_tau_eta or<br/>loglo_tau_eta, causal: true<br/>windowing: autoregressive<br/>(not validated at size)"]
+  classDef validated fill:#fde2e2,stroke:#c1272d,stroke-width:3px,color:#1a1a1a
+  classDef untested fill:#f4f4f4,stroke:#9a9a9a,stroke-dasharray:4 3,color:#555555
+  class Q1,TR,F validated
+  class AR,CTE,LLM,LLC untested
+  linkStyle 0,2 stroke:#c1272d,stroke-width:3px
 ```
+
+### The validated route
+
+The red path is the only one validated, from the fields to the hadrons:
+
+1. **Training:** `trajectory` mode (no `windowing:`), the whole evolution from $u(\tau_0)$ in one
+   forward pass; the plain `fno` with `vz_target: four_velocity`, `h1_periodic: false` and
+   `vacuum_velocity_mask: {e_min: 0.05}`; 800 Au+Au 0–10 % events. The run is `U800_s2`.
+2. **The fields:** the best test nRMSE of all arms, 0.022 on 40 independent test events
+   ([the four-velocity target and more data](#auau-the-four-velocity-target-and-more-data)).
+3. **The hadrons:** through the same freeze-out as MUSIC, dN<sub>ch</sub>/dη within about 1 %,
+   v<sub>2</sub>, v<sub>3</sub> within 1–3 %, event by event
+   ([Hadrons against MUSIC](#hadrons-against-music)).
+4. **Other centralities:** interpolation between trained centralities holds, extrapolation does
+   not ([Centrality](#centrality-interpolation-not-extrapolation)).
+5. **As GLACIER's hydro:** run live from the 3D MC-Glauber strings with the viscous stress
+   rebuilt from the predicted evolution, it reproduces MUSIC's own viscous freeze-out within
+   0.5 % in yields and ⟨p<sub>T</sub>⟩ and about 3 % in v<sub>2</sub>{2}, v<sub>3</sub>{2}
+   ([GLACIER's 3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/#against-music-from-the-same-strings)).
+
+The grey branches are implemented, tested in code and measured on smaller d+Au and smoke-test
+sets, but none has been trained and checked at Au+Au size: use them to develop, not to produce.
 
 | Goal | `model_type` | Settings | Run it with |
 |---|---|---|---|

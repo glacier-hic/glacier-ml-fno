@@ -8,6 +8,11 @@ $(x, y, \eta_s)$, and every model maps a tensor of shape `(B, 4, X, Y, Z, T)` (`
 the short wavelengths. This section explains the baseline 4D FNO and each extension: what in the
 physics motivated it, how it is built, how to use it, and how to choose.
 
+!!! tip "Start with [Choosing a model](choosing.md)"
+    It shows the one validated route, one forward pass with the plain `fno` and the
+    four-velocity target (the default run `U800_s2`), and what has been measured. The pages
+    after it explain each model.
+
 ## The operator
 
 In the default `trajectory` mode the model learns
@@ -26,7 +31,7 @@ a training choice ([Trajectory or autoregressive](trajectory.md)).
 
 | `model_type` | Class | What it adds | Use it when |
 |---|---|---|---|
-| `fno` | `FNO` (neuraloperator) | the baseline: one spectral convolution over all four axes, dense weights | the one-shot surrogate on Au+Au: best measured with the vz target, one-sided H1 and the vacuum velocity mask ([Choosing a model](choosing.md#auau-the-larger-check)); `trajectory` training only |
+| `fno` | `FNO` (neuraloperator) | the baseline: one spectral convolution over all four axes, dense weights | the one-shot surrogate on Au+Au, **the validated route**: with the four-velocity target, one-sided H1 and the vacuum velocity mask ([Choosing a model](choosing.md#the-validated-route)); `trajectory` training only |
 | (Python only) | `FNOTauEta` | sinusoidal physical $\tau$ and $\eta_s$ channels at the input, and a learned bias from them after every layer | the data are normalized with the `etau75` family; not a `workflow_torch` model type |
 | `causal_fno4d` | `CausalFNO4D` | $\tau$ leaves the spectral domain: a 3D spectral convolution per $\tau$ slice, then a dilated causal convolution along $\tau$ | a causal trunk without coordinates |
 | `causal_fno4d_tau_eta` | `CausalFNO4DTauEta` | the causal trunk with the τ/η embedding | the best on the earlier d+Au study; not yet run on Au+Au at size |
