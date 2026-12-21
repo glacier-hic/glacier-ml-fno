@@ -23,6 +23,10 @@ Background and the reasoning are in the running note "Glacier FNO improvements".
 | U400 | U on 400 training events (v1 + `train2/`) | | | | learning curve: does more data help? |
 | U800 | U on 800 training events (v1 + `train2/`) | | | | learning curve; the late-τ flow anisotropy, v2 |
 | U800_30_40 | U800's setup on 800 events of Au+Au 30–40 % (`AuAu_30_40_v1`) | | | | another centrality, trained on its own: larger v2, earlier freeze-out |
+| MX400 | U on 400 + 400 events of 0–10 % and 30–40 % | | | | one model on two centralities; then tested on 10–20 % and 20–30 % |
+| MX400E | as MX400 | | | `normalization.event_scale: input_mean` | does a per-event energy scale stop the output energy from following the training set's? |
+| MX400EF | MX400E rerun with the collate fix | | | as MX400E | MX400E_s1 trained on an energy target without the per-event division (in DataLoader workers the target came from the buffer before it): MX400EF is the intended setup |
+| MX400EM | as MX400EF | | | `event_scale_channel: matter` | the scale channel only in the input frame's matter cells, 0 in vacuum |
 
 The second group, U, UG, UGT and UGN, needs glacier-ml-fno 0.4.0 or later (the options
 `vz_target: four_velocity`, `output_gate`, `factorization`). It comes from the MV result and
@@ -54,6 +58,34 @@ and 40 test events, the grid and tune of `AuAu_0_10_v1`, b in [8.14, 9.40] fm), 
 own: files 1–160 train, 161–168 validate, and `U800_30_40.eval_test.yaml` scores its own test
 set (`run_all.sh` takes `<arm>.eval_test.yaml` when it exists). Its `DATA` must be that
 production's folder; the OSDF default of `run_all.sh` is 0–10 %.
+
+MX400 and MX400E train one model on two centralities (item 1 of the plan in the FNO note):
+U400's 400 events of 0–10 % (v1 files 1–32, `train2/` 1–48) and the first 400 of 30–40 %
+(files 1–80); they validate on U400's 40 and U800_30_40's 40 validation events (v1 files 33–40,
+30–40 % files 161–168), and `MX400*.eval_test.yaml` score the 0–10 % test set; 30–40 %,
+10–20 % and 20–30 % are scored afterwards. Their `DATA` is the folder holding both productions,
+`AuAu_0_10_v1/` and `AuAu_30_40_v1/`. The two differ only in `normalization.event_scale`:
+applied to the other centrality, U800 and U800_30_40 put out the energy of their training
+set (+18 % and about −22 % in dN<sub>ch</sub>), and MX400E divides each event's energy by its
+own scale and gives the model that scale as a fifth input.
+
+**MX400E_s1 has a known issue.** It was trained before the collate fix (daeab77). In
+DataLoader workers the training target kept the energy before the per-event division by
+s/s_ref, so the model puts out the energy at the event's own scale. This code's inverse
+multiplies that by s/s_ref again: about 2× too high for 0–10 % events, 0.5× for 30–40 %. Use
+it only re-inverted (its energy output divided by s/s_ref before the inverse); its
+`eval_test/` and `eval_val/` have the error. Re-inverted, it agrees with the truth to about
+1 % in energy, as MX400 does. `KNOWN_ISSUE.md` in its OSDF folder says the same. MX400EF and
+MX400EM, trained with the fix, replace it; no other arm is affected.
+
+**Outcome (2026-12-20, one seed each, 40 test events per set, hadrons against MUSIC).** All
+mixed models interpolate: 10–30 % dN<sub>ch</sub> within about 1 %. MX400EF brings the
+0–10 % v<sub>2</sub> from 0.935 (MX400) to 0.993. The scale channel does not extrapolate: at
+60–70 % (s/s_ref 0.03–0.31, below the trained 0.40–2.11) MX400EF gives 0.66 of MUSIC's
+dN<sub>ch</sub> and MX400EM 0.77, against 1.09 for MX400. Without the channel, one 10 %
+class beyond the trained edge costs 1–4 % in dN<sub>ch</sub>, two or more 9–18 %. So the
+centrality range comes from the training data; `event_scale` stays opt-in (default off).
+Details in the FNO note.
 
 The best checkpoint is still the lowest validation L2 from epoch 0 on (`best_metric: l2`,
 no `min_save_epoch`): in the smoke test, L2 and H1 picked checkpoints that differed by

@@ -13,6 +13,23 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
 Released with the next change that affects the physics, together with its images. None of the
 fixes below changes a result.
 
+### Added
+
+- **`normalization.event_scale: input_mean`**: each event's energy channel divided by its mean
+  over the τ<sub>0</sub> frame relative to the training set's (geometric mean, fitted from the
+  training events' τ<sub>0</sub> frames and saved in `normalizer.npz`), the log of that ratio a
+  fifth model input, 0 for an event of typical scale. `event_scale_channel: matter` sets that
+  channel only where e > `event_scale_e_min` (0.05 GeV/fm³) at τ<sub>0</sub>, so the vacuum
+  enters as without the option; the inverse and the vacuum mask take one scale per event. A model trained on
+  one centrality put out the energy of its training set on another (FNO note, 2026-12-19);
+  with the scale, the energy channel no longer depends on an event's overall energy, and the
+  network reads that energy from the extra channel. Off by default; existing runs and their
+  `normalizer.npz` are unchanged. Trajectory training, `model_type: fno`, PyTorch training
+  only; inference, evaluation, the vacuum mask, `FnoPredictor` (the live route) and the MLX
+  export handle the fifth channel.
+- **Arms MX400 and MX400E** (`experiments/larger_check/`): one model on 400 + 400 events of
+  Au+Au 0–10 % and 30–40 %, without and with the per-event scale.
+
 ### Fixed (from the GB10's check of the 0.5.0 image)
 
 - **`glacierfno-selftest` failed in the Linux image** ("mlx does not import"): it checked MLX

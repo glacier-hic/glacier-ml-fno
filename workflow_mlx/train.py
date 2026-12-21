@@ -108,6 +108,9 @@ min_save_epoch  = cfg.get('min_save_epoch', None)
 save_last       = cfg.get('save_last', True)
 log_directly    = cfg.get('log_directly', True)
 norm_cfg        = cfg.get('normalization', {'name': 'none'})
+if (norm_cfg or {}).get('event_scale') not in (None, False, 'none', 'None', 'null'):
+    raise SystemExit('normalization.event_scale: train in workflow_torch (MLX training takes the 4 fields only; '
+                     'MLX inference of such a run works)')
 norm_chunk_size = cfg.get('norm_chunk_size', 64)
 downsample_cfg  = cfg.get('downsample')
 seed            = cfg.get('seed', None)   # int: same init, shuffle and losses run to run

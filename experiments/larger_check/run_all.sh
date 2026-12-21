@@ -113,7 +113,7 @@ for r in "${runs[@]}"; do
   arm=${r%_s*}; k=${r##*_s}
   case $k in 1) seed=1234;; 2) seed=5678;; 3) seed=9012;; *) echo "[$r] unknown seed index"; failed+=("$r"); continue;; esac
   if [ ! -f "$here/$arm.yaml" ] || [ "$arm" = "$r" ]; then echo "[$r] no arm $arm"; failed+=("$r"); continue; fi
-  if [ "$src" = osdf ] && ! grep -q "AuAu_0_10_v1" "$here/$arm.yaml"; then  # the OSDF default is 0-10 %
+  if [ "$src" = osdf ] && { ! grep -q "AuAu_0_10_v1" "$here/$arm.yaml" || grep -q "AuAu_30_40_v1" "$here/$arm.yaml"; }; then  # the OSDF default is 0-10 % only
     echo "[$r] arm $arm is not AuAu_0_10_v1: set DATA to its data"; failed+=("$r"); continue; fi
   name="$r$tag"; rd="$runs_root/$name"
   if [ -f "$rd/DONE" ]; then

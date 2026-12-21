@@ -63,7 +63,8 @@ def normalized_threshold(normalizer, e_min, n_eta, n_tau_full):
     if normalizer is not None:
         from .norm_utils import normalizer_is_active
         if normalizer_is_active(normalizer):
-            arr = normalizer.transform(arr)
+            # before a per-event scale (event_scale): VacuumMaskedLoss applies it per event
+            arr = normalizer.transform(arr, apply_event_scale=False)
     return np.ascontiguousarray(arr[0, 0, 0, 0, :, 1:])
 
 
@@ -88,15 +89,25 @@ class VacuumMaskedLoss:
             self._cache[key] = torch.as_tensor(thr, dtype=y.dtype, device=y.device)
         return self._cache[key]
 
-    def mask(self, y):
-        keep = (y[:, :1] > self.threshold(y)).to(y.dtype)            # (B, 1, ..., Z, T)
+    def mask(self, y, x=None):
+        e = y[:, :1]
+        if getattr(self.normalizer, 'event_scale', None):
+            # y's energy is divided by each event's scale s; x carries log(s) as its last
+            # channel (constant over the event): compare e * s with the threshold
+            if x is None:
+                raise ValueError('vacuum mask with event_scale needs the input x')
+            from .norm_utils import event_log_scale_from_channel
+            import torch
+            rel = event_log_scale_from_channel(x[:, -1, ..., 0].float(), xp=torch)  # (B,)
+            e = e * torch.exp(rel).to(e.dtype).reshape((-1,) + (1,) * (e.ndim - 1))
+        keep = (e > self.threshold(y)).to(y.dtype)                    # (B, 1, ..., Z, T)
         self.last_kept_fraction = float(keep.mean())
         import torch
         return torch.cat([torch.ones_like(keep), keep.expand(-1, y.shape[1] - 1,
                                                              *keep.shape[2:])], dim=1)
 
     def __call__(self, y_pred, y, **kwargs):
-        m = self.mask(y)
+        m = self.mask(y, kwargs.get('x'))
         return self.base(y_pred * m, y * m, **kwargs)
 
     def __getattr__(self, name):           # e.g. the Trainer reading attributes of the loss

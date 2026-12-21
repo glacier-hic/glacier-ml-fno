@@ -87,6 +87,7 @@ from glacierfno.training_utils import (RunLog, patch_trainer_logging, patch_trai
 from glacierfno.parse_training_log import TrainingHistory
 from glacierfno.lr_schedule import parse_lr_schedule, describe_lr_schedule, build_torch_scheduler
 from glacierfno.h1_periodic import parse_h1_periodic, describe_h1_periodic, build_torch_h1_loss
+from glacierfno.norm_utils import N_FIELDS, extra_input_channels
 from glacierfno.vacuum_mask import parse_vacuum_mask, describe_vacuum_mask, VacuumMaskedLoss
 from glacierfno.downsample import parse_downsample_cfg, downsampled_grid_params, effective_grid_params
 from glacierfno.data import build_source, build_dataloaders, validate_windowing, train_split
@@ -337,7 +338,8 @@ model = build_model(
     output_gate=cfg.get('output_gate'), factorization=cfg.get('factorization'),
     rank=float(cfg.get('rank', 1.0) or 1.0),
     model_dir=model_dir, save_embedding=True, log=log,
-    windowing_mode=win['mode'])
+    windowing_mode=win['mode'],
+    in_channels=N_FIELDS + extra_input_channels(norm_cfg))   # 5 with normalization.event_scale
 
 memory_usage = calculate_model_memory(model)
 log(f'Model memory usage: {memory_usage:.2f} MB')

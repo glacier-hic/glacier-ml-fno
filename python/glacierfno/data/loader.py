@@ -212,6 +212,12 @@ def build_dataloaders(source, *, n_total, train_ratio, xyslice, etaslice, tausli
         if normalizer.name in _DATA_DRIVEN:
             normalizer.fit_lazy(source, n_train, xyslice, etaslice, tauslice,
                                 chunk_size=norm_chunk_size)
+        if getattr(normalizer, 'event_scale', None):
+            # s_ref of normalization.event_scale: the tau_0 frames of the training events
+            lr = normalizer.fit_event_scale(source, n_train, xyslice, etaslice, tauslice,
+                                            chunk_size=norm_chunk_size)
+            print(f'[norm] event_scale: s_ref = {np.exp(lr):.6g} (mean log s over '
+                  f'{n_train} training events)')
 
     # 4) datasets (raw reads) + collate
     train_ds = FluidDataset(source, np.arange(n_train),          xyslice, etaslice, tauslice)

@@ -64,7 +64,7 @@ try:                       # training only: the inference path (FnoPredictor's M
 except ImportError:
     torch = None
 
-from ..norm_utils import normalizer_is_active
+from ..norm_utils import normalizer_is_active, N_FIELDS
 
 #: Windowing modes whose ``x`` carries the real state at each tau position.
 #: ``trajectory`` is excluded — its input is a constant repeat of tau_0.
@@ -381,6 +381,10 @@ class _Collate:
         if self.apply_norm:
             # one vectorised call, in place: the stacked batch is ours
             batch = self.normalizer.transform(batch, inplace=True)
+            if shared is not None and batch.shape != tuple(shared.shape):
+                # normalization.event_scale returns a new (5-channel) array: the shared
+                # buffer holds the data before the per-event division, so drop it
+                shared = None
 
         if self.mode == 'trajectory':
             # Byte-for-byte the pre-windowing path: no extra keys, so nothing
@@ -395,7 +399,10 @@ class _Collate:
             b = shared if shared is not None else torch.from_numpy(batch)
             x = torch.from_numpy(np.ascontiguousarray(batch[..., :1]))
             x = x.expand(*batch.shape[:-1], T - 1)
-            return {'x': x if self.expand_input else x.contiguous(), 'y': b[..., 1:T]}
+            # normalization.event_scale: the input carries log(s) as a fifth channel,
+            # the target only the four fields
+            y = b[:, :N_FIELDS, ..., 1:T] if b.shape[1] > N_FIELDS else b[..., 1:T]
+            return {'x': x if self.expand_input else x.contiguous(), 'y': y}
 
         W = self.W
         if starts is None:
@@ -456,6 +463,9 @@ def make_collate(normalizer, time_steps, backend, windowing=None,
         Base seed for the start sampler; each DataLoader worker offsets it.
     """
     win = resolve_windowing(windowing, time_steps)
+    if getattr(normalizer, 'event_scale', None) and win['mode'] != 'trajectory':
+        raise ValueError(f"normalization.event_scale works with windowing.mode trajectory "
+                         f"only; got {win['mode']!r}")
     if win['start'] != 'zero' and grid_params is None:
         raise ValueError(
             f"windowing.start {win['start']!r} needs grid_params (tau_min/dtau): "

@@ -137,7 +137,7 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
                 sample_x_shape=None, grid_params=None, causal_cfg=None,
                 loglo_cfg=None, model_dir=None, save_embedding=False, log=print,
                 windowing_mode='trajectory', recorded_grid=None, domain_padding=None,
-                output_gate=None, factorization=None, rank=1.0):
+                output_gate=None, factorization=None, rank=1.0, in_channels=4):
     """Build the selected model and move it to ``device``.
 
     Parameters
@@ -170,6 +170,8 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
         (tltorch) of relative ``rank`` (e.g. 0.15), instead of the dense one.  Trains in
         PyTorch only: MLX runs such a model (densified on loading) but cannot train it.
     rank         : float                the factorization's rank (fraction of the dense size).
+    in_channels  : int                  model input channels: 4 (the fields), 5 with
+        ``normalization.event_scale`` (log s).  fno only; the output stays 4.
     windowing_mode : str                'trajectory' (default) | 'autoregressive' |
         'window' | 'pair'.  Selects the tau-grid labeling — see the module
         docstring.  Must match the collate the loaders were built with, or the
@@ -195,10 +197,13 @@ def build_model(model_type, *, n_modes, hidden_channels, device,
                          f'only; got {model_type!r} with output_gate={output_gate!r}, '
                          f'factorization={factorization!r}')
 
+    if int(in_channels) != 4 and model_type != 'fno':
+        raise ValueError(f'in_channels {in_channels} (normalization.event_scale) is '
+                         f'implemented for model_type fno only; got {model_type!r}')
     if model_type == 'fno':
         if padding is not None:
             log(f'domain_padding:   {dict(zip(PADDING_AXES, padding))} (fraction per side)')
-        kw = dict(in_channels=4, out_channels=4,
+        kw = dict(in_channels=int(in_channels), out_channels=4,
                   n_modes=n_modes, hidden_channels=hidden_channels,
                   projection_channel_ratio=2, domain_padding=padding)
         if factorization is not None:

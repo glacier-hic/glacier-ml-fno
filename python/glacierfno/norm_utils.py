@@ -56,12 +56,37 @@ Velocity target (YAML key  normalization: {vz_target: ...})
                       carries large u (u^x up to about 15 at e < 1e-3): train with
                       the vacuum velocity mask.
 
+Per-event energy scale (YAML key  normalization: {event_scale: ...})
+--------------------------------------------------------------------
+    None (default)  — none: the energy channel as the normalization above leaves it.
+    input_mean      — after the steps above, each event's scale s is the mean of its energy
+                      channel over the input frame (tau index 0, all x, y, eta cells); the
+                      energy channel is divided by s / s_ref and log(s / s_ref) is appended
+                      as a fifth channel, constant over the event.  s_ref is the geometric
+                      mean of s over the training events (fitted once, from their tau_0
+                      frames, and saved): an event at the training set's typical scale keeps
+                      the values it has without the option, and its fifth channel is 0.  A single-
+                      centrality model ties its output energy to the training set's
+                      (0-10 % applied to 30-40 %: +18 % in dN_ch; FNO note, 2026-12-19);
+                      the scaled energy channel does not depend on that scale.  The
+                      model input has 5 channels (``extra_input_channels``), the target 4;
+                      the inverse takes s / s_ref back from the fifth channel.  Trajectory
+                      training only.
+    event_scale_channel: everywhere (default) puts log(s / s_ref) into every cell; matter
+                      only into the cells with e > event_scale_e_min (GeV/fm^3, default 0.05)
+                      in the input frame, 0 elsewhere, so vacuum enters the network as in a
+                      run without the option.  The inverse and the vacuum mask take one scale
+                      per event from the channel's nonzero cells.
+
 YAML example
 ------------
     normalization:
       name: none          # default; change to one of the names above
       alpha: 1.0          # only used by cosh_etau75_3d
       vz_target: raw      # raw | minus_tanh_eta | four_velocity
+      event_scale: null   # null | input_mean
+      event_scale_channel: everywhere   # everywhere | matter (with event_scale)
+      event_scale_e_min: 0.05           # GeV/fm^3, the matter threshold at tau_0
 """
 
 import numpy as np
@@ -88,6 +113,59 @@ V_SLICE = slice(1, 4)
 #: feature index of vz in the 4-channel layout (energy_density, vx, vy, vz)
 VZ_INDEX = 3
 
+#: per-event energy scales (YAML ``normalization.event_scale``); None = off
+EVENT_SCALES = ('input_mean',)
+
+#: the fields of an event (e, vx, vy, vz); the event scale adds a fifth, model-input only
+N_FIELDS = 4
+
+#: floor on an event's scale s (normalized energy units), so log(s) stays finite
+EVENT_SCALE_FLOOR = 1e-12
+
+#: where the log-scale channel is set (YAML ``normalization.event_scale_channel``)
+EVENT_SCALE_CHANNELS = ('everywhere', 'matter')
+
+
+def parse_event_scale(norm_cfg):
+    """``normalization.event_scale`` as None or one of EVENT_SCALES."""
+    v = (norm_cfg or {}).get('event_scale')
+    if v in (None, False, 'none', 'None', 'null'):
+        return None
+    v = str(v)
+    if v not in EVENT_SCALES:
+        raise ValueError(f'Unknown event_scale {v!r}. Choose from {EVENT_SCALES} or null')
+    return v
+
+
+def parse_event_scale_channel(norm_cfg):
+    """``normalization.event_scale_channel`` (default everywhere) and ``event_scale_e_min``
+    (GeV/fm^3, default 0.05)."""
+    cfg = norm_cfg or {}
+    mode = str(cfg.get('event_scale_channel') or 'everywhere')
+    if mode not in EVENT_SCALE_CHANNELS:
+        raise ValueError(f'Unknown event_scale_channel {mode!r}. Choose from {EVENT_SCALE_CHANNELS}')
+    e_min = float(cfg.get('event_scale_e_min', 0.05))
+    if not e_min > 0:
+        raise ValueError(f'event_scale_e_min must be > 0; got {e_min}')
+    return mode, e_min
+
+
+def event_log_scale_from_channel(ch, xp=np):
+    """Each event's log(s / s_ref) from the log-scale channel ``ch`` ``(B, ...)``: the mean
+    over its nonzero cells (all of them hold the same value; none: the event is at s_ref).
+    ``xp`` is numpy or torch."""
+    flat = ch.reshape(ch.shape[0], -1)
+    nz = (flat != 0)
+    if xp is np:
+        return flat.sum(axis=1) / np.maximum(nz.sum(axis=1), 1)
+    return flat.sum(dim=1) / nz.sum(dim=1).clamp(min=1)
+
+
+def extra_input_channels(norm_cfg) -> int:
+    """Model input channels beyond the 4 fields that a normalization config adds: 1 with
+    ``event_scale`` (log s), else 0."""
+    return 1 if parse_event_scale(norm_cfg) else 0
+
 
 def normalizer_is_active(normalizer) -> bool:
     """True when *normalizer* changes the data: not ``None``, and not the identity
@@ -95,7 +173,8 @@ def normalizer_is_active(normalizer) -> bool:
     if normalizer is None:
         return False
     return (getattr(normalizer, 'name', 'none') != 'none'
-            or getattr(normalizer, 'vz_target', 'raw') != 'raw')
+            or getattr(normalizer, 'vz_target', 'raw') != 'raw'
+            or bool(getattr(normalizer, 'event_scale', None)))
 
 
 def accumulate_chunked(arr, n_events, xyslice, etaslice, tauslice,
@@ -157,7 +236,88 @@ class Normalizer:
             raise ValueError(f'Unknown vz_target {self.vz_target!r}. Choose from {VZ_TARGETS}')
         if self.vz_target != 'raw' and (self.eta_min is None or self.deta is None):
             raise ValueError(f'vz_target {self.vz_target!r} needs eta_min and deta in grid_params')
+        self.event_scale = parse_event_scale(norm_cfg)
+        self.event_scale_channel, self.event_scale_e_min = parse_event_scale_channel(norm_cfg)
+        self.event_scale_log_ref = None   # log s_ref: fit_event_scale / fit_transform
+        self._matter_thr = {}             # (neta, dtype) -> e_min at tau_0, normalized
         self.ref     = None  # populated by fit_transform for data-driven norms
+
+    @property
+    def extra_input_channels(self) -> int:
+        """Channels the normalized data carries beyond the 4 fields (model input only)."""
+        return 1 if self.event_scale else 0
+
+    # ------------------------------------------------------------------
+    # per-event energy scale (applied last, undone first)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _event_log_scale(data: np.ndarray) -> np.ndarray:
+        """``(B,)`` float64: log of each event's mean normalized energy over tau index 0."""
+        s = data[:, 0, ..., 0].reshape(data.shape[0], -1).mean(axis=1, dtype=np.float64)
+        return np.log(np.maximum(s, EVENT_SCALE_FLOOR))
+
+    def fit_event_scale(self, arr, n_train: int, xyslice=None, etaslice=None, tauslice=None,
+                        chunk_size: int = 64) -> float:
+        """Set ``event_scale_log_ref`` = the mean of log s over the first *n_train* events of
+        a lazy array, reading their first tau frame only (after the slices).  Returns it."""
+        sl = lambda v: v if v is not None else slice(None)                    # noqa: E731
+        t0 = (tauslice.start or 0) if isinstance(tauslice, slice) else 0
+        first = slice(t0, t0 + 1)
+
+        def acc(chunk):
+            chunk = np.asarray(chunk, dtype=np.float32)
+            full = np.zeros((chunk.shape[0], N_FIELDS) + chunk.shape[2:], np.float32)
+            full[:, 0] = chunk[:, 0]                     # velocities 0: only e enters s
+            out = self.transform(full, inplace=True, apply_event_scale=False)
+            return np.array(self._event_log_scale(out).sum())
+        self.event_scale_log_ref = float(accumulate_chunked(
+            arr, n_train, sl(xyslice), sl(etaslice), first, acc, chunk_size=chunk_size))
+        return self.event_scale_log_ref
+
+    def _event_scale_forward(self, data: np.ndarray) -> np.ndarray:
+        """``(B, 4, ...)`` -> ``(B, 5, ...)``: channel 0 divided by s / s_ref, each event's
+        scale relative to the training set's, and log(s / s_ref) appended.  A new array in
+        the data's dtype."""
+        if data.shape[1] != N_FIELDS:
+            raise ValueError(f'event_scale: expected {N_FIELDS} fields, got {data.shape[1]}')
+        if self.event_scale_log_ref is None:
+            raise RuntimeError('event_scale: s_ref is not fitted (fit_event_scale or '
+                               'fit_transform on the training data, or load a saved normalizer)')
+        rel = self._event_log_scale(data) - self.event_scale_log_ref        # log(s / s_ref)
+        shape = (data.shape[0],) + (1,) * (data.ndim - 2)
+        out = np.empty(data.shape[:1] + (N_FIELDS + 1,) + data.shape[2:], dtype=data.dtype)
+        out[:, :N_FIELDS] = data
+        if self.event_scale_channel == 'matter':
+            # the matter cells of the input frame (before the per-event division)
+            matter = data[:, 0, ..., :1] > self._matter_threshold(data.shape[-2], data.dtype)
+            out[:, N_FIELDS] = np.where(matter, rel.reshape(shape).astype(data.dtype), 0)
+        else:
+            out[:, N_FIELDS] = rel.reshape(shape).astype(data.dtype)
+        out[:, 0] /= np.exp(rel).reshape(shape).astype(data.dtype)
+        return out
+
+    def _matter_threshold(self, n_eta, dtype):
+        """``(n_eta, 1)``: event_scale_e_min in the normalized units of tau index 0."""
+        key = (int(n_eta), np.dtype(dtype).str)
+        if key not in self._matter_thr:
+            arr = np.zeros((1, N_FIELDS, 1, 1, int(n_eta), 1), dtype=dtype)
+            arr[:, 0] = self.event_scale_e_min
+            arr = self.transform(arr, apply_event_scale=False)
+            self._matter_thr[key] = np.ascontiguousarray(arr[0, 0, 0, 0, :, :1])
+        return self._matter_thr[key]
+
+    @staticmethod
+    def _event_scale_inverse(data: np.ndarray) -> np.ndarray:
+        """``(B, 5, ...)`` -> ``(B, 4, ...)``: channel 0 times s / s_ref, the event's value
+        of channel 4 (its nonzero cells: everywhere, or the matter cells)."""
+        if data.shape[1] != N_FIELDS + 1:
+            raise ValueError(f'event_scale: the inverse needs the log-scale channel '
+                             f'({N_FIELDS + 1} channels), got {data.shape[1]}')
+        out = np.array(data[:, :N_FIELDS], copy=True)
+        rel = event_log_scale_from_channel(np.asarray(data[:, N_FIELDS], dtype=np.float64))
+        out[:, 0] *= np.exp(rel).reshape((data.shape[0],) + (1,) * (data.ndim - 2)).astype(out.dtype)
+        return out
 
     # ------------------------------------------------------------------
     # vz target (applied after / undone before the energy normalisation)
@@ -319,8 +479,13 @@ class Normalizer:
             out = self._fit_transform_energy(data)
             if out is data:
                 out = data.copy()
-            return self._vz_forward(out)
-        return self._fit_transform_energy(data)
+            out = self._vz_forward(out)
+        else:
+            out = self._fit_transform_energy(data)
+        if not self.event_scale:
+            return out
+        self.event_scale_log_ref = float(self._event_log_scale(out).mean())
+        return self._event_scale_forward(out)
 
     def _fit_transform_energy(self, data: np.ndarray) -> np.ndarray:
         if self.name == 'none':
@@ -357,18 +522,25 @@ class Normalizer:
             return out.astype(data.dtype, copy=False)
         return out
 
-    def transform(self, data: np.ndarray, inplace: bool = False) -> np.ndarray:
+    def transform(self, data: np.ndarray, inplace: bool = False,
+                  apply_event_scale: bool = True) -> np.ndarray:
         """Normalise *validation/test* data using the ref from fit_transform.
 
         Computed in the data's own float dtype (float32 data stays float32: no float64
         temporaries over the batch). ``inplace=True`` overwrites ``data`` (the caller owns
-        it, e.g. a freshly stacked batch) instead of copying it."""
+        it, e.g. a freshly stacked batch) instead of copying it.  With ``event_scale`` the
+        result has a fifth channel (a new array); ``apply_event_scale=False`` stops before
+        that step (4 channels: e.g. a threshold in the units before the per-event scale)."""
         if self.vz_target != 'raw':
             out = self._transform_energy(data, inplace=inplace)
             if out is data and not inplace:
                 out = data.copy()
-            return self._vz_forward(out)
-        return self._transform_energy(data, inplace=inplace)
+            out = self._vz_forward(out)
+        else:
+            out = self._transform_energy(data, inplace=inplace)
+        if self.event_scale and apply_event_scale:
+            return self._event_scale_forward(out)
+        return out
 
     def _transform_energy(self, data: np.ndarray, inplace: bool = False) -> np.ndarray:
         if self.name == 'none':
@@ -398,7 +570,10 @@ class Normalizer:
 
     def inverse(self, data: np.ndarray, inplace: bool = False) -> np.ndarray:
         """Undo normalisation — recover physical energy density units (in the data's
-        dtype; ``inplace=True`` overwrites ``data``)."""
+        dtype; ``inplace=True`` overwrites ``data``).  With ``event_scale`` the data carry
+        the log-scale channel (5 channels; the result has 4)."""
+        if self.event_scale:
+            data, inplace = self._event_scale_inverse(data), True
         if self.vz_target != 'raw':
             out = self._inverse_energy(data, inplace=inplace)
             if out is data and not inplace:
@@ -440,7 +615,12 @@ class Normalizer:
             dtau    = np.array(self.dtau),
             alpha   = np.array(self.alpha),
             vz_target = np.array(self.vz_target),
+            event_scale = np.array(self.event_scale or 'none'),
+            event_scale_channel = np.array(self.event_scale_channel),
+            event_scale_e_min = np.array(self.event_scale_e_min),
         )
+        if self.event_scale_log_ref is not None:
+            kw['event_scale_log_ref'] = np.array(self.event_scale_log_ref)
         if self.eta_min is not None:
             kw['eta_min'] = np.array(self.eta_min)
         if self.deta is not None:
@@ -460,8 +640,15 @@ class Normalizer:
         if 'deta' in d:
             grid['deta'] = float(d['deta'])
         cfg = {'alpha': float(d['alpha']),
-               'vz_target': str(d['vz_target']) if 'vz_target' in d else 'raw'}
+               'vz_target': str(d['vz_target']) if 'vz_target' in d else 'raw',
+               'event_scale': str(d['event_scale']) if 'event_scale' in d else None,
+               'event_scale_channel': (str(d['event_scale_channel'])
+                                       if 'event_scale_channel' in d else 'everywhere'),
+               'event_scale_e_min': (float(d['event_scale_e_min'])
+                                     if 'event_scale_e_min' in d else 0.05)}
         obj = cls(name, grid, cfg)
+        if 'event_scale_log_ref' in d:
+            obj.event_scale_log_ref = float(d['event_scale_log_ref'])
         if 'ref' in d:
             obj.ref = d['ref']
         return obj
@@ -501,7 +688,10 @@ class Normalizer:
     def __repr__(self):
         ref_shape = None if self.ref is None else self.ref.shape
         return (f"Normalizer(name={self.name!r}, tau_min={self.tau_min}, dtau={self.dtau}, "
-                f"alpha={self.alpha}, vz_target={self.vz_target!r}, ref={ref_shape})")
+                f"alpha={self.alpha}, vz_target={self.vz_target!r}, "
+                f"event_scale={self.event_scale!r}, event_scale_channel="
+                f"{self.event_scale_channel!r}, event_scale_log_ref="
+                f"{self.event_scale_log_ref}, ref={ref_shape})")
 
 
 # ------------------------------------------------------------------
@@ -539,6 +729,8 @@ def shifted_normalizer(normalizer, tau_index: int, n_tau: int = None):
     Normalizer starting at ``tau_index``.  ``tau_index == 0`` returns an
     equivalent copy, so callers need no special case.
     """
+    if getattr(normalizer, 'event_scale', None):
+        raise ValueError('event_scale works with trajectory training only (no shifted normalizer)')
     if not normalizer_is_active(normalizer):
         return normalizer
     tau_index = int(tau_index)
