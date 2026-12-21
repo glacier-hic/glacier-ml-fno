@@ -1189,6 +1189,10 @@ glacier-ml-fno has no paper of its own. Cite:
 
 Every model here learns the same thing: the operator that takes the state of the fluid at the start of hydrodynamics, `$\tau_0$`, to its evolution at later proper times. The state is the energy density and the Cartesian lab-frame flow velocity, `$u = (e, v_x, v_y, v_z)$`, on GLACIER's grid in `$(x, y, \eta_s)$`, and every model maps a tensor of shape `(B, 4, X, Y, Z, T)` (`Z` is `$\eta_s$`, `T` is `$\tau$`) to one of the same shape. The models differ in how they treat the `$\tau$` axis and the short wavelengths. This section explains the baseline 4D FNO and each extension: what in the physics motivated it, how it is built, how to use it, and how to choose.
 
+Start with [Choosing a model](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/index.md)
+
+It shows the one validated route, one forward pass with the plain `fno` and the four-velocity target (the default run `U800_s2`), and what has been measured. The pages after it explain each model.
+
 ## The operator
 
 In the default `trajectory` mode the model learns
@@ -1199,13 +1203,13 @@ all `$k$` in one forward pass: the input is `$u(\tau_0)$` repeated `$T-1$` times
 
 ## The model family
 
-| `model_type`           | Class                  | What it adds                                                                                                                                                                        | Use it when                                                                                                                                                                                                                                        |
-| ---------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `fno`                  | `FNO` (neuraloperator) | the baseline: one spectral convolution over all four axes, dense weights                                                                                                            | the one-shot surrogate on Au+Au: best measured with the vz target, one-sided H1 and the vacuum velocity mask ([Choosing a model](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#auau-the-larger-check)); `trajectory` training only |
-| (Python only)          | `FNOTauEta`            | sinusoidal physical `$\tau$` and `$\eta_s$` channels at the input, and a learned bias from them after every layer                                                                   | the data are normalized with the `etau75` family; not a `workflow_torch` model type                                                                                                                                                                |
-| `causal_fno4d`         | `CausalFNO4D`          | `$\tau$` leaves the spectral domain: a 3D spectral convolution per `$\tau$` slice, then a dilated causal convolution along `$\tau$`                                                 | a causal trunk without coordinates                                                                                                                                                                                                                 |
-| `causal_fno4d_tau_eta` | `CausalFNO4DTauEta`    | the causal trunk with the τ/η embedding                                                                                                                                             | the best on the earlier d+Au study; not yet run on Au+Au at size                                                                                                                                                                                   |
-| `loglo_tau_eta`        | `LogLoTauEta`          | per `$\tau$` slice: the global 3D spectral branch, a local branch on spatial patches with all their modes, and a high-frequency stream; Markovian in `$\tau$` unless `causal: true` | one-step training and rollout; short-wavelength structure such as a jet wake                                                                                                                                                                       |
+| `model_type`           | Class                  | What it adds                                                                                                                                                                        | Use it when                                                                                                                                                                                                                                                            |
+| ---------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fno`                  | `FNO` (neuraloperator) | the baseline: one spectral convolution over all four axes, dense weights                                                                                                            | the one-shot surrogate on Au+Au, **the validated route**: with the four-velocity target, one-sided H1 and the vacuum velocity mask ([Choosing a model](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#the-validated-route)); `trajectory` training only |
+| (Python only)          | `FNOTauEta`            | sinusoidal physical `$\tau$` and `$\eta_s$` channels at the input, and a learned bias from them after every layer                                                                   | the data are normalized with the `etau75` family; not a `workflow_torch` model type                                                                                                                                                                                    |
+| `causal_fno4d`         | `CausalFNO4D`          | `$\tau$` leaves the spectral domain: a 3D spectral convolution per `$\tau$` slice, then a dilated causal convolution along `$\tau$`                                                 | a causal trunk without coordinates                                                                                                                                                                                                                                     |
+| `causal_fno4d_tau_eta` | `CausalFNO4DTauEta`    | the causal trunk with the τ/η embedding                                                                                                                                             | the best on the earlier d+Au study; not yet run on Au+Au at size                                                                                                                                                                                                       |
+| `loglo_tau_eta`        | `LogLoTauEta`          | per `$\tau$` slice: the global 3D spectral branch, a local branch on spatial patches with all their modes, and a high-frequency stream; Markovian in `$\tau$` unless `causal: true` | one-step training and rollout; short-wavelength structure such as a jet wake                                                                                                                                                                                           |
 
 The `model_type` key is read by `build_model` (`glacierfno.model_builder`, re-exported by `workflow_torch/_model.py`), which builds the same model for `train.py`, `resume.py` and `evaluate.py`.
 
@@ -1847,6 +1851,8 @@ The rollout feeds back `output[..., -1:]` and calls the model on a prefix of len
 
 # Choosing a model
 
+**One route is validated: one forward pass from the initial condition** (`trajectory` training, the plain `fno` with the four-velocity target, the vacuum velocity mask), whose default run is `U800_s2`. It is the route highlighted in the decision below, and the only one checked from the fields to the hadrons and as GLACIER's hydro. The other models and training modes are built and tested in code but not yet validated at Au+Au size; the pages after this one explain them.
+
 The main question is how the model will be run: one forward pass from the initial condition, or a rollout step by step. That fixes the training mode and excludes some models. The second is what the model has to resolve: the bulk evolution, or also short-wavelength structure such as a jet wake. This page gives the decision as a flow and a table, then what has been measured so far, with its limits.
 
 The default run: U800_s2
@@ -1860,11 +1866,28 @@ flowchart TB
   Q1{"How will the model run?"}
   Q1 -->|"one forward pass from u(τ₀)<br/>(the main use)"| TR["windowing: trajectory<br/>(the default)"]
   Q1 -->|"step by step, rollout_from_ic<br/>(optional)"| AR{"Mix τ inside the model?"}
-  TR --> F["fno + four-velocity target, one-sided H1,<br/>vacuum velocity mask<br/>(best measured on Au+Au)"]
-  TR -.->|"to test at size"| CTE["causal_fno4d_tau_eta<br/>(best on d+Au)"]
-  AR -->|"no: Markovian"| LLM["loglo_tau_eta, causal: false<br/>windowing: pair or window"]
-  AR -->|"yes"| LLC["causal_fno4d_tau_eta or<br/>loglo_tau_eta, causal: true<br/>windowing: autoregressive"]
+  TR --> F["fno + four-velocity target, one-sided H1,<br/>vacuum velocity mask<br/><b>validated: U800_s2</b>"]
+  TR -.->|"to test at size"| CTE["causal_fno4d_tau_eta<br/>(best on d+Au; not validated at size)"]
+  AR -->|"no: Markovian"| LLM["loglo_tau_eta, causal: false<br/>windowing: pair or window<br/>(not validated at size)"]
+  AR -->|"yes"| LLC["causal_fno4d_tau_eta or<br/>loglo_tau_eta, causal: true<br/>windowing: autoregressive<br/>(not validated at size)"]
+  classDef validated fill:#fde2e2,stroke:#c1272d,stroke-width:3px,color:#1a1a1a
+  classDef untested fill:#f4f4f4,stroke:#9a9a9a,stroke-dasharray:4 3,color:#555555
+  class Q1,TR,F validated
+  class AR,CTE,LLM,LLC untested
+  linkStyle 0,2 stroke:#c1272d,stroke-width:3px
 ```
+
+### The validated route
+
+The red path is the only one validated, from the fields to the hadrons:
+
+1. **Training:** `trajectory` mode (no `windowing:`), the whole evolution from `$u(\tau_0)$` in one forward pass; the plain `fno` with `vz_target: four_velocity`, `h1_periodic: false` and `vacuum_velocity_mask: {e_min: 0.05}`; 800 Au+Au 0–10 % events. The run is `U800_s2`.
+1. **The fields:** the best test nRMSE of all arms, 0.022 on 40 independent test events ([the four-velocity target and more data](#auau-the-four-velocity-target-and-more-data)).
+1. **The hadrons:** through the same freeze-out as MUSIC, dNch/dη within about 1 %, v2, v3 within 1–3 %, event by event ([Hadrons against MUSIC](#hadrons-against-music)).
+1. **Other centralities:** interpolation between trained centralities holds, extrapolation does not ([Centrality](#centrality-interpolation-not-extrapolation)).
+1. **As GLACIER's hydro:** run live from the 3D MC-Glauber strings with the viscous stress rebuilt from the predicted evolution, it reproduces MUSIC's own viscous freeze-out within 0.5 % in yields and ⟨pT⟩ and about 3 % in v2{2}, v3{2} ([GLACIER's 3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/#against-music-from-the-same-strings)).
+
+The grey branches are implemented, tested in code and measured on smaller d+Au and smoke-test sets, but none has been trained and checked at Au+Au size: use them to develop, not to produce.
 
 | Goal                                                                            | `model_type`                                                   | Settings                                                                                                                         | Run it with                                                                |
 | ------------------------------------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |

@@ -15,7 +15,7 @@
         <link rel="prev" href="../start/data/">
       
       
-        <link rel="next" href="fno4d/">
+        <link rel="next" href="choosing/">
       
       
         
@@ -970,6 +970,34 @@
   
   
     <li class="md-nav__item">
+      <a href="choosing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Choosing a model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="fno4d/" class="md-nav__link">
         
   
@@ -1090,34 +1118,6 @@
     
   
     Trajectory or autoregressive
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="choosing/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Choosing a model
   
 
     
@@ -2416,6 +2416,12 @@ density and the Cartesian lab-frame flow velocity, <span class="arithmatex">\(u 
 <code>T</code> is <span class="arithmatex">\(\tau\)</span>) to one of the same shape. The models differ in how they treat the <span class="arithmatex">\(\tau\)</span> axis and
 the short wavelengths. This section explains the baseline 4D FNO and each extension: what in the
 physics motivated it, how it is built, how to use it, and how to choose.</p>
+<div class="admonition tip">
+<p class="admonition-title">Start with <a href="choosing/">Choosing a model</a></p>
+<p>It shows the one validated route, one forward pass with the plain <code>fno</code> and the
+four-velocity target (the default run <code>U800_s2</code>), and what has been measured. The pages
+after it explain each model.</p>
+</div>
 <h2 id="the-operator">The operator<a class="headerlink" href="#the-operator" title="Permanent link">¶</a></h2>
 <p>In the default <code>trajectory</code> mode the model learns</p>
 <div class="arithmatex">\[
@@ -2441,7 +2447,7 @@ a training choice (<a href="trajectory/">Trajectory or autoregressive</a>).</p>
 <td><code>fno</code></td>
 <td><code>FNO</code> (neuraloperator)</td>
 <td>the baseline: one spectral convolution over all four axes, dense weights</td>
-<td>the one-shot surrogate on Au+Au: best measured with the vz target, one-sided H1 and the vacuum velocity mask (<a href="choosing/#auau-the-larger-check">Choosing a model</a>); <code>trajectory</code> training only</td>
+<td>the one-shot surrogate on Au+Au, <strong>the validated route</strong>: with the four-velocity target, one-sided H1 and the vacuum velocity mask (<a href="choosing/#the-validated-route">Choosing a model</a>); <code>trajectory</code> training only</td>
 </tr>
 <tr>
 <td>(Python only)</td>
@@ -2598,13 +2604,13 @@ weights transfer to them; MLX training is a test that covers only <code>fno</cod
         
         
           
-          <a href="fno4d/" class="md-footer__link md-footer__link--next" aria-label="Next: The 4D FNO and what the fork changes">
+          <a href="choosing/" class="md-footer__link md-footer__link--next" aria-label="Next: Choosing a model">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                The 4D FNO and what the fork changes
+                Choosing a model
               </div>
             </div>
             <div class="md-footer__button md-icon">
