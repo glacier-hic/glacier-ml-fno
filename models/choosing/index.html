@@ -2654,13 +2654,13 @@ first (<a href="../../mlx/inference/#the-offered-runs-glacierfno-fetch">The offe
   TR -.-&gt;|"to test at size"| CTE["causal_fno4d_tau_eta&lt;br/&gt;(best on d+Au; not validated at size)"]
   AR --&gt;|"no: Markovian"| LLM["loglo_tau_eta, causal: false&lt;br/&gt;windowing: pair or window&lt;br/&gt;(not validated at size)"]
   AR --&gt;|"yes"| LLC["causal_fno4d_tau_eta or&lt;br/&gt;loglo_tau_eta, causal: true&lt;br/&gt;windowing: autoregressive&lt;br/&gt;(not validated at size)"]
-  classDef validated fill:#fde2e2,stroke:#c1272d,stroke-width:3px,color:#1a1a1a
-  classDef untested fill:#f4f4f4,stroke:#9a9a9a,stroke-dasharray:4 3,color:#555555
+  classDef validated stroke:#e5484d,stroke-width:3px
+  classDef untested stroke-dasharray:5 4,opacity:0.75
   class Q1,TR,F validated
   class AR,CTE,LLM,LLC untested
-  linkStyle 0,2 stroke:#c1272d,stroke-width:3px</code></pre>
+  linkStyle 0,2 stroke:#e5484d,stroke-width:3px</code></pre>
 <h3 id="the-validated-route">The validated route<a class="headerlink" href="#the-validated-route" title="Permanent link">¶</a></h3>
-<p>The red path is the only one validated, from the fields to the hadrons:</p>
+<p>The path drawn in red is the only one validated, from the fields to the hadrons:</p>
 <ol>
 <li><strong>Training:</strong> <code>trajectory</code> mode (no <code>windowing:</code>), the whole evolution from <span class="arithmatex">\(u(\tau_0)\)</span> in one
    forward pass; the plain <code>fno</code> with <code>vz_target: four_velocity</code>, <code>h1_periodic: false</code> and
@@ -2677,7 +2677,7 @@ first (<a href="../../mlx/inference/#the-offered-runs-glacierfno-fetch">The offe
    0.5 % in yields and ⟨p<sub>T</sub>⟩ and about 3 % in v<sub>2</sub>{2}, v<sub>3</sub>{2}
    (<a href="https://glacier-hic.github.io/glacier/contribs/fno3d/#against-music-from-the-same-strings">GLACIER's 3+1D FNO hydro</a>).</li>
 </ol>
-<p>The grey branches are implemented, tested in code and measured on smaller d+Au and smoke-test
+<p>The dashed branches are implemented, tested in code and measured on smaller d+Au and smoke-test
 sets, but none has been trained and checked at Au+Au size: use them to develop, not to produce.</p>
 <table>
 <thead>
