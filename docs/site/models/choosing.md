@@ -6,14 +6,16 @@ the model has to resolve: the bulk evolution, or also short-wavelength structure
 wake. This page gives the decision as a flow and a table, then what has been measured so
 far, with its limits.
 
-!!! tip "The best setup measured on Au+Au"
-    On GLACIER's Au+Au 0–10 % production (160 training events, scored on 40 independent test
-    events) the best setup is the plain `fno` with `vz_target: minus_tanh_eta`, one-sided H1
-    differences (`h1_periodic: false`) and the vacuum velocity mask
-    (`vacuum_velocity_mask: {e_min: 0.05}`): the arm MV of the
-    [larger check](#auau-the-larger-check). Its trained runs are on the OSDF
-    ([Trained runs](../data/remote.md#trained-runs-on-the-osdf)). `causal_fno4d_tau_eta`, best
-    on the earlier d+Au study, has not yet been run at that size.
+!!! tip "The default run: U800_s2"
+    For Au+Au 0–10 % at 200 GeV the default is `U800_s2`: the plain `fno` with the
+    four-velocity target (`vz_target: four_velocity`), one-sided H1 differences and the vacuum
+    velocity mask, trained on 800 events. It has the best fields on the 40 test events
+    ([the four-velocity target and more data](#auau-the-four-velocity-target-and-more-data)), and
+    its hadrons agree with MUSIC's within 1–3 % ([Hadrons against MUSIC](#hadrons-against-music)).
+    Use a model inside the centralities it was trained on
+    ([Centrality](#centrality-interpolation-not-extrapolation)). `glacierfno-fetch` offers it
+    first ([The offered runs](../mlx/inference.md#the-offered-runs-glacierfno-fetch)).
+    `causal_fno4d_tau_eta`, best on the earlier d+Au study, has not yet been run at that size.
 
 ## The decision
 
@@ -22,7 +24,7 @@ flowchart TB
   Q1{"How will the model run?"}
   Q1 -->|"one forward pass from u(τ₀)<br/>(the main use)"| TR["windowing: trajectory<br/>(the default)"]
   Q1 -->|"step by step, rollout_from_ic<br/>(optional)"| AR{"Mix τ inside the model?"}
-  TR --> F["fno + vz − tanh η, one-sided H1,<br/>vacuum velocity mask<br/>(best measured on Au+Au)"]
+  TR --> F["fno + four-velocity target, one-sided H1,<br/>vacuum velocity mask<br/>(best measured on Au+Au)"]
   TR -.->|"to test at size"| CTE["causal_fno4d_tau_eta<br/>(best on d+Au)"]
   AR -->|"no: Markovian"| LLM["loglo_tau_eta, causal: false<br/>windowing: pair or window"]
   AR -->|"yes"| LLC["causal_fno4d_tau_eta or<br/>loglo_tau_eta, causal: true<br/>windowing: autoregressive"]
@@ -30,7 +32,7 @@ flowchart TB
 
 | Goal | `model_type` | Settings | Run it with |
 |---|---|---|---|
-| One-shot surrogate, the main use | `fno` | no `windowing:` (the only mode allowed); `vz_target: minus_tanh_eta`, `h1_periodic: false`, `vacuum_velocity_mask: {e_min: 0.05}` | `run_inference`, one call; `FnoPredictor` / `predict.py` in physical units |
+| One-shot surrogate, the main use | `fno` | no `windowing:` (the only mode allowed); `vz_target: four_velocity`, `h1_periodic: false`, `vacuum_velocity_mask: {e_min: 0.05}` | `run_inference`, one call; `FnoPredictor` / `predict.py` in physical units |
 | One-shot, the causal alternative | `causal_fno4d_tau_eta` | `n_layers: 7` (receptive field 128 ≥ $T-1$), no `windowing:`; the same three settings | `run_inference`, one call |
 | One-step operator, cheapest training | `loglo_tau_eta` | `causal: false`; `windowing: {mode: pair, per_sample_start: true}` | `rollout_from_ic` |
 | One-step operator with $\tau$ mixing | `causal_fno4d_tau_eta`, or `loglo_tau_eta` with `causal: true` | `windowing: {mode: autoregressive}` | `rollout_from_ic` (growing prefix) |
@@ -83,6 +85,95 @@ the 32-event 2×2 smoke test that chose the arms in
 [`experiments/smoke_2x2/`](https://github.com/glacier-hic/glacier-ml-fno/tree/main/experiments/smoke_2x2).
 In the smoke test, `causal_fno4d_tau_eta` with the same vz target and loss (C1h) scored about
 like the plain `fno` (P1h) at 1.8 times the time per epoch.
+
+### Au+Au: the four-velocity target and more data
+
+The second group of arms predicts the four-velocity $(u^x, u^y, \tau u^\eta)$ instead of the
+three-velocity, so $|v| < 1$ holds by construction (`vz_target: four_velocity`, arm U, on top
+of MV). A learning curve of U follows: 160, 400 and 800 training events, validated on the same
+40 events and scored on the same 40 test events. Test nRMSE (mask 0.3 GeV/fm³):
+
+| run | training events | test nRMSE | note |
+|---|---|---|---|
+| MV (3 seeds) | 160 | 0.081 ± 0.007 | vz − tanh(η<sub>s</sub>), the earlier best |
+| U (2 seeds) | 160 | 0.033 ± 0.001 | four-velocity target |
+| U400_s1, U400_s2 | 400 | 0.0255, 0.0248 | |
+| **U800_s1, U800_s2** | **800** | **0.0230, 0.0217** | **`U800_s2` is the default** |
+| MX400_s1 | 400 + 400 of 0–10 % and 30–40 % | 0.0261 (0–10 % test set) | one model on two centralities |
+
+- **The four-velocity target** cuts the error by more than half against MV; the vx, vy errors
+  fall from 0.14 to 0.05, and no cell is superluminal. A learned output gate (UG) and a Tucker
+  factorization (UGT) add nothing measurable; the gate without the vacuum mask (UGN) fails.
+- **More data helps the fields:** 0.033, 0.025, 0.022 for 160, 400, 800 events, and both U800
+  seeds beat both U400 seeds (energy error 1.9 % against 2.3 %, u<sup>x</sup>, u<sup>y</sup>
+  3.3–3.6 % against 3.8–4.0 %).
+- **The hadrons do not separate them:** charged dN/dη 0.993 (U800_s2) and 0.996 (U400_s2) of
+  MUSIC's, v<sub>3</sub> about 1.00 for both; v<sub>2</sub> (smooth Cooper–Frye) 0.975 for
+  U800_s2, 1.021 for U800_s1, 0.993 for U400_s2: about ±2–3 % from the training seed alone.
+
+### Hadrons against MUSIC
+
+The same 40 test events of Au+Au 0–10 %, MUSIC's evolution and the FNO's through the same
+isothermal freeze-out (X-SCAPE's SurfaceFinder at 150 MeV) and hadronization, 100 iSS samples per
+event ([Hadronic validation](../train/evaluation.md#hadronic-validation)):
+
+![Charged dN/deta, MUSIC and the FNO runs, Au+Au 0-10 %](../assets/img/hadronic/hadr_0_10_dndeta.png)
+
+![v2(pT) and v3(pT), smooth Cooper-Frye, MUSIC and the FNO runs](../assets/img/hadronic/hadr_0_10_vn_pt.png)
+
+![Event by event: the FNO's hadrons against MUSIC's for the same events](../assets/img/hadronic/hadr_0_10_event_by_event.png)
+
+40 independent test events (never trained on), the same initial conditions for MUSIC and the
+FNO; 100 iSS samples per event (uncorrelated sampling) and a smooth Cooper–Frye pass for
+v<sub>n</sub>; isothermal SurfaceFinder at 150 MeV and ideal hadronization (no δf) on both sides;
+GLACIER build 7e05490, before the interpolation of the flow velocity in Milne components became
+X-SCAPE's default. Bands: the standard error over the 40 events, ratios paired event by event.
+A validation of the surrogate, not a physics result.
+
+- **The four-velocity runs agree with MUSIC** within about 1 % in dN/dη up to |η| ≈ 4 and
+  within 1–3 % in v<sub>2</sub>(p<sub>T</sub>), v<sub>3</sub>(p<sub>T</sub>); the baseline B0
+  (raw vz) misses the forward region and the flow by 20–30 %.
+- **Event by event**, not only on average: the multiplicities and the v<sub>n</sub> of each
+  event follow MUSIC's, so the FNO's events are the same events.
+- **With δf:** the FNO predicts the ideal fields only. GLACIER rebuilds the shear stress and the
+  bulk pressure from the predicted evolution with the relaxation equations
+  ([Viscous corrections](https://glacier-hic.github.io/glacier/contribs/fno3d/#viscous-corrections-the-default)),
+  and with them the live FNO route reproduces MUSIC's own viscous freeze-out from the same
+  strings within 0.5 % in yields and ⟨p<sub>T</sub>⟩ and about 3 % in v<sub>2</sub>{2},
+  v<sub>3</sub>{2} (200 events, U400_s2).
+
+### Centrality: interpolation, not extrapolation
+
+A model learns the range of event sizes it was trained on. Six test sets of 40 events each,
+0–10 % to 60–70 %, the shaded band beyond the trained range of the mixed models:
+
+![Ratios to MUSIC across centrality for single- and mixed-centrality models](../assets/img/hadronic/hadr_centrality_ratios.png)
+
+A model on the centrality it was not trained on, dN/dη and v<sub>n</sub>(p<sub>T</sub>) against
+MUSIC (both seeds of U800 and U800_30_40):
+
+![dN/deta and v_n(pT): the 0-10 % and the 30-40 % model on both centralities](../assets/img/hadronic/hadr_centrality_cross.png)
+
+The same setup as above, 40 events per set. One seed for the mixed models; MX400E_s1 (trained
+with a since-fixed bug) and MX400EM_s1 are left out here and are in the notebook.
+
+- **Interpolation between trained centralities is safe:** MX400_s1 (trained on 0–10 % and
+  30–40 %) gives 10–30 % within about 1 % in dN<sub>ch</sub>, up to 50 % within about 1 %. Its
+  v<sub>2</sub> at 0–10 % is 0.935 ± 0.013 of MUSIC's, though: for 0–10 % alone, `U800_s2`
+  (0.975 ± 0.009) is the better model.
+- **Extrapolation is not:** one 10 % class beyond the trained edge costs 1–4 % in
+  dN<sub>ch</sub>, two or more cost 9–18 % (MX400_s1: +9 % at 60–70 %). A single-centrality
+  model puts out its training set's energy: U800 (0–10 %) gives 18 % too many charged hadrons
+  at 30–40 %, U800_30_40 about 22 % too few at 0–10 %.
+- **The criterion is the overlap in event size, not the centrality label.** The per-event
+  energy scale ([`event_scale`](../norm/index.md#the-per-event-energy-scale)) brings MX400EF's
+  0–10 % v<sub>2</sub> to 0.993, but its scale channel does not extrapolate (0.66 of MUSIC's
+  dN<sub>ch</sub> at 60–70 %), so it stays opt-in.
+- **Judge a model by the per-event scatter too:** a mean ratio near 1 can hide a large spread
+  (MX400E at 60–70 %: a mean of 0.986 with about 29 % per-event scatter).
+
+`MX400_s1` is offered for 0–40 % ([The offered runs](../mlx/inference.md#the-offered-runs-glacierfno-fetch));
+the centrality range comes from the training data.
 
 ### Earlier: d+Au, model types
 

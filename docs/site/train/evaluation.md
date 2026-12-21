@@ -278,7 +278,14 @@ music, fno = paired(load_source("hadrons_a5/MUSIC"), load_source("hadrons_a5/MV_
 runs: MV's hadrons are within 1–3 % of MUSIC's; its two seeds differ by about 3 % in every
 yield, an offset in the energy scale rather than in shapes. On the first test event, for
 example, MV_s2 gives dN<sub>ch</sub>/dη = 586 at |η| < 0.5 against MUSIC's 574, 1–2 % apart at
-every |η| up to 4, and π<sup>+</sup> ⟨p<sub>T</sub>⟩ 0.491 against 0.495 GeV.
+every |η| up to 4, and π<sup>+</sup> ⟨p<sub>T</sub>⟩ 0.491 against 0.495 GeV. The four-velocity
+runs (U, U400, U800) and the mixed-centrality models, with figures:
+[Hadrons against MUSIC](../models/choosing.md#hadrons-against-music) and
+[Centrality](../models/choosing.md#centrality-interpolation-not-extrapolation).
+
+**Ideal on purpose.** The comparison compares evolutions, so both sides freeze out without δf.
+In a GLACIER job the FNO route rebuilds the viscous stress from the predicted evolution
+([Viscous corrections](https://glacier-hic.github.io/glacier/contribs/fno3d/#viscous-corrections-the-default)).
 
 **Without prediction files.** PyFnoHydro3d also predicts live, with the same `FnoPredictor`:
 `LiveFnoEvolution` (or `hadronize_evolution.py FILE --fno-run RUN`) reads only each event's

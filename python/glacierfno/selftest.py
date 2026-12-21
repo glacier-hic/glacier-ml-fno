@@ -163,11 +163,11 @@ def check(log=print) -> bool:
         say("ok", "FNO: PyFnoHydro3d (glacier-contrib) imports: the live FNO hydro")
     except ImportError as e:
         say("note", f"FNO: PyFnoHydro3d does not import ({e}): no live FNO hydro")
-    from .models import RUNS, cached
+    from .models import DEFAULT, cached
     have = cached()
     say("ok" if have else "note",
         "FNO: cached runs: " + (", ".join(have) if have else
-                                f"none yet (glacierfno-fetch {next(iter(RUNS))})"))
+                                f"none yet (glacierfno-fetch {DEFAULT})"))
     return ok
 
 

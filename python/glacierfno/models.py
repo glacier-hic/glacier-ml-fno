@@ -2,12 +2,12 @@
 glacierfno.models -- the trained runs GLACIER offers for inference, fetched from the OSDF.
 
     glacierfno-fetch --list
-    glacierfno-fetch MV_s2            # -> <cache>/MV_s2/checkpoints/: config.yaml,
+    glacierfno-fetch U800_s2          # -> <cache>/U800_s2/checkpoints/: config.yaml,
                                       #    normalizer.npz, best_model.safetensors (+ .json)
     from glacierfno.models import fetch
-    run = fetch("MV_s2")              # the run directory, for FnoPredictor.from_run(run)
+    run = fetch("U800_s2")            # the run directory, for FnoPredictor.from_run(run)
 
-GLACIER's Mac wheel calls it as ``glacier-fetch-data fno MV_s2`` (into
+GLACIER's Mac wheel calls it as ``glacier-fetch-data fno U800_s2`` (into
 ``~/Library/Caches/xscape/fno``). Only what inference needs is fetched: the config, the
 normalizer and the MLX weights with their export record (1.2 GB a run), not the PyTorch
 checkpoints (``best_model_state_dict.pt``, 1.2 GB; ``last_model.pt``, 3.6 GB). The weights'
@@ -24,15 +24,28 @@ import os
 import sys
 from pathlib import Path
 
-#: the offered runs: name -> the run's directory on the OSDF and a line about it
+#: the offered runs: name -> the run's directory on the OSDF and a line about it.  The first is
+#: the default (glacier-selftest, the docs): U800_s2, the best fields on the 0-10 % test set.
 _LC = "osdf:///fno4hic/RHIC/models/AuAu_0_10_v1/larger_check"
+_MX = "osdf:///fno4hic/RHIC/models/AuAu_mixed_v1/larger_check"
+_U = "four-velocity target (u^x, u^y, tau u^eta), vacuum velocity mask"
 RUNS = {
-    "MV_s2": {"uri": f"{_LC}/MV_s2",
-              "about": "Au+Au 0-10 % at 200 GeV; vz - tanh(eta_s) target, vacuum velocity mask"},
+    "U800_s2": {"uri": f"{_LC}/U800_s2",
+                "about": f"the default; Au+Au 0-10 % at 200 GeV, 800 training events; {_U}"},
+    "U400_s2": {"uri": f"{_LC}/U400_s2",
+                "about": f"Au+Au 0-10 % at 200 GeV, 400 training events; {_U}"},
+    "MX400_s1": {"uri": f"{_MX}/MX400_s1",
+                 "about": f"Au+Au 0-10 % and 30-40 % (400 + 400 events), for 0-40 % "
+                          f"(interpolation; not beyond 50 %; v2 at 0-10 % 6 % low, use "
+                          f"U800_s2 there); {_U}"},
     "U_s2": {"uri": f"{_LC}/U_s2",
-             "about": "Au+Au 0-10 % at 200 GeV; four-velocity target (u^x, u^y, tau u^eta), "
-                      "vacuum velocity mask"},
+             "about": f"Au+Au 0-10 % at 200 GeV, 160 training events; {_U}"},
+    "MV_s2": {"uri": f"{_LC}/MV_s2",
+              "about": "Au+Au 0-10 % at 200 GeV, 160 training events; vz - tanh(eta_s) target, "
+                       "vacuum velocity mask (the earlier default)"},
 }
+#: the default run
+DEFAULT = next(iter(RUNS))
 
 _SMALL = ("config.yaml", "normalizer.npz")
 
@@ -115,7 +128,7 @@ def main(argv=None) -> int:
         have = cached(a.cache_dir)
         print(f"Offered runs (fetch with: {ap.prog} NAME), cache {a.cache_dir or default_cache()}:")
         for n, r in RUNS.items():
-            print(f"  {n:7s} {'(cached) ' if n in have else ''}{r['about']}")
+            print(f"  {n:9s} {'(cached) ' if n in have else ''}{r['about']}")
         return 0 if a.list else 2
     run = fetch(a.run, a.cache_dir, checkpoint=a.checkpoint, overwrite=a.force)
     print(run)
