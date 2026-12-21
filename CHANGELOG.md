@@ -15,6 +15,12 @@ fixes below changes a result.
 
 ### Added
 
+- **`FnoPredictor(refine=(kx, ky, keta[, ktau]))`**, opt-in zero-shot super-resolution: a plain
+  FNO (`model_type: fno`, torch backend) predicts on an integer refinement of its training
+  grid over the same box (cell-centred in x, y, η<sub>s</sub>; τ from the same τ<sub>min</sub>
+  in steps dτ/k). The normalizer works on the fine η<sub>s</sub> and τ grid, and the positional
+  embedding is shifted so each fine cell gets the coordinate of its centre on the training
+  grid. Any other grid is still refused. `tests/test_inference_refine.py`.
 - **`normalization.event_scale: input_mean`**: each event's energy channel divided by its mean
   over the τ<sub>0</sub> frame relative to the training set's (geometric mean, fitted from the
   training events' τ<sub>0</sub> frames and saved in `normalizer.npz`), the log of that ratio a
