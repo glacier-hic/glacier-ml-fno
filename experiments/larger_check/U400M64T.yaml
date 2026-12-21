@@ -1,0 +1,161 @@
+# ---------------------------------------------------------------------------
+# Larger check, arm U400M64T (README.md in this directory; glacier-ml-fno 0.4.0).
+# A template: run_all.sh fills RUNDIR, DATA_SOURCE, DATADIR, CACHEDIR and the seed
+# and writes the result to <runs>/<arm>_s<k>/train.yaml.
+# The four arms differ only in the block at the end; check with  diff B0.yaml M.yaml
+# ---------------------------------------------------------------------------
+data_source: DATA_SOURCE      # local (GB10: ~/prod/hydro/AuAu_0_10_v1) | osdf
+remote_mode: download
+odir:      RUNDIR/out
+model_dir: RUNDIR/checkpoints
+
+# GLACIER Au+Au 0-10% hydro, AuAu_0_10_v1 train+val set: 40 files x 5 events, 64x64x32x112
+# (osdf:///fno4hic/RHIC/hydro/AuAu_0_10_v1/train; PRODUCTION.md next to it)
+input_dir: DATADIR                 # AuAu_0_10_v1: train/ (v1, 200 events) and train2/ (640 events)
+# learning curve: v1 files 1-32 and train2 files 1-48 train (400 events), v1 files 33-40
+# validate (the same 40 events as every 160-event run); keep this order
+input_files:
+  - train/AuAu_0_10_v1_train_0001.h5
+  - train/AuAu_0_10_v1_train_0002.h5
+  - train/AuAu_0_10_v1_train_0003.h5
+  - train/AuAu_0_10_v1_train_0004.h5
+  - train/AuAu_0_10_v1_train_0005.h5
+  - train/AuAu_0_10_v1_train_0006.h5
+  - train/AuAu_0_10_v1_train_0007.h5
+  - train/AuAu_0_10_v1_train_0008.h5
+  - train/AuAu_0_10_v1_train_0009.h5
+  - train/AuAu_0_10_v1_train_0010.h5
+  - train/AuAu_0_10_v1_train_0011.h5
+  - train/AuAu_0_10_v1_train_0012.h5
+  - train/AuAu_0_10_v1_train_0013.h5
+  - train/AuAu_0_10_v1_train_0014.h5
+  - train/AuAu_0_10_v1_train_0015.h5
+  - train/AuAu_0_10_v1_train_0016.h5
+  - train/AuAu_0_10_v1_train_0017.h5
+  - train/AuAu_0_10_v1_train_0018.h5
+  - train/AuAu_0_10_v1_train_0019.h5
+  - train/AuAu_0_10_v1_train_0020.h5
+  - train/AuAu_0_10_v1_train_0021.h5
+  - train/AuAu_0_10_v1_train_0022.h5
+  - train/AuAu_0_10_v1_train_0023.h5
+  - train/AuAu_0_10_v1_train_0024.h5
+  - train/AuAu_0_10_v1_train_0025.h5
+  - train/AuAu_0_10_v1_train_0026.h5
+  - train/AuAu_0_10_v1_train_0027.h5
+  - train/AuAu_0_10_v1_train_0028.h5
+  - train/AuAu_0_10_v1_train_0029.h5
+  - train/AuAu_0_10_v1_train_0030.h5
+  - train/AuAu_0_10_v1_train_0031.h5
+  - train/AuAu_0_10_v1_train_0032.h5
+  - train2/AuAu_0_10_v1_train2_0001.h5
+  - train2/AuAu_0_10_v1_train2_0002.h5
+  - train2/AuAu_0_10_v1_train2_0003.h5
+  - train2/AuAu_0_10_v1_train2_0004.h5
+  - train2/AuAu_0_10_v1_train2_0005.h5
+  - train2/AuAu_0_10_v1_train2_0006.h5
+  - train2/AuAu_0_10_v1_train2_0007.h5
+  - train2/AuAu_0_10_v1_train2_0008.h5
+  - train2/AuAu_0_10_v1_train2_0009.h5
+  - train2/AuAu_0_10_v1_train2_0010.h5
+  - train2/AuAu_0_10_v1_train2_0011.h5
+  - train2/AuAu_0_10_v1_train2_0012.h5
+  - train2/AuAu_0_10_v1_train2_0013.h5
+  - train2/AuAu_0_10_v1_train2_0014.h5
+  - train2/AuAu_0_10_v1_train2_0015.h5
+  - train2/AuAu_0_10_v1_train2_0016.h5
+  - train2/AuAu_0_10_v1_train2_0017.h5
+  - train2/AuAu_0_10_v1_train2_0018.h5
+  - train2/AuAu_0_10_v1_train2_0019.h5
+  - train2/AuAu_0_10_v1_train2_0020.h5
+  - train2/AuAu_0_10_v1_train2_0021.h5
+  - train2/AuAu_0_10_v1_train2_0022.h5
+  - train2/AuAu_0_10_v1_train2_0023.h5
+  - train2/AuAu_0_10_v1_train2_0024.h5
+  - train2/AuAu_0_10_v1_train2_0025.h5
+  - train2/AuAu_0_10_v1_train2_0026.h5
+  - train2/AuAu_0_10_v1_train2_0027.h5
+  - train2/AuAu_0_10_v1_train2_0028.h5
+  - train2/AuAu_0_10_v1_train2_0029.h5
+  - train2/AuAu_0_10_v1_train2_0030.h5
+  - train2/AuAu_0_10_v1_train2_0031.h5
+  - train2/AuAu_0_10_v1_train2_0032.h5
+  - train2/AuAu_0_10_v1_train2_0033.h5
+  - train2/AuAu_0_10_v1_train2_0034.h5
+  - train2/AuAu_0_10_v1_train2_0035.h5
+  - train2/AuAu_0_10_v1_train2_0036.h5
+  - train2/AuAu_0_10_v1_train2_0037.h5
+  - train2/AuAu_0_10_v1_train2_0038.h5
+  - train2/AuAu_0_10_v1_train2_0039.h5
+  - train2/AuAu_0_10_v1_train2_0040.h5
+  - train2/AuAu_0_10_v1_train2_0041.h5
+  - train2/AuAu_0_10_v1_train2_0042.h5
+  - train2/AuAu_0_10_v1_train2_0043.h5
+  - train2/AuAu_0_10_v1_train2_0044.h5
+  - train2/AuAu_0_10_v1_train2_0045.h5
+  - train2/AuAu_0_10_v1_train2_0046.h5
+  - train2/AuAu_0_10_v1_train2_0047.h5
+  - train2/AuAu_0_10_v1_train2_0048.h5
+  - train/AuAu_0_10_v1_train_0033.h5
+  - train/AuAu_0_10_v1_train_0034.h5
+  - train/AuAu_0_10_v1_train_0035.h5
+  - train/AuAu_0_10_v1_train_0036.h5
+  - train/AuAu_0_10_v1_train_0037.h5
+  - train/AuAu_0_10_v1_train_0038.h5
+  - train/AuAu_0_10_v1_train_0039.h5
+  - train/AuAu_0_10_v1_train_0040.h5
+cache_dir: CACHEDIR
+nevents_in: -1
+start_event: 0
+lazy: true
+reader: pyglacier
+duplicate_check: warn
+
+normalization:
+  name: etau75_3d
+  vz_target: four_velocity     # raw | minus_tanh_eta | four_velocity
+norm_chunk_size: 64
+
+train_ratio: 0.90910          # int(440 * 0.90910) = 400 train events; the last 40 (v1 files 33-40) validate
+xyslice:  [null, null]
+etaslice: [null, null]
+tauslice: [null, null]
+# windowing: absent = trajectory (one shot from tau_0)
+
+model_type: fno
+hidden_channels: 16
+n_modes: [64, 64, 32, 16]
+
+seed: SEED
+n_epochs: 60
+lr_schedule: {name: cosine}   # one decay over the 60 epochs
+batch_size: 1
+checkpoint_freq: 20           # checkpoint_20/, checkpoint_40/ (with optimizer): resume after a crash
+min_save_epoch: null
+save_last: true               # last_model.pt at the end
+best_metric: l2
+eval_interval: 1              # every epoch: the last (lowest lr) can be the best
+test_batch_sizes: [2]
+
+loader:
+  num_workers: 4              # one event read is ~2.4 s on one core
+  prefetch_factor: 2
+
+lr: 8.0e-3
+weight_decay: 1.0e-4
+log_directly: true
+
+# --- arm ---------------------------------------------------------------------
+# M: the main arm. vz - tanh(eta_s) and one-sided H1-loss differences at all four edges
+# (the P1hxy setup of the smoke test).
+h1_periodic: false
+# MV: M plus vx, vy, vz left out of the losses where the true e < 0.05 GeV/fm^3.
+vacuum_velocity_mask: {e_min: 0.05}
+# U: MV with the four-velocity target (u^x, u^y, tau u^eta): |v| < 1 by construction.
+# U400: U trained on 400 events instead of 160 (learning curve 160 / 400 / 800;
+# the 160 point is U itself).  Everything else is U's.
+# M64T: U400 with more Fourier modes, n_modes [64, 64, 32, 16] (U400: [32, 32, 16, 16]): |n| <= 32
+# of the 64-point x, y grid and |n| <= 16 of the 32 eta_s points kept (the super-resolution
+# ceiling, glacier-analysis viscous_corr README); tau unchanged. Tucker-factorized spectral
+# weights at rank 0.15 as UGT (without its gate), to keep the parameter count in reach.
+factorization: tucker
+rank: 0.15

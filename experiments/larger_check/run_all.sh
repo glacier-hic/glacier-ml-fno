@@ -6,7 +6,8 @@
 #   experiments/larger_check/run_all.sh B0_s1          # data from the OSDF (downloaded once)
 #   N_EPOCHS=1 N_FILES=2 TAG=probe DATA=... experiments/larger_check/run_all.sh M_s1  # probe
 #
-# A run is <arm>_s<k>: arm B0, M, MP, MV, U, UG, UGT, UGN, U400, U800 or U800_30_40 (the yaml
+# A run is <arm>_s<k>: arm B0, M, MP, MV, U, UG, UGT, UGN, U400, U400M48T, U400M64T, U800 or
+# U800_30_40 (the yaml
 # files here; an arm's own <arm>.eval_test.yaml replaces eval_test.yaml, e.g. another
 # centrality's test set),
 # seed s1=1234, s2=5678,
