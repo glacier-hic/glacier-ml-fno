@@ -34,16 +34,16 @@ flowchart TB
   TR -.->|"to test at size"| CTE["causal_fno4d_tau_eta<br/>(best on d+Au; not validated at size)"]
   AR -->|"no: Markovian"| LLM["loglo_tau_eta, causal: false<br/>windowing: pair or window<br/>(not validated at size)"]
   AR -->|"yes"| LLC["causal_fno4d_tau_eta or<br/>loglo_tau_eta, causal: true<br/>windowing: autoregressive<br/>(not validated at size)"]
-  classDef validated fill:#fde2e2,stroke:#c1272d,stroke-width:3px,color:#1a1a1a
-  classDef untested fill:#f4f4f4,stroke:#9a9a9a,stroke-dasharray:4 3,color:#555555
+  classDef validated stroke:#e5484d,stroke-width:3px
+  classDef untested stroke-dasharray:5 4,opacity:0.75
   class Q1,TR,F validated
   class AR,CTE,LLM,LLC untested
-  linkStyle 0,2 stroke:#c1272d,stroke-width:3px
+  linkStyle 0,2 stroke:#e5484d,stroke-width:3px
 ```
 
 ### The validated route
 
-The red path is the only one validated, from the fields to the hadrons:
+The path drawn in red is the only one validated, from the fields to the hadrons:
 
 1. **Training:** `trajectory` mode (no `windowing:`), the whole evolution from $u(\tau_0)$ in one
    forward pass; the plain `fno` with `vz_target: four_velocity`, `h1_periodic: false` and
@@ -60,7 +60,7 @@ The red path is the only one validated, from the fields to the hadrons:
    0.5 % in yields and ⟨p<sub>T</sub>⟩ and about 3 % in v<sub>2</sub>{2}, v<sub>3</sub>{2}
    ([GLACIER's 3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/#against-music-from-the-same-strings)).
 
-The grey branches are implemented, tested in code and measured on smaller d+Au and smoke-test
+The dashed branches are implemented, tested in code and measured on smaller d+Au and smoke-test
 sets, but none has been trained and checked at Au+Au size: use them to develop, not to produce.
 
 | Goal | `model_type` | Settings | Run it with |
