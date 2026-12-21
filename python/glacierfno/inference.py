@@ -32,6 +32,18 @@ MV_s2). PyTorch runs in full fp32 (:func:`glacierfno.eval.fp32_math`: no TF32), 
 
 Only trajectory-trained models predict from the initial frame alone: a window- or
 pair-trained model is a one-step operator and needs a rollout.
+
+Zero-shot super-resolution (``refine=``, opt-in): a plain FNO (``model_type: fno``) is
+defined on any grid of the same box, so it can predict on an integer refinement of its
+training grid.  ``FnoPredictor(..., refine=(kx, ky, keta[, ktau]))`` accepts that grid and no
+other: the same box edges, cell-centred in x, y and eta_s (spacing d / k, first centre
+edge + d / (2 k)), tau from the same tau_min in steps dtau / ktau.  The normalizer then works
+on the fine eta_s and tau grid, and the network's positional embedding is shifted so each
+fine cell gets the coordinate its centre has on the training grid (neuraloperator's
+embedding starts at 0 on the first cell; unshifted, the fine grid would sit a quarter coarse
+cell off for k = 2).  The Fourier layers keep their modes (the same physical wavenumbers);
+what lies above them on the fine grid comes from the pointwise layers alone.  The initial
+frame has to be on the fine grid already (e.g. the coarse frame refined spectrally).
 """
 
 from __future__ import annotations
@@ -301,6 +313,61 @@ def _build_info_commit(path):
 # the predictor
 # ---------------------------------------------------------------------------
 
+def parse_refine(refine):
+    """``refine=`` as ``(kx, ky, keta, ktau)`` integers >= 1 (three values: ktau = 1), or
+    None for no refinement (also for all ones)."""
+    if refine is None:
+        return None
+    k = tuple(int(v) for v in refine)
+    if len(k) == 3:
+        k = k + (1,)
+    if len(k) != 4 or min(k) < 1 or any(int(v) != v for v in refine):
+        raise ValueError(f'refine wants integers (kx, ky, keta[, ktau]) >= 1, got {refine!r}')
+    return None if k == (1, 1, 1, 1) else k
+
+
+def refined_grid(grid: dict, refine) -> dict:
+    """The grid parameters of ``refine`` (:func:`parse_refine`) applied to ``grid``: x, y,
+    eta_s cell-centred with the same box edges (spacing d / k, first centre edge
+    + d / (2 k)); tau from the same tau_min in steps dtau / ktau.  Keys ``grid`` lacks
+    stay absent."""
+    k = parse_refine(refine)
+    g = {key: float(v) for key, v in grid.items()}
+    if k is None:
+        return g
+    for (lo, d), kk in zip((('x_min', 'dx'), ('y_min', 'dy'), ('eta_min', 'deta')), k[:3]):
+        if lo in g and d in g:
+            edge = g[lo] - 0.5 * g[d]
+            g[d] = g[d] / kk
+            g[lo] = edge + 0.5 * g[d]
+        elif d in g:
+            g[d] = g[d] / kk
+    if 'dtau' in g:
+        g['dtau'] = g['dtau'] / k[3]
+    return g
+
+
+def refined_embedding_boundaries(shape, n_out_tau, refine):
+    """neuraloperator ``GridEmbeddingND`` boundaries that give the fine grid ``shape``
+    (nx, ny, neta) and its ``n_out_tau`` output frames the coordinates their points have on
+    the training grid.  The embedding puts the coarse grid's n points at i / n
+    (``linspace(start, stop, n + 1)[:-1]``, [0, 1] in training); a fine cell-centred
+    axis (k n points) needs start = -(k - 1) / (2 k n), a fine tau axis (frame j at
+    tau_min + (j + 1) dtau / k) start = -(k - 1) / (k n); stop = start + 1."""
+    k = parse_refine(refine) or (1, 1, 1, 1)
+    out = []
+    for n_f, kk in zip(tuple(shape) + (int(n_out_tau),), k):
+        if n_f % kk:
+            raise ValueError(f'a refined axis of {n_f} points is not a multiple of {kk}')
+        n_c = n_f // kk
+        start = -(kk - 1) / (2.0 * kk * n_c)
+        out.append([start, start + 1.0])
+    kt = k[3]
+    n_c = int(n_out_tau) // kt
+    out[3] = [-(kt - 1) / (kt * n_c), 1.0 - (kt - 1) / (kt * n_c)]
+    return out
+
+
 class FnoPredictor:
     """A trained run: the physical initial frame in, the physical evolution out.
 
@@ -326,11 +393,16 @@ class FnoPredictor:
     vacuum_e_min : float | None where the predicted e < e_min: vx = vy = 0, vz = tanh(eta_s)
                                 (``fill_vacuum``).
     log        : callable       a logger (default: silent).
+    refine     : tuple | None   opt-in zero-shot super-resolution: predict on the training
+                                grid refined by integers ``(kx, ky, keta[, ktau])``
+                                (:func:`refined_grid`); torch backend, ``model_type: fno``.
+                                The input grid must then be that grid; ``n_tau`` counts the
+                                fine frames.  Default None: the training grid only.
     """
 
     def __init__(self, train_cfg, model_dir, *, checkpoint='best', checkpoint_epoch=None,
                  device=None, backend='auto', n_tau=None, v_max=None, vacuum_e_min=None,
-                 log=None):
+                 log=None, refine=None):
         self.train_cfg = dict(train_cfg)
         self.model_dir = Path(model_dir)
         self.checkpoint = checkpoint
@@ -367,6 +439,10 @@ class FnoPredictor:
         self.vacuum_e_min = None if vacuum_e_min is None else float(vacuum_e_min)
         self.log = log or (lambda *a, **k: None)
         self.normalizer = load_normalizer(self.model_dir)
+        self.refine = parse_refine(refine)
+        self.io_normalizer = self.normalizer
+        if self.refine is not None:
+            self._setup_refinement()
         self.ckpt_path = (checkpoint_path if self.backend == 'torch' else mlx_weights_path)(
             self.model_dir, checkpoint, checkpoint_epoch)
         self.model = None
@@ -408,15 +484,61 @@ class FnoPredictor:
             g['deta'] = nz.deta
         return {k: float(v) for k, v in g.items() if v is not None}
 
+    @property
+    def input_grid(self) -> dict:
+        """The tau and eta axes the predictor takes: the training grid, refined by
+        ``refine`` when given (:func:`refined_grid`)."""
+        return refined_grid(self.grid, self.refine)
+
     def check_grid(self, grid: dict, rtol=1e-6):
-        """Refuse an input grid whose tau or eta axis differs from the training's."""
+        """Refuse an input grid whose tau or eta axis differs from the training's (from its
+        refinement, with ``refine``)."""
         if grid is None:
             return
-        bad = {k: (grid[k], v) for k, v in self.grid.items()
+        want = self.input_grid
+        bad = {k: (grid[k], v) for k, v in want.items()
                if k in grid and not np.isclose(float(grid[k]), v, rtol=rtol, atol=1e-9)}
         if bad:
-            raise ValueError('the input grid is not the training grid (input, training): '
+            what = ('the training grid' if self.refine is None else
+                    f'the training grid refined by {self.refine}')
+            raise ValueError(f'the input grid is not {what} (input, expected): '
                              + ', '.join(f'{k} {a:g} vs {b:g}' for k, (a, b) in bad.items()))
+
+    def _setup_refinement(self):
+        """Checks for ``refine`` and the normalizer on the fine grid."""
+        import copy
+        k = self.refine
+        if self.backend != 'torch':
+            raise NotImplementedError('refine= is implemented for the torch backend only')
+        if self.settings['model_type'] != 'fno':
+            raise ValueError(f"refine= needs a plain FNO (model_type 'fno'); the "
+                             f"{self.settings['model_type']!r} model records its grid")
+        nz = self.normalizer
+        if (k[2] > 1 or k[3] > 1) and getattr(nz, 'ref', None) is not None:
+            raise NotImplementedError(
+                f"normalization {nz.name!r} has a reference profile on the training's eta/tau "
+                f"grid: refine= only in x and y")
+        if self.n_tau is not None and k[3] > 1:
+            self.n_tau = k[3] * (int(self.n_tau) - 1) + 1
+        io = copy.copy(nz)
+        g = refined_grid(self.grid, k)
+        io.dtau = g['dtau']
+        if getattr(nz, 'deta', None) is not None and getattr(nz, 'eta_min', None) is not None:
+            io.eta_min, io.deta = g['eta_min'], g['deta']
+        self.io_normalizer = io
+
+    def _refine_embedding(self, ic_shape, n_tau):
+        """Shift the network's positional embedding to the fine grid (see
+        :func:`refined_embedding_boundaries`)."""
+        from neuralop.layers.embeddings import GridEmbeddingND
+        embs = [m for m in self.model.modules() if isinstance(m, GridEmbeddingND)]
+        if len(embs) != 1:
+            raise ValueError(f'refine= expects one GridEmbeddingND in the model, found '
+                             f'{len(embs)}')
+        emb = embs[0]
+        emb.grid_boundaries = refined_embedding_boundaries(ic_shape[-3:], int(n_tau) - 1,
+                                                           self.refine)
+        emb._grid, emb._res = None, None
 
     # -- the model ---------------------------------------------------------------
     def _ensure_model(self, ic_shape, n_tau, grid):
@@ -425,8 +547,11 @@ class FnoPredictor:
             if key != self._built_for and self.settings['model_type'] != 'fno':
                 raise ValueError(f'the model was built for {self._built_for}, '
                                  f'not {key}: make a new predictor')
+            if key != self._built_for and self.refine is not None:
+                self._refine_embedding(ic_shape, n_tau)
+                self._built_for = key
             return
-        grid_params = dict(self.grid)
+        grid_params = dict(self.input_grid)
         if grid:
             grid_params.update({k: float(v) for k, v in grid.items() if k in GRID_KEYS})
         sample_x_shape = (1,) + tuple(ic_shape[-4:]) + (int(n_tau) - 1,)
@@ -438,6 +563,8 @@ class FnoPredictor:
                 grid_params=grid_params, device=self.device, checkpoint=self.checkpoint,
                 checkpoint_epoch=self.checkpoint_epoch, log=self.log)
         self._built_for = key
+        if self.refine is not None:
+            self._refine_embedding(ic_shape, n_tau)
 
     def _build_mlx(self, sample_x_shape, grid_params):
         """The run's model in neuralop_mlx, as workflow_mlx builds it, with its MLX weights."""
@@ -494,7 +621,7 @@ class FnoPredictor:
         # rest zero: the normalizers act per tau frame), then frame 0 repeated along tau.
         full = np.zeros(ic_b.shape + (n_tau,), dtype=np.float32)
         full[..., 0] = ic_b
-        full = self.normalizer.transform(full, inplace=True)
+        full = self.io_normalizer.transform(full, inplace=True)
         x0 = np.ascontiguousarray(full[..., :1])
         del full
         if self.backend == 'mlx':
@@ -510,14 +637,14 @@ class FnoPredictor:
             x = torch.from_numpy(x0).expand(*x0.shape[:-1], n_tau - 1)
             with torch.no_grad(), fp32_math():
                 out = self.model(x.to(self.device)).cpu().numpy()
-        pred = physical_prediction(self.normalizer, x0, out)
+        pred = physical_prediction(self.io_normalizer, x0, out)
         self._postprocess(pred, grid)
         return np.concatenate([ic_b[..., None], pred], axis=-1)
 
     def _postprocess(self, pred, grid):
         from .eval import fill_vacuum, limit_speed
         if self.vacuum_e_min is not None:
-            g = dict(self.grid, **(grid or {}))
+            g = dict(self.input_grid, **(grid or {}))
             eta = g['eta_min'] + g['deta'] * np.arange(pred.shape[-2])
             fill_vacuum(pred, eta, self.vacuum_e_min)
         if self.v_max is not None:
@@ -589,6 +716,7 @@ class FnoPredictor:
             'vz_clipped_to_unit': getattr(nz, 'vz_target', 'raw') != 'raw',
             'velocity_limit': self.v_max,
             'vacuum_fill': self.vacuum_e_min,
+            'refine': None if self.refine is None else list(self.refine),
             'glacierfno_version': _version_or_pyproject(__version__),
             'glacierfno_git': _git_commit(),
             'backend': self.backend,
