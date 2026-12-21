@@ -20,7 +20,7 @@ flowchart TB
   AR -->|"no: Markovian"| LLM["loglo_tau_eta, causal: false<br/>windowing: pair or window<br/>(not validated at size)"]
   AR -->|"yes"| LLC["causal_fno4d_tau_eta or<br/>loglo_tau_eta, causal: true<br/>windowing: autoregressive<br/>(not validated at size)"]
   classDef validated stroke:#e5484d,stroke-width:3px
-  classDef untested stroke-dasharray:5 4,opacity:0.75
+  classDef untested stroke:#8c8c8c,stroke-width:1.5px,stroke-dasharray:5 4
   class Q1,TR,F validated
   class AR,CTE,LLM,LLC untested
   linkStyle 0,2 stroke:#e5484d,stroke-width:3px
