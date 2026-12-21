@@ -27,6 +27,8 @@ Background and the reasoning are in the running note "Glacier FNO improvements".
 | MX400E | as MX400 | | | `normalization.event_scale: input_mean` | does a per-event energy scale stop the output energy from following the training set's? |
 | MX400EF | MX400E rerun with the collate fix | | | as MX400E | MX400E_s1 trained on an energy target without the per-event division (in DataLoader workers the target came from the buffer before it): MX400EF is the intended setup |
 | MX400EM | as MX400EF | | | `event_scale_channel: matter` | the scale channel only in the input frame's matter cells, 0 in vacuum |
+| U400M48T | U400 | | | `n_modes: [48, 48, 24, 16]`, `factorization: tucker`, `rank: 0.15` | more Fourier modes (\|n\| <= 24 of 64 in x, y; <= 12 of 32 in eta_s): does the fine structure the super-resolution ceiling misses come back? |
+| U400M64T | U400 | | | `n_modes: [64, 64, 32, 16]`, tucker, rank 0.15 | all the grid's modes in x, y, eta_s |
 
 The second group, U, UG, UGT and UGN, needs glacier-ml-fno 0.4.0 or later (the options
 `vz_target: four_velocity`, `output_gate`, `factorization`). It comes from the MV result and
