@@ -78,6 +78,15 @@ it only re-inverted (its energy output divided by s/s_ref before the inverse); i
 1 % in energy, as MX400 does. `KNOWN_ISSUE.md` in its OSDF folder says the same. MX400EF and
 MX400EM, trained with the fix, replace it; no other arm is affected.
 
+**Outcome (2026-12-20, one seed each, 40 test events per set, hadrons against MUSIC).** All
+mixed models interpolate: 10–30 % dN<sub>ch</sub> within about 1 %. MX400EF brings the
+0–10 % v<sub>2</sub> from 0.935 (MX400) to 0.993. The scale channel does not extrapolate: at
+60–70 % (s/s_ref 0.03–0.31, below the trained 0.40–2.11) MX400EF gives 0.66 of MUSIC's
+dN<sub>ch</sub> and MX400EM 0.77, against 1.09 for MX400. Without the channel, one 10 %
+class beyond the trained edge costs 1–4 % in dN<sub>ch</sub>, two or more 9–18 %. So the
+centrality range comes from the training data; `event_scale` stays opt-in (default off).
+Details in the FNO note.
+
 The best checkpoint is still the lowest validation L2 from epoch 0 on (`best_metric: l2`,
 no `min_save_epoch`): in the smoke test, L2 and H1 picked checkpoints that differed by
 0–3.5 %.
