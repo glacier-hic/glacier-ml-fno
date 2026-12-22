@@ -208,6 +208,48 @@ with a since-fixed bug) and MX400EM_s1 are left out here and are in the notebook
 `MX400_s1` is offered for 0–40 % ([The offered runs](../mlx/inference.md#the-offered-runs-glacierfno-fetch));
 the centrality range comes from the training data.
 
+### Super-resolution: a finer grid adds no structure
+
+An FNO is an operator on functions, so in principle it predicts on any grid. Does a prediction
+on a finer grid than the training's, or a model with more Fourier modes, carry structure below
+the grid's 0.39 fm? The test is v<sub>2</sub>: refining MUSIC's own evolution 2× in x, y and
+η<sub>s</sub> before the freeze-out surface is found raises v<sub>2</sub>{2} by 1.9 %.
+
+100 events of Au+Au 0–10 % (MUSIC's grid-check production, not trained on), background leg,
+predicted from MUSIC's τ = 0.5 fm/c frame; GLACIER's viscous freeze-out (the rebuilt π, Π) and
+the same iSS seeds for every variant; paired errors over the 100 events. "Refined − coarse" is
+the prediction refined spectrally 2,2,2 before the surface is found, against the prediction on
+the training grid; for MUSIC, its evolution on the same coarse grid refined the same way. Power:
+the transverse power of e at 17 ≤ |n| ≤ 31 (wavelengths 0.8–1.5 fm) as a fraction of MUSIC's,
+at τ = 0.6, 1.6 and 3.6 fm/c. GLACIER main 9b6f392, 2026-12-21/22.
+
+| | Fourier modes (x, y, η, τ) | v<sub>2</sub>{2}: refined − coarse | power at 17–31 / MUSIC |
+|---|---|---|---|
+| MUSIC | | **+1.90 ± 0.44 %** | 1 |
+| `U800_s2` | 32, 32, 16, 16 | +0.24 ± 0.39 % | 0.70, 0.59, 0.25 |
+| `U400_s1` | 32, 32, 16, 16 | +0.36 ± 0.50 % | 0.78, 0.54, 0.30 |
+| `U400M48T_s1` | 48, 48, 24, 16 (Tucker) | −0.57 ± 0.51 % | 0.96, 0.80, 0.53 |
+| `U400M64T_s1` | 64, 64, 32, 16 (Tucker) | +0.57 ± 0.46 % | 0.96, 0.81, 0.51 |
+
+- **Zero-shot super-resolution is interpolation.** `U800_s2` run directly on the refined grid
+  ([`refine=(2, 2, 2)`](../api/eval.md#on-a-finer-grid-refine-zero-shot-super-resolution)) puts
+  1e-7 to 1e-6 of its power above the training grid's modes and agrees with the refined
+  prediction in every observable (v<sub>2</sub> within 0.03 %), at 19× the GPU time.
+- **More modes restore power, not v<sub>2</sub>.** With 48 or 64 modes the power near the grid
+  scale rises to 0.5–0.96 of MUSIC's and the test error drops a little (nRMSE 0.021 with 64
+  modes, 0.025 for U400), but refining the prediction still moves v<sub>2</sub> by less than its
+  error. On the 40 test events the more-modes runs' hadrons are within the seed spread of U400
+  (v<sub>2</sub> 0.96–0.99 of MUSIC's).
+- **The refinement's other shifts are geometric:** +0.25 % in dN<sub>ch</sub>/dη and +0.12 % in
+  ⟨p<sub>T</sub>⟩<sub>π</sub>, for MUSIC and every model alike.
+- **The limit is the training data's grid.** The models learn MUSIC's evolution stored on the
+  64 × 64 × 32 grid; structure finer than that is not in the data. A finer resolution needs
+  training data on a finer grid.
+
+These are validation numbers, not physics results. The study is in glacier-analysis,
+[`validation/hydro_hist_vs_surface/viscous_corr`](https://github.com/glacier-hic/glacier-analysis/tree/main/validation/hydro_hist_vs_surface/viscous_corr)
+(steps 1, 2a and 2c of its README).
+
 ### Earlier: d+Au, model types
 
 The comparisons recorded in the repository are in

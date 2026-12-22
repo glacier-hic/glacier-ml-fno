@@ -113,6 +113,27 @@ ic = ev[:, slices["xyslice"], slices["xyslice"], slices["etaslice"], t0]
 evo = p.predict(ic, grid=grid_c, n_tau=n_tau)
 ```
 
+### On a finer grid: `refine=` (zero-shot super-resolution)
+
+A plain FNO (`model_type: fno`) is defined on any grid of the same box, so `FnoPredictor` can
+predict on an integer refinement of the training grid, opt-in:
+
+```python
+p = FnoPredictor.from_run("runs/larger_check/U800_s2", checkpoint="best", refine=(2, 2, 2))
+evo = p.predict(ic_fine, grid=grid_fine, n_tau=112)   # ic_fine: the tau_0 frame on the fine grid
+```
+
+Only that grid is accepted: the same box edges, cells centred at spacing d / k, τ from the same
+τ<sub>0</sub> in steps dτ / k<sub>τ</sub>; the positional embedding is shifted so each fine cell
+gets the coordinate its centre has on the training grid. The initial frame has to be on the fine
+grid already (for example the coarse frame refined spectrally). The Fourier layers keep their
+modes, so what lies above them on the fine grid comes from the pointwise layers alone.
+
+**It adds no physics.** The prediction is the coarse one interpolated, at many times the cost
+(2,2,2: 19× the GPU time and 7× the memory). Neither it nor more Fourier modes bring back the
+v<sub>2</sub> that refining MUSIC's own fields gives:
+[Super-resolution](../models/choosing.md#super-resolution-a-finer-grid-adds-no-structure).
+
 ## glacierfno.inference
 
 ::: glacierfno.inference
