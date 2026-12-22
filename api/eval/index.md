@@ -87,6 +87,19 @@ ic = ev[:, slices["xyslice"], slices["xyslice"], slices["etaslice"], t0]
 evo = p.predict(ic, grid=grid_c, n_tau=n_tau)
 ```
 
+### On a finer grid: `refine=` (zero-shot super-resolution)
+
+A plain FNO (`model_type: fno`) is defined on any grid of the same box, so `FnoPredictor` can predict on an integer refinement of the training grid, opt-in:
+
+```python
+p = FnoPredictor.from_run("runs/larger_check/U800_s2", checkpoint="best", refine=(2, 2, 2))
+evo = p.predict(ic_fine, grid=grid_fine, n_tau=112)   # ic_fine: the tau_0 frame on the fine grid
+```
+
+Only that grid is accepted: the same box edges, cells centred at spacing d / k, τ from the same τ0 in steps dτ / kτ; the positional embedding is shifted so each fine cell gets the coordinate its centre has on the training grid. The initial frame has to be on the fine grid already (for example the coarse frame refined spectrally). The Fourier layers keep their modes, so what lies above them on the fine grid comes from the pointwise layers alone.
+
+**It adds no physics.** The prediction is the coarse one interpolated, at many times the cost (2,2,2: 19× the GPU time and 7× the memory). Neither it nor more Fourier modes bring back the v2 that refining MUSIC's own fields gives: [Super-resolution](https://glacier-hic.github.io/glacier-ml-fno/models/choosing/#super-resolution-a-finer-grid-adds-no-structure).
+
 ## glacierfno.inference
 
 ### `glacierfno.inference`
@@ -109,7 +122,9 @@ Two backends (`backend=`): `'torch'` (the trained `.pt` weights, CUDA or the CPU
 
 Only trajectory-trained models predict from the initial frame alone: a window- or pair-trained model is a one-step operator and needs a rollout.
 
-#### `FnoPredictor(train_cfg, model_dir, *, checkpoint='best', checkpoint_epoch=None, device=None, backend='auto', n_tau=None, v_max=None, vacuum_e_min=None, log=None)`
+Zero-shot super-resolution (`refine=`, opt-in): a plain FNO (`model_type: fno`) is defined on any grid of the same box, so it can predict on an integer refinement of its training grid. `FnoPredictor(..., refine=(kx, ky, keta[, ktau]))` accepts that grid and no other: the same box edges, cell-centred in x, y and eta_s (spacing d / k, first centre edge + d / (2 k)), tau from the same tau_min in steps dtau / ktau. The normalizer then works on the fine eta_s and tau grid, and the network's positional embedding is shifted so each fine cell gets the coordinate its centre has on the training grid (neuraloperator's embedding starts at 0 on the first cell; unshifted, the fine grid would sit a quarter coarse cell off for k = 2). The Fourier layers keep their modes (the same physical wavenumbers); what lies above them on the fine grid comes from the pointwise layers alone. The initial frame has to be on the fine grid already (e.g. the coarse frame refined spectrally).
+
+#### `FnoPredictor(train_cfg, model_dir, *, checkpoint='best', checkpoint_epoch=None, device=None, backend='auto', n_tau=None, v_max=None, vacuum_e_min=None, log=None, refine=None)`
 
 A trained run: the physical initial frame in, the physical evolution out.
 
@@ -127,10 +142,15 @@ Parameters:
 - **`v_max`** –
 - **`vacuum_e_min`** (`float | None where the predicted e < e_min: vx = vy = 0, vz = tanh(eta_s)`, default: `None` ) – (`fill_vacuum`).
 - **`log`** –
+- **`refine`** – grid refined by integers `(kx, ky, keta[, ktau])` (`refined_grid`); torch backend, `model_type: fno`. The input grid must then be that grid; `n_tau` counts the fine frames. Default None: the training grid only.
 
 ##### `grid: dict`
 
 What the run records of its training grid: the normalizer's tau and eta axes.
+
+##### `input_grid: dict`
+
+The tau and eta axes the predictor takes: the training grid, refined by `refine` when given (`refined_grid`).
 
 ##### `info: dict`
 
@@ -142,7 +162,7 @@ A predictor for a training run: `run_dir` is the run directory (with `checkpoint
 
 ##### `check_grid(grid: dict, rtol=1e-06)`
 
-Refuse an input grid whose tau or eta axis differs from the training's.
+Refuse an input grid whose tau or eta axis differs from the training's (from its refinement, with `refine`).
 
 ##### `predict(ic, *, grid=None, n_tau=None, batch_size=8)`
 

@@ -22,7 +22,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
     
     
       
@@ -30,10 +30,10 @@
       
     
     
-      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
       
         
-        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
       
       
 
@@ -2156,6 +2156,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#on-a-finer-grid-refine-zero-shot-super-resolution" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        On a finer grid: refine= (zero-shot super-resolution)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2202,6 +2213,17 @@
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;grid
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#glacierfno.inference.FnoPredictor.input_grid" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;input_grid
       
     </span>
   </a>
@@ -3861,6 +3883,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#on-a-finer-grid-refine-zero-shot-super-resolution" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        On a finer grid: refine= (zero-shot super-resolution)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3907,6 +3940,17 @@
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;grid
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#glacierfno.inference.FnoPredictor.input_grid" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;input_grid
       
     </span>
   </a>
@@ -5414,6 +5458,21 @@ frames from <code>training_view</code>, then calls <code>predict</code>; with th
 <a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">ic</span> <span class="o">=</span> <span class="n">ev</span><span class="p">[:,</span> <span class="n">slices</span><span class="p">[</span><span class="s2">"xyslice"</span><span class="p">],</span> <span class="n">slices</span><span class="p">[</span><span class="s2">"xyslice"</span><span class="p">],</span> <span class="n">slices</span><span class="p">[</span><span class="s2">"etaslice"</span><span class="p">],</span> <span class="n">t0</span><span class="p">]</span>
 <a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="n">evo</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">ic</span><span class="p">,</span> <span class="n">grid</span><span class="o">=</span><span class="n">grid_c</span><span class="p">,</span> <span class="n">n_tau</span><span class="o">=</span><span class="n">n_tau</span><span class="p">)</span>
 </code></pre></div>
+<h3 id="on-a-finer-grid-refine-zero-shot-super-resolution">On a finer grid: <code>refine=</code> (zero-shot super-resolution)<a class="headerlink" href="#on-a-finer-grid-refine-zero-shot-super-resolution" title="Permanent link">¶</a></h3>
+<p>A plain FNO (<code>model_type: fno</code>) is defined on any grid of the same box, so <code>FnoPredictor</code> can
+predict on an integer refinement of the training grid, opt-in:</p>
+<div class="language-python highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">p</span> <span class="o">=</span> <span class="n">FnoPredictor</span><span class="o">.</span><span class="n">from_run</span><span class="p">(</span><span class="s2">"runs/larger_check/U800_s2"</span><span class="p">,</span> <span class="n">checkpoint</span><span class="o">=</span><span class="s2">"best"</span><span class="p">,</span> <span class="n">refine</span><span class="o">=</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="n">evo</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">ic_fine</span><span class="p">,</span> <span class="n">grid</span><span class="o">=</span><span class="n">grid_fine</span><span class="p">,</span> <span class="n">n_tau</span><span class="o">=</span><span class="mi">112</span><span class="p">)</span>   <span class="c1"># ic_fine: the tau_0 frame on the fine grid</span>
+</code></pre></div>
+<p>Only that grid is accepted: the same box edges, cells centred at spacing d / k, τ from the same
+τ<sub>0</sub> in steps dτ / k<sub>τ</sub>; the positional embedding is shifted so each fine cell
+gets the coordinate its centre has on the training grid. The initial frame has to be on the fine
+grid already (for example the coarse frame refined spectrally). The Fourier layers keep their
+modes, so what lies above them on the fine grid comes from the pointwise layers alone.</p>
+<p><strong>It adds no physics.</strong> The prediction is the coarse one interpolated, at many times the cost
+(2,2,2: 19× the GPU time and 7× the memory). Neither it nor more Fourier modes bring back the
+v<sub>2</sub> that refining MUSIC's own fields gives:
+<a href="../../models/choosing/#super-resolution-a-finer-grid-adds-no-structure">Super-resolution</a>.</p>
 <h2 id="glacierfnoinference">glacierfno.inference<a class="headerlink" href="#glacierfnoinference" title="Permanent link">¶</a></h2>
 
 
@@ -5458,6 +5517,17 @@ physical reconstruction are numpy and shared, so the two agree to round-off (~4e
 MV_s2). PyTorch runs in full fp32 (<code>glacierfno.eval.fp32_math</code>: no TF32), as MLX does.</p>
 <p>Only trajectory-trained models predict from the initial frame alone: a window- or
 pair-trained model is a one-step operator and needs a rollout.</p>
+<p>Zero-shot super-resolution (<code>refine=</code>, opt-in): a plain FNO (<code>model_type: fno</code>) is
+defined on any grid of the same box, so it can predict on an integer refinement of its
+training grid.  <code>FnoPredictor(..., refine=(kx, ky, keta[, ktau]))</code> accepts that grid and no
+other: the same box edges, cell-centred in x, y and eta_s (spacing d / k, first centre
+edge + d / (2 k)), tau from the same tau_min in steps dtau / ktau.  The normalizer then works
+on the fine eta_s and tau grid, and the network's positional embedding is shifted so each
+fine cell gets the coordinate its centre has on the training grid (neuraloperator's
+embedding starts at 0 on the first cell; unshifted, the fine grid would sit a quarter coarse
+cell off for k = 2).  The Fourier layers keep their modes (the same physical wavenumbers);
+what lies above them on the fine grid comes from the pointwise layers alone.  The initial
+frame has to be on the fine grid already (e.g. the coarse frame refined spectrally).</p>
 
 
 
@@ -5483,7 +5553,7 @@ pair-trained model is a one-step operator and needs a rollout.</p>
 
 
 <h4 id="glacierfno.inference.FnoPredictor" class="doc doc-heading">
-<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>              <code class="highlight language-python"><span class="n">FnoPredictor</span><span class="p">(</span><span class="n">train_cfg</span><span class="p">,</span> <span class="n">model_dir</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">checkpoint</span><span class="o">=</span><span class="s1">'best'</span><span class="p">,</span> <span class="n">checkpoint_epoch</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="s1">'auto'</span><span class="p">,</span> <span class="n">n_tau</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">v_max</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">vacuum_e_min</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">log</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>              <code class="highlight language-python"><span class="n">FnoPredictor</span><span class="p">(</span><span class="n">train_cfg</span><span class="p">,</span> <span class="n">model_dir</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">checkpoint</span><span class="o">=</span><span class="s1">'best'</span><span class="p">,</span> <span class="n">checkpoint_epoch</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="o">=</span><span class="s1">'auto'</span><span class="p">,</span> <span class="n">n_tau</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">v_max</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">vacuum_e_min</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">log</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">refine</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 <a href="#glacierfno.inference.FnoPredictor" class="headerlink" title="Permanent link">¶</a></h4>
 
@@ -5585,6 +5655,17 @@ them), exactly as <code>evaluate.py</code> builds it.</p>
             
           </div>
         </li>
+        <li class="doc-section-item field-body">
+            <b><code>refine</code></b>
+          –
+          <div class="doc-md-description">
+            <div class="language-text highlight"><pre><span></span><code>                    grid refined by integers ``(kx, ky, keta[, ktau])``
+                    (`refined_grid`); torch backend, ``model_type: fno``.
+                    The input grid must then be that grid; ``n_tau`` counts the
+                    fine frames.  Default None: the training grid only.
+</code></pre></div>
+          </div>
+        </li>
     </ul>
 
 
@@ -5618,6 +5699,25 @@ them), exactly as <code>evaluate.py</code> builds it.</p>
     <div class="doc doc-contents ">
 
         <p>What the run records of its training grid: the normalizer's tau and eta axes.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h5 id="glacierfno.inference.FnoPredictor.input_grid" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code>            <code class="highlight language-python"><span class="n">input_grid</span><span class="p">:</span> <span class="nb">dict</span></code>
+
+<a href="#glacierfno.inference.FnoPredictor.input_grid" class="headerlink" title="Permanent link">¶</a></h5>
+
+
+    <div class="doc doc-contents ">
+
+        <p>The tau and eta axes the predictor takes: the training grid, refined by
+<code>refine</code> when given (<code>refined_grid</code>).</p>
 
     </div>
 
@@ -5676,7 +5776,8 @@ another; only its model keys are used, so its data paths need not exist.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Refuse an input grid whose tau or eta axis differs from the training's.</p>
+        <p>Refuse an input grid whose tau or eta axis differs from the training's (from its
+refinement, with <code>refine</code>).</p>
 
 
     </div>
@@ -7501,13 +7602,13 @@ frozen out.  <code>0</code> reports every step.</p>
 <p><code>evaluate.py</code> with <code>save_predictions: true</code> writes <code>predictions.h5</code>; these read it, or arrays in
 memory, and draw it. The guide, with the viewer notebook, is
 <a href="../../train/viewer/">Looking at predictions</a>.</p>
-<div class="language-python highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.eval_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">EvalPredictions</span>
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno</span><span class="w"> </span><span class="kn">import</span> <span class="n">eval_plots</span>
-<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
-<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="k">with</span> <span class="n">EvalPredictions</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"runs/A/eval"</span><span class="p">)</span> <span class="k">as</span> <span class="n">a</span><span class="p">:</span>
-<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>    <span class="n">fig</span> <span class="o">=</span> <span class="n">eval_plots</span><span class="o">.</span><span class="n">plot_contours</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">event</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">channel</span><span class="o">=</span><span class="s2">"ε"</span><span class="p">,</span> <span class="n">plane</span><span class="o">=</span><span class="p">(</span><span class="s2">"x"</span><span class="p">,</span> <span class="s2">"y"</span><span class="p">),</span>
-<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>                                   <span class="n">at</span><span class="o">=</span><span class="p">{</span><span class="s2">"eta"</span><span class="p">:</span> <span class="mf">0.0</span><span class="p">},</span> <span class="n">sweep</span><span class="o">=</span><span class="p">(</span><span class="s2">"tau"</span><span class="p">,</span> <span class="p">[</span><span class="mf">0.6</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">,</span> <span class="mf">6.0</span><span class="p">]))</span>
-<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="n">fig</span><span class="o">.</span><span class="n">savefig</span><span class="p">(</span><span class="s2">"contours.pdf"</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno.eval_store</span><span class="w"> </span><span class="kn">import</span> <span class="n">EvalPredictions</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">glacierfno</span><span class="w"> </span><span class="kn">import</span> <span class="n">eval_plots</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="k">with</span> <span class="n">EvalPredictions</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"runs/A/eval"</span><span class="p">)</span> <span class="k">as</span> <span class="n">a</span><span class="p">:</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    <span class="n">fig</span> <span class="o">=</span> <span class="n">eval_plots</span><span class="o">.</span><span class="n">plot_contours</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">event</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">channel</span><span class="o">=</span><span class="s2">"ε"</span><span class="p">,</span> <span class="n">plane</span><span class="o">=</span><span class="p">(</span><span class="s2">"x"</span><span class="p">,</span> <span class="s2">"y"</span><span class="p">),</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>                                   <span class="n">at</span><span class="o">=</span><span class="p">{</span><span class="s2">"eta"</span><span class="p">:</span> <span class="mf">0.0</span><span class="p">},</span> <span class="n">sweep</span><span class="o">=</span><span class="p">(</span><span class="s2">"tau"</span><span class="p">,</span> <span class="p">[</span><span class="mf">0.6</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">,</span> <span class="mf">6.0</span><span class="p">]))</span>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>    <span class="n">fig</span><span class="o">.</span><span class="n">savefig</span><span class="p">(</span><span class="s2">"contours.pdf"</span><span class="p">)</span>
 </code></pre></div>
 
 
@@ -9174,10 +9275,10 @@ file (warned, not fatal — old checkpoints are all <code>trajectory</code>).</p
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
       
         <script src="../../assets/mathjax.js"></script>
       

@@ -22,7 +22,7 @@
       
       
       <link rel="icon" href="../../assets/favicon.svg">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.7.7">
     
     
       
@@ -30,10 +30,10 @@
       
     
     
-      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      <link rel="stylesheet" href="../../assets/stylesheets/main.ec1eaa64.min.css">
       
         
-        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.ab4e12ef.min.css">
       
       
 
@@ -1107,6 +1107,17 @@
     <span class="md-ellipsis">
       
         Centrality: interpolation, not extrapolation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#super-resolution-a-finer-grid-adds-no-structure" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Super-resolution: a finer grid adds no structure
       
     </span>
   </a>
@@ -2571,6 +2582,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#super-resolution-a-finer-grid-adds-no-structure" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Super-resolution: a finer grid adds no structure
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#earlier-dau-model-types" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2935,6 +2957,79 @@ with a since-fixed bug) and MX400EM_s1 are left out here and are in the notebook
 </ul>
 <p><code>MX400_s1</code> is offered for 0–40 % (<a href="../../mlx/inference/#the-offered-runs-glacierfno-fetch">The offered runs</a>);
 the centrality range comes from the training data.</p>
+<h3 id="super-resolution-a-finer-grid-adds-no-structure">Super-resolution: a finer grid adds no structure<a class="headerlink" href="#super-resolution-a-finer-grid-adds-no-structure" title="Permanent link">¶</a></h3>
+<p>An FNO is an operator on functions, so in principle it predicts on any grid. Does a prediction
+on a finer grid than the training's, or a model with more Fourier modes, carry structure below
+the grid's 0.39 fm? The test is v<sub>2</sub>: refining MUSIC's own evolution 2× in x, y and
+η<sub>s</sub> before the freeze-out surface is found raises v<sub>2</sub>{2} by 1.9 %.</p>
+<p>100 events of Au+Au 0–10 % (MUSIC's grid-check production, not trained on), background leg,
+predicted from MUSIC's τ = 0.5 fm/c frame; GLACIER's viscous freeze-out (the rebuilt π, Π) and
+the same iSS seeds for every variant; paired errors over the 100 events. "Refined − coarse" is
+the prediction refined spectrally 2,2,2 before the surface is found, against the prediction on
+the training grid; for MUSIC, its evolution on the same coarse grid refined the same way. Power:
+the transverse power of e at 17 ≤ |n| ≤ 31 (wavelengths 0.8–1.5 fm) as a fraction of MUSIC's,
+at τ = 0.6, 1.6 and 3.6 fm/c. GLACIER main 9b6f392, 2026-12-21/22.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Fourier modes (x, y, η, τ)</th>
+<th>v<sub>2</sub>{2}: refined − coarse</th>
+<th>power at 17–31 / MUSIC</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MUSIC</td>
+<td></td>
+<td><strong>+1.90 ± 0.44 %</strong></td>
+<td>1</td>
+</tr>
+<tr>
+<td><code>U800_s2</code></td>
+<td>32, 32, 16, 16</td>
+<td>+0.24 ± 0.39 %</td>
+<td>0.70, 0.59, 0.25</td>
+</tr>
+<tr>
+<td><code>U400_s1</code></td>
+<td>32, 32, 16, 16</td>
+<td>+0.36 ± 0.50 %</td>
+<td>0.78, 0.54, 0.30</td>
+</tr>
+<tr>
+<td><code>U400M48T_s1</code></td>
+<td>48, 48, 24, 16 (Tucker)</td>
+<td>−0.57 ± 0.51 %</td>
+<td>0.96, 0.80, 0.53</td>
+</tr>
+<tr>
+<td><code>U400M64T_s1</code></td>
+<td>64, 64, 32, 16 (Tucker)</td>
+<td>+0.57 ± 0.46 %</td>
+<td>0.96, 0.81, 0.51</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Zero-shot super-resolution is interpolation.</strong> <code>U800_s2</code> run directly on the refined grid
+  (<a href="../../api/eval/#on-a-finer-grid-refine-zero-shot-super-resolution"><code>refine=(2, 2, 2)</code></a>) puts
+  1e-7 to 1e-6 of its power above the training grid's modes and agrees with the refined
+  prediction in every observable (v<sub>2</sub> within 0.03 %), at 19× the GPU time.</li>
+<li><strong>More modes restore power, not v<sub>2</sub>.</strong> With 48 or 64 modes the power near the grid
+  scale rises to 0.5–0.96 of MUSIC's and the test error drops a little (nRMSE 0.021 with 64
+  modes, 0.025 for U400), but refining the prediction still moves v<sub>2</sub> by less than its
+  error. On the 40 test events the more-modes runs' hadrons are within the seed spread of U400
+  (v<sub>2</sub> 0.96–0.99 of MUSIC's).</li>
+<li><strong>The refinement's other shifts are geometric:</strong> +0.25 % in dN<sub>ch</sub>/dη and +0.12 % in
+  ⟨p<sub>T</sub>⟩<sub>π</sub>, for MUSIC and every model alike.</li>
+<li><strong>The limit is the training data's grid.</strong> The models learn MUSIC's evolution stored on the
+  64 × 64 × 32 grid; structure finer than that is not in the data. A finer resolution needs
+  training data on a finer grid.</li>
+</ul>
+<p>These are validation numbers, not physics results. The study is in glacier-analysis,
+<a href="https://github.com/glacier-hic/glacier-analysis/tree/main/validation/hydro_hist_vs_surface/viscous_corr"><code>validation/hydro_hist_vs_surface/viscous_corr</code></a>
+(steps 1, 2a and 2c of its README).</p>
 <h3 id="earlier-dau-model-types">Earlier: d+Au, model types<a class="headerlink" href="#earlier-dau-model-types" title="Permanent link">¶</a></h3>
 <p>The comparisons recorded in the repository are in
 <a href="https://github.com/glacier-hic/glacier-ml-fno/blob/main/docs/notes/PLAN_LogLo_CNO_deviations.md"><code>PLAN_LogLo_CNO_deviations.md</code></a>
@@ -3196,10 +3291,10 @@ are described on <a href="../../train/memory/">Memory on unified-memory GPUs</a>
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "navigation.instant", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "toc.follow", "search.suggest", "search.highlight"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
       
         <script src="../../assets/mathjax.js"></script>
       
