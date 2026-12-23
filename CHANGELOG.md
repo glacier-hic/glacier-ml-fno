@@ -10,11 +10,33 @@ The published work is the 2+1D surrogate of D. Stewart and J. Putschke, Phys. Re
 
 ## Unreleased
 
-Released with the next change that affects the physics, together with its images. None of the
-fixes below changes a result.
+## 0.6.0 (2026-12-22), tag `glacier-v0.6.0`
+
+**U800_s2 as the default run, one model for several centralities, and prediction on a finer
+grid.** For GLACIER 1.4.0, whose Mac wheel installs this glacierfno. An existing run gives the
+same result: the new normalization and the refinement are opt-in, and none of the fixes changes
+a result.
+- **The offered runs** (`glacierfno-fetch`, GLACIER's `glacier-fetch-data fno`): U800_s2 is the
+  default (800 training events, the best fields on the 0–10 % test set); U400_s2 and MX400_s1
+  (0–10 % and 30–40 %, for 0–40 % by interpolation) are new; U_s2 and MV_s2 stay.
+- **A per-event energy scale** (`normalization.event_scale`, opt-in), so that one model serves
+  several centralities (the arms MX400 and MX400E).
+- **`FnoPredictor(refine=…)`**, opt-in: a prediction on an integer refinement of the training
+  grid, without retraining.
+- **Fixed:** `glacierfno-selftest` in the Linux image, `glacier-fno-live` on GLACIER 1.3's
+  glacier-contrib path, and the version string of a checkout at a release tag.
+- **The image builds on `glacier-prod` 1.4.0** (`cu126-v1.4.0`, `cu130-v1.4.0`); its tags are
+  `cu126-v0.6.0` and `cu130-v0.6.0`.
 
 ### Added
 
+- **U800_s2 is the default run; U400_s2 and MX400_s1 are offered** (`glacierfno.models`,
+  `glacierfno-fetch --list`; #25). U800_s2: the four-velocity target on 800 training events of
+  Au+Au 0–10 %, the best fields on the 0–10 % test set; `glacierfno-selftest` and the docs name
+  it. U400_s2: the same on 400 events. MX400_s1: 400 + 400 events of 0–10 % and 30–40 %, for
+  0–40 % by interpolation and not beyond 50 %; its v₂ at 0–10 % is 6 % low, so U800_s2 stays
+  the run for 0–10 %. U_s2 and MV_s2 (the earlier default) stay offered. All have MLX weights
+  on the OSDF.
 - **`FnoPredictor(refine=(kx, ky, keta[, ktau]))`**, opt-in zero-shot super-resolution: a plain
   FNO (`model_type: fno`, torch backend) predicts on an integer refinement of its training
   grid over the same box (cell-centred in x, y, η<sub>s</sub>; τ from the same τ<sub>min</sub>
