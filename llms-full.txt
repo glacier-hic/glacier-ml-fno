@@ -214,7 +214,7 @@ glacier-ml-fno installs on top of a conda environment that already has Python an
 
 macOS: inference works from the wheel; full training parity in the works
 
-To run a trained model on a Mac (Apple silicon), no clone is needed. GLACIER's [Mac wheel](https://glacier-hic.github.io/glacier/install/mac/) (1.3.0 on) installs `glacierfno` 0.5.0 with MLX and no PyTorch; `FnoPredictor` then runs on Metal, checked against CUDA, and `glacier-fetch-data fno U800_s2` (the default run; `--list` shows the others) fetches a model's weights ([Inference on Apple silicon](https://glacier-hic.github.io/glacier-ml-fno/mlx/inference/index.md)). Standalone, `pip install` the pure-Python `glacierfno-0.5.0-py3-none-any.whl` from the [release](https://github.com/glacier-hic/glacier-ml-fno/releases/tag/glacier-v0.5.0) together with `mlx`. Only training on the Mac (full MLX training parity, PyTorch on MPS) is still in the works; to train or change the code there, install from a clone with `tools/install/install.sh` into a conda environment, as described here.
+To run a trained model on a Mac (Apple silicon), no clone is needed. GLACIER's [Mac wheel](https://glacier-hic.github.io/glacier/install/mac/) (1.3.0 on) installs `glacierfno` with MLX and no PyTorch (0.6.0 with GLACIER 1.4.0, 0.5.0 with 1.3.0); `FnoPredictor` then runs on Metal, checked against CUDA, and `glacier-fetch-data fno U800_s2` (the default run; `--list` shows the others) fetches a model's weights ([Inference on Apple silicon](https://glacier-hic.github.io/glacier-ml-fno/mlx/inference/index.md)). Standalone, `pip install` the pure-Python `glacierfno-0.6.0-py3-none-any.whl` from the [release](https://github.com/glacier-hic/glacier-ml-fno/releases/tag/glacier-v0.6.0) together with `mlx`. Only training on the Mac (full MLX training parity, PyTorch on MPS) is still in the works; to train or change the code there, install from a clone with `tools/install/install.sh` into a conda environment, as described here.
 
 ## 1. Install
 
@@ -235,7 +235,7 @@ source venv/bin/activate
 
 Only running a trained model? No clone needed
 
-`js_fno` from GLACIER's install script (after GLACIER 1.3.0) already has `glacierfno` at the release that goes with that GLACIER (`glacier-v0.5.0`), with its `osdf` extra (pelicanfs) and this repository's 4D `neuraloperator`, which PyPI's `neuraloperator` does not replace: its 4D models don't build. That is enough for `FnoPredictor` and GLACIER's live FNO ([3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/)). The clone above is for training and for changing the code: its `venv/` puts the clone's packages in front of the environment's. `JS_FNO_GLACIER_ML_FNO=<this clone>` makes GLACIER's script install them editable into `js_fno` itself instead.
+`js_fno` from GLACIER's install script (after GLACIER 1.3.0) already has `glacierfno` at the release that goes with that GLACIER (`glacier-v0.6.0` with 1.4.0, `glacier-v0.5.0` with 1.3.0), with its `osdf` extra (pelicanfs) and this repository's 4D `neuraloperator`, which PyPI's `neuraloperator` does not replace: its 4D models don't build. That is enough for `FnoPredictor` and GLACIER's live FNO ([3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/)). The clone above is for training and for changing the code: its `venv/` puts the clone's packages in front of the environment's. `JS_FNO_GLACIER_ML_FNO=<this clone>` makes GLACIER's script install them editable into `js_fno` itself instead.
 
 **Mac:**
 
@@ -400,7 +400,7 @@ Before the images are published, or to test a branch, build one instead (about 1
 
 ```bash
 docker build -t glacier-ml-fno:cu130-local -f Dockerfile.train \
-    --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-v1.3.0 \
+    --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-v1.4.0 \
     --build-arg TORCH_CUDA=cu130 --build-arg FNO_REF=main .
 IMAGE=glacier-ml-fno:cu130-local
 ```
@@ -625,8 +625,8 @@ The mounted clone must keep the repository's layout (`python/`, `external/`, `wo
 
 ```bash
 gh workflow run docker-train.yml                                   # cu126 + cu130, amd64 + arm64
-gh workflow run docker-train.yml -f fno_ref=glacier-v0.5.0         # a release: + cu126-v0.5.0
-gh workflow run docker-train.yml -f glacier_tag=v1.3.0             # on another glacier-prod build
+gh workflow run docker-train.yml -f fno_ref=glacier-v0.6.0         # a release: + cu126-v0.6.0
+gh workflow run docker-train.yml -f glacier_tag=v1.4.0             # on another glacier-prod build
 gh workflow run docker-train.yml -f variants=cu130 -f platforms=arm64 -f push=false   # a test
 ```
 
@@ -635,13 +635,13 @@ Locally, from this folder (the code is cloned at `FNO_REF`):
 ```bash
 docker build -t glacier-ml-fno:cu126 -f Dockerfile.train .
 docker build -t glacier-ml-fno:cu130 -f Dockerfile.train \
-    --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-v1.3.0 \
+    --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-v1.4.0 \
     --build-arg TORCH_CUDA=cu130 --build-arg FNO_REF=my-branch .
 ```
 
 Build arguments:
 
-- `GLACIER_IMAGE`: the `glacier-prod` base, a fixed tag of the same CUDA variant; default `cu126-v1.3.0`, GLACIER 1.3.0 (glacier-contrib with PyFnoHydro3d pip-installed);
+- `GLACIER_IMAGE`: the `glacier-prod` base, a fixed tag of the same CUDA variant; default `cu126-v1.4.0`, GLACIER 1.4.0 (glacier-contrib with PyFnoHydro3d pip-installed, from 1.3.0 on);
 - `TORCH_VERSION` (2.11.0) and `TORCH_CUDA` (cu126);
 - `FNO_REPO` and `FNO_REF` (main).
 
@@ -4598,7 +4598,7 @@ Parameters:
 - **`hidden_channels`** (`int`) – Latent width C.
 - **`n_modes_spatial`** (`tuple of int, length 3`) – Global-branch modes over (X, Y, Z). The third entry is stored halved by the rfft but resolves the same |k_eta| \<= n // 2 a 4D FNO does for the same entry — see eta_band_limit.
 - **`patch_size`** (`tuple of int, length 3`, default: `(16, 16, 8)` ) – Local-branch patch (Px, Py, Pz). Must divide the grid exactly.
-- **`local_branch`** (`(spectral, cno)`, default: `'spectral'` ) – 'cno' is reserved for the alias-free local convolution spike and is not implemented; it raises rather than silently falling back.
+- **`local_branch`** (`('spectral', 'cno')`, default: `'spectral'` ) – 'cno' is reserved for the alias-free local convolution spike and is not implemented; it raises rather than silently falling back.
 - **`n_modes_local`** (`tuple of int or None`, default: `None` ) – Modes kept per patch. None (default) means patch_size, i.e. every mode in the patch — LOGLO's defining property.
 - **`n_layers`** (`int`, default: `7` ) – Spatial depth only. With causal=False there is no temporal receptive field.
 - **`tau_max`** (`float`, default: `12.4` ) – Sinusoidal embedding scales.
@@ -4612,7 +4612,7 @@ Parameters:
 - **`dilation_schedule`** (`(int, str)`, default: `2` ) – Temporal conv parameters; used only when causal=True.
 - **`use_local_branch`** (`bool`, default: `True` ) – The two branches LOGLO adds on top of the global spectral convolution. Both default True. Turning both off leaves a pure 3D spatial operator with τ/η conditioning — what PLAN_LogLo_CNO.md §5a calls "branches off", and what lets all four cells of that 2x2 run inside one class.
 - **`use_hfp_branch`** (`bool`, default: `True` ) – The two branches LOGLO adds on top of the global spectral convolution. Both default True. Turning both off leaves a pure 3D spatial operator with τ/η conditioning — what PLAN_LogLo_CNO.md §5a calls "branches off", and what lets all four cells of that 2x2 run inside one class.
-- **`branch_sum`** (`(mean, sum)`, default: `'mean'` ) – How the branches combine before entering the residual stream. 'mean' (default) averages them; 'sum' is the paper's Eq. 2 and this port's original behaviour. The sum is a defect at depth: the caller adds the result to a residual stream, so an unnormalised sum makes the increment scale with the branch count and compound over n_layers. Measured at n_layers=7: output std at init 28.7 with the global branch alone against 657 with all three. The three-branch cells then start ~100x worse in loss and cannot be compared with the others at a shared learning rate. 'mean' is exactly the identity when only the global branch is active. See PLAN_LogLo_CNO_deviations.md D5.
+- **`branch_sum`** (`('mean', 'sum')`, default: `'mean'` ) – How the branches combine before entering the residual stream. 'mean' (default) averages them; 'sum' is the paper's Eq. 2 and this port's original behaviour. The sum is a defect at depth: the caller adds the result to a residual stream, so an unnormalised sum makes the increment scale with the branch count and compound over n_layers. Measured at n_layers=7: output std at init 28.7 with the global branch alone against 657 with all three. The three-branch cells then start ~100x worse in loss and cannot be compared with the others at a shared learning rate. 'mean' is exactly the identity when only the global branch is active. See PLAN_LogLo_CNO_deviations.md D5.
 - **`use_delta_tau`** (`bool`, default: `False` ) – Add 2 channels embedding the local Δτ. A constructor kwarg, not a forward one: it changes the lift width and therefore the state dict. Inert on a uniform τ grid, where Δτ is a constant the lift absorbs.
 - **`hfp_pool`** (`int`, default: `4` ) – AvgPool3d kernel/stride for the high-frequency extractor.
 - **`hfp_noise_alpha`** (`float`, default: `0.025` ) – HF-adaptive input noise during training (Appendix E). 0 disables it.
@@ -4664,7 +4664,7 @@ Parameters:
 
 - **`d`** (`int`, default: `1` ) – Number of spatial dimensions to include in the norm (last d dims).
 - **`p`** (`int or float`, default: `2` ) –
-- **`reduction`** (`(str, sum or mean)`, default: `'sum'` ) –
+- **`reduction`** (`(str, 'sum' or 'mean')`, default: `'sum'` ) –
 - **`eps`** (`float, small constant to avoid division by zero`, default: `1e-08` ) –
 
 ##### `abs(x, y)`
@@ -4718,12 +4718,12 @@ Parameters:
 - **`alpha`** (`float`, default: `1.0` ) – Weights on the L² and gradient components respectively.
 - **`beta`** (`float`, default: `1.0` ) – Weights on the L² and gradient components respectively.
 - **`preset`** (`str`, default: `'h1'` ) – Named (α, β) pair — 'l2', 'h1', 'grad_focus', 'smooth', 'boundary', 'custom'.
-- **`mode`** (`(relative, absolute)`, default: `'relative'` ) – Applied to both components; overridden per-component by l2_mode/grad_mode.
-- **`l2_mode`** (`(relative, absolute)`, default: `'relative'` ) – Per-component mode overrides.
-- **`grad_mode`** (`(relative, absolute)`, default: `'relative'` ) – Per-component mode overrides.
+- **`mode`** (`('relative', 'absolute')`, default: `'relative'` ) – Applied to both components; overridden per-component by l2_mode/grad_mode.
+- **`l2_mode`** (`('relative', 'absolute')`, default: `'relative'` ) – Per-component mode overrides.
+- **`grad_mode`** (`('relative', 'absolute')`, default: `'relative'` ) – Per-component mode overrides.
 - **`tau_weights`** (`mx.array of shape (T,)`, default: `None` ) – L1-normalised temporal quadrature weights. Uniform 1/T by default.
 - **`eps`** (`float`, default: `1e-08` ) – Denominator stabiliser for relative mode.
-- **`reduction`** (`(mean, sum)`, default: `'mean'` ) – Aggregation over the batch dimension.
+- **`reduction`** (`('mean', 'sum')`, default: `'mean'` ) – Aggregation over the batch dimension.
 
 ##### `forward_dict(pred: mx.array, target: mx.array) -> Dict[str, mx.array]`
 

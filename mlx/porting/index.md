@@ -363,7 +363,7 @@ Parameters:
 - **`hidden_channels`** (`int`) – Latent width C.
 - **`n_modes_spatial`** (`tuple of int, length 3`) – Global-branch modes over (X, Y, Z). The third entry is stored halved by the rfft but resolves the same |k_eta| \<= n // 2 a 4D FNO does for the same entry — see eta_band_limit.
 - **`patch_size`** (`tuple of int, length 3`, default: `(16, 16, 8)` ) – Local-branch patch (Px, Py, Pz). Must divide the grid exactly.
-- **`local_branch`** (`(spectral, cno)`, default: `'spectral'` ) – 'cno' is reserved for the alias-free local convolution spike and is not implemented; it raises rather than silently falling back.
+- **`local_branch`** (`('spectral', 'cno')`, default: `'spectral'` ) – 'cno' is reserved for the alias-free local convolution spike and is not implemented; it raises rather than silently falling back.
 - **`n_modes_local`** (`tuple of int or None`, default: `None` ) – Modes kept per patch. None (default) means patch_size, i.e. every mode in the patch — LOGLO's defining property.
 - **`n_layers`** (`int`, default: `7` ) – Spatial depth only. With causal=False there is no temporal receptive field.
 - **`tau_max`** (`float`, default: `12.4` ) – Sinusoidal embedding scales.
@@ -377,7 +377,7 @@ Parameters:
 - **`dilation_schedule`** (`(int, str)`, default: `2` ) – Temporal conv parameters; used only when causal=True.
 - **`use_local_branch`** (`bool`, default: `True` ) – The two branches LOGLO adds on top of the global spectral convolution. Both default True. Turning both off leaves a pure 3D spatial operator with τ/η conditioning — what PLAN_LogLo_CNO.md §5a calls "branches off", and what lets all four cells of that 2x2 run inside one class.
 - **`use_hfp_branch`** (`bool`, default: `True` ) – The two branches LOGLO adds on top of the global spectral convolution. Both default True. Turning both off leaves a pure 3D spatial operator with τ/η conditioning — what PLAN_LogLo_CNO.md §5a calls "branches off", and what lets all four cells of that 2x2 run inside one class.
-- **`branch_sum`** (`(mean, sum)`, default: `'mean'` ) – How the branches combine before entering the residual stream. 'mean' (default) averages them; 'sum' is the paper's Eq. 2 and this port's original behaviour. The sum is a defect at depth: the caller adds the result to a residual stream, so an unnormalised sum makes the increment scale with the branch count and compound over n_layers. Measured at n_layers=7: output std at init 28.7 with the global branch alone against 657 with all three. The three-branch cells then start ~100x worse in loss and cannot be compared with the others at a shared learning rate. 'mean' is exactly the identity when only the global branch is active. See PLAN_LogLo_CNO_deviations.md D5.
+- **`branch_sum`** (`('mean', 'sum')`, default: `'mean'` ) – How the branches combine before entering the residual stream. 'mean' (default) averages them; 'sum' is the paper's Eq. 2 and this port's original behaviour. The sum is a defect at depth: the caller adds the result to a residual stream, so an unnormalised sum makes the increment scale with the branch count and compound over n_layers. Measured at n_layers=7: output std at init 28.7 with the global branch alone against 657 with all three. The three-branch cells then start ~100x worse in loss and cannot be compared with the others at a shared learning rate. 'mean' is exactly the identity when only the global branch is active. See PLAN_LogLo_CNO_deviations.md D5.
 - **`use_delta_tau`** (`bool`, default: `False` ) – Add 2 channels embedding the local Δτ. A constructor kwarg, not a forward one: it changes the lift width and therefore the state dict. Inert on a uniform τ grid, where Δτ is a constant the lift absorbs.
 - **`hfp_pool`** (`int`, default: `4` ) – AvgPool3d kernel/stride for the high-frequency extractor.
 - **`hfp_noise_alpha`** (`float`, default: `0.025` ) – HF-adaptive input noise during training (Appendix E). 0 disables it.
@@ -429,7 +429,7 @@ Parameters:
 
 - **`d`** (`int`, default: `1` ) – Number of spatial dimensions to include in the norm (last d dims).
 - **`p`** (`int or float`, default: `2` ) –
-- **`reduction`** (`(str, sum or mean)`, default: `'sum'` ) –
+- **`reduction`** (`(str, 'sum' or 'mean')`, default: `'sum'` ) –
 - **`eps`** (`float, small constant to avoid division by zero`, default: `1e-08` ) –
 
 ##### `abs(x, y)`
@@ -483,12 +483,12 @@ Parameters:
 - **`alpha`** (`float`, default: `1.0` ) – Weights on the L² and gradient components respectively.
 - **`beta`** (`float`, default: `1.0` ) – Weights on the L² and gradient components respectively.
 - **`preset`** (`str`, default: `'h1'` ) – Named (α, β) pair — 'l2', 'h1', 'grad_focus', 'smooth', 'boundary', 'custom'.
-- **`mode`** (`(relative, absolute)`, default: `'relative'` ) – Applied to both components; overridden per-component by l2_mode/grad_mode.
-- **`l2_mode`** (`(relative, absolute)`, default: `'relative'` ) – Per-component mode overrides.
-- **`grad_mode`** (`(relative, absolute)`, default: `'relative'` ) – Per-component mode overrides.
+- **`mode`** (`('relative', 'absolute')`, default: `'relative'` ) – Applied to both components; overridden per-component by l2_mode/grad_mode.
+- **`l2_mode`** (`('relative', 'absolute')`, default: `'relative'` ) – Per-component mode overrides.
+- **`grad_mode`** (`('relative', 'absolute')`, default: `'relative'` ) – Per-component mode overrides.
 - **`tau_weights`** (`mx.array of shape (T,)`, default: `None` ) – L1-normalised temporal quadrature weights. Uniform 1/T by default.
 - **`eps`** (`float`, default: `1e-08` ) – Denominator stabiliser for relative mode.
-- **`reduction`** (`(mean, sum)`, default: `'mean'` ) – Aggregation over the batch dimension.
+- **`reduction`** (`('mean', 'sum')`, default: `'mean'` ) – Aggregation over the batch dimension.
 
 ##### `forward_dict(pred: mx.array, target: mx.array) -> Dict[str, mx.array]`
 

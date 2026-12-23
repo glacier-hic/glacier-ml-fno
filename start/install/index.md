@@ -14,7 +14,7 @@ glacier-ml-fno installs on top of a conda environment that already has Python an
 
 macOS: inference works from the wheel; full training parity in the works
 
-To run a trained model on a Mac (Apple silicon), no clone is needed. GLACIER's [Mac wheel](https://glacier-hic.github.io/glacier/install/mac/) (1.3.0 on) installs `glacierfno` 0.5.0 with MLX and no PyTorch; `FnoPredictor` then runs on Metal, checked against CUDA, and `glacier-fetch-data fno U800_s2` (the default run; `--list` shows the others) fetches a model's weights ([Inference on Apple silicon](https://glacier-hic.github.io/glacier-ml-fno/mlx/inference/index.md)). Standalone, `pip install` the pure-Python `glacierfno-0.5.0-py3-none-any.whl` from the [release](https://github.com/glacier-hic/glacier-ml-fno/releases/tag/glacier-v0.5.0) together with `mlx`. Only training on the Mac (full MLX training parity, PyTorch on MPS) is still in the works; to train or change the code there, install from a clone with `tools/install/install.sh` into a conda environment, as described here.
+To run a trained model on a Mac (Apple silicon), no clone is needed. GLACIER's [Mac wheel](https://glacier-hic.github.io/glacier/install/mac/) (1.3.0 on) installs `glacierfno` with MLX and no PyTorch (0.6.0 with GLACIER 1.4.0, 0.5.0 with 1.3.0); `FnoPredictor` then runs on Metal, checked against CUDA, and `glacier-fetch-data fno U800_s2` (the default run; `--list` shows the others) fetches a model's weights ([Inference on Apple silicon](https://glacier-hic.github.io/glacier-ml-fno/mlx/inference/index.md)). Standalone, `pip install` the pure-Python `glacierfno-0.6.0-py3-none-any.whl` from the [release](https://github.com/glacier-hic/glacier-ml-fno/releases/tag/glacier-v0.6.0) together with `mlx`. Only training on the Mac (full MLX training parity, PyTorch on MPS) is still in the works; to train or change the code there, install from a clone with `tools/install/install.sh` into a conda environment, as described here.
 
 ## 1. Install
 
@@ -35,7 +35,7 @@ source venv/bin/activate
 
 Only running a trained model? No clone needed
 
-`js_fno` from GLACIER's install script (after GLACIER 1.3.0) already has `glacierfno` at the release that goes with that GLACIER (`glacier-v0.5.0`), with its `osdf` extra (pelicanfs) and this repository's 4D `neuraloperator`, which PyPI's `neuraloperator` does not replace: its 4D models don't build. That is enough for `FnoPredictor` and GLACIER's live FNO ([3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/)). The clone above is for training and for changing the code: its `venv/` puts the clone's packages in front of the environment's. `JS_FNO_GLACIER_ML_FNO=<this clone>` makes GLACIER's script install them editable into `js_fno` itself instead.
+`js_fno` from GLACIER's install script (after GLACIER 1.3.0) already has `glacierfno` at the release that goes with that GLACIER (`glacier-v0.6.0` with 1.4.0, `glacier-v0.5.0` with 1.3.0), with its `osdf` extra (pelicanfs) and this repository's 4D `neuraloperator`, which PyPI's `neuraloperator` does not replace: its 4D models don't build. That is enough for `FnoPredictor` and GLACIER's live FNO ([3+1D FNO hydro](https://glacier-hic.github.io/glacier/contribs/fno3d/)). The clone above is for training and for changing the code: its `venv/` puts the clone's packages in front of the environment's. `JS_FNO_GLACIER_ML_FNO=<this clone>` makes GLACIER's script install them editable into `js_fno` itself instead.
 
 **Mac:**
 
