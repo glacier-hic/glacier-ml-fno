@@ -25,7 +25,7 @@
 #   cu130            glacier-prod cu130 (CUDA 13.2) + PyTorch's CUDA 13.0 wheels: + Blackwell
 #                    (B200, GB200, RTX 50xx, GB10); host driver R580 or later
 #     docker build -t glacier-ml-fno:cu130 -f Dockerfile.train \
-#       --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-v1.3.0 \
+#       --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-v1.4.0 \
 #       --build-arg TORCH_CUDA=cu130 .
 #
 # amd64 and arm64 alike (both bases and PyTorch's wheels exist for both). No GPU is needed to
@@ -36,7 +36,7 @@
 # never a moving one, so the image says which GLACIER it holds. It must have glacier-contrib with
 # PyFnoHydro3d pip-installed (GLACIER 1.3.0 on; an older base needs PyFnoHydro3d's python/ on
 # PYTHONPATH, as glacier-ml-fno 0.4.0 set it).
-ARG GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu126-v1.3.0
+ARG GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu126-v1.4.0
 FROM ${GLACIER_IMAGE}
 
 ARG DEBIAN_FRONTEND=noninteractive

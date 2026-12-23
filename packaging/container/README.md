@@ -76,7 +76,7 @@ clone of the repository, in `packaging/container`):
 
 ```bash
 docker build -t glacier-ml-fno:cu130-local -f Dockerfile.train \
-    --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-v1.3.0 \
+    --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-v1.4.0 \
     --build-arg TORCH_CUDA=cu130 --build-arg FNO_REF=main .
 IMAGE=glacier-ml-fno:cu130-local
 ```
@@ -340,8 +340,8 @@ and needs no install of its own.
 
 ```bash
 gh workflow run docker-train.yml                                   # cu126 + cu130, amd64 + arm64
-gh workflow run docker-train.yml -f fno_ref=glacier-v0.5.0         # a release: + cu126-v0.5.0
-gh workflow run docker-train.yml -f glacier_tag=v1.3.0             # on another glacier-prod build
+gh workflow run docker-train.yml -f fno_ref=glacier-v0.6.0         # a release: + cu126-v0.6.0
+gh workflow run docker-train.yml -f glacier_tag=v1.4.0             # on another glacier-prod build
 gh workflow run docker-train.yml -f variants=cu130 -f platforms=arm64 -f push=false   # a test
 ```
 
@@ -350,13 +350,13 @@ Locally, from this folder (the code is cloned at `FNO_REF`):
 ```bash
 docker build -t glacier-ml-fno:cu126 -f Dockerfile.train .
 docker build -t glacier-ml-fno:cu130 -f Dockerfile.train \
-    --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-v1.3.0 \
+    --build-arg GLACIER_IMAGE=ghcr.io/glacier-hic/glacier-prod:cu130-v1.4.0 \
     --build-arg TORCH_CUDA=cu130 --build-arg FNO_REF=my-branch .
 ```
 
 Build arguments:
 - `GLACIER_IMAGE`: the `glacier-prod` base, a fixed tag of the same CUDA variant; default
-  `cu126-v1.3.0`, GLACIER 1.3.0 (glacier-contrib with PyFnoHydro3d pip-installed);
+  `cu126-v1.4.0`, GLACIER 1.4.0 (glacier-contrib with PyFnoHydro3d pip-installed, from 1.3.0 on);
 - `TORCH_VERSION` (2.11.0) and `TORCH_CUDA` (cu126);
 - `FNO_REPO` and `FNO_REF` (main).
 

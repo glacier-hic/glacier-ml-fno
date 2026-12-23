@@ -26,7 +26,7 @@ name: Build & push training images
 #   cu130  glacier-prod cu130 + PyTorch's CUDA 13.0 wheels: + Blackwell (B200, GB200, RTX 50xx,
 #          GB10); driver R580+
 # glacier_tag names the glacier-prod build (both variants must exist with it): a dated build of
-# a glacier commit (20261217-dd5887c) or a release (v1.3.0), never a moving tag.
+# a glacier commit (20261217-dd5887c) or a release (v1.4.0), never a moving tag.
 #
 # Tags pushed to ghcr.io/<owner>/glacier-ml-fno:
 #   cu126, cu130                        moving: the latest build (not with moving_tag=false)
@@ -48,8 +48,8 @@ on:
         required: true
         type: string
       glacier_tag:
-        description: "The glacier-prod base: its tag after the variant (v1.3.0 -> glacier-prod:cu126-v1.3.0; or a date + commit, 20261217-dd5887c)"
-        default: "v1.3.0"
+        description: "The glacier-prod base: its tag after the variant (v1.4.0 -> glacier-prod:cu126-v1.4.0; or a date + commit, 20261217-dd5887c)"
+        default: "v1.4.0"
         required: true
         type: string
       variants:
@@ -258,7 +258,7 @@ jobs:
           set -euo pipefail
           names=("$IMAGE:$V-$DATE-${SHA:0:7}")
           [ "$MOVING" = true ] && names+=("$IMAGE:$V")
-          [ -n "$VERSION" ] && names+=("$IMAGE:$V-${VERSION#glacier-}")   # glacier-v0.5.0 -> cu126-v0.5.0
+          [ -n "$VERSION" ] && names+=("$IMAGE:$V-${VERSION#glacier-}")   # glacier-v0.6.0 -> cu126-v0.6.0
           [ -n "$RELEASE" ] && names+=("$IMAGE:$V-$RELEASE")
           tags=(); for n in "${names[@]}"; do tags+=(-t "$n"); done
           srcs=$(cd /tmp/digests && printf "$IMAGE@sha256:%s " *)
